@@ -731,6 +731,38 @@ mod tests {
         );
     }
 
+    /// A loop whose first round came too early for the spare: the app seeks there instead, and
+    /// the next round has to land on the target again, not where the missed one left the spare.
+    #[test]
+    fn after_a_missed_jump_and_its_seek_the_next_one_lands_on_the_target() {
+        let (mut source, control, _wav) = open_ramp();
+        control.arm_jump(1, 4_000, 8_000).unwrap();
+        settle(&mut source);
+        play(&mut source, 8);
+        assert_eq!(control.jump_taken(), 1);
+
+        while source.cursor + 512 <= 16_000 {
+            play(&mut source, 1);
+        }
+        control.arm_jump(2, 16_000, 12_000).unwrap();
+        play(&mut source, 1);
+        assert_eq!(control.jump_missed(), 2, "the spare had no time");
+
+        control.seek_frames(12_000);
+        settle(&mut source);
+
+        control.arm_jump(3, 16_000, 12_000).unwrap();
+        settle(&mut source);
+        let from = source.cursor;
+        let heard = play(&mut source, 12);
+        assert_eq!(control.jump_taken(), 3);
+
+        let at = (16_000 - from) as usize;
+        let fade = (44_100 * JUMP_FADE_MS / 1000) as usize;
+        let landed = heard[at + fade] * 32_768.0;
+        assert_eq!(landed, (12_000 + fade) as f32, "landed at {landed}");
+    }
+
     #[test]
     fn a_jump_whose_frame_is_behind_the_cursor_never_happens() {
         let (mut source, control, _wav) = open_ramp();
