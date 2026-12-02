@@ -232,6 +232,16 @@ typedef struct OwnAudioDecoderHandle {
 } OwnAudioDecoderHandle;
 
 /**
+ * Opaque handle to encoded audio held in memory.
+ *
+ * Create with `ownaudio_v1_media_create`; release with `ownaudio_v1_media_destroy`.
+ * Decoders and file sources opened from it share the bytes, so it can go right after.
+ */
+typedef struct OwnAudioMediaHandle {
+    uint8_t _private[0];
+} OwnAudioMediaHandle;
+
+/**
  * C-compatible mirror of [`ownaudio_core::AudioStreamInfo`], returned by value.
  *
  * Layout matches the core struct exactly (both are `#[repr(C)]`).
@@ -824,6 +834,22 @@ int32_t ownaudio_v1_decoder_open(const char *path,
                                  struct OwnAudioDecoderHandle **out_decoder);
 
 /**
+ * Same as [`ownaudio_v1_decoder_open`], only from encoded bytes in memory: the
+ * decoder takes its own share of `media`'s buffer, so the media handle can be
+ * destroyed right after.
+ *
+ * # Safety
+ * - `media` must be a live handle from `ownaudio_v1_media_create`.
+ * - `out_decoder` must point to a writable pointer slot; it receives the new handle.
+ * - Null pointers are rejected with an error code rather than dereferenced.
+ */
+int32_t ownaudio_v1_decoder_open_media(struct OwnAudioMediaHandle *media,
+                                       uint32_t target_sample_rate,
+                                       uint32_t target_channels,
+                                       float prefetch_seconds,
+                                       struct OwnAudioDecoderHandle **out_decoder);
+
+/**
  * Reads up to `buffer_count` decoded interleaved `f32` samples into `buffer`
  * and writes the number actually produced to `*out_samples_written`.
  *
@@ -1296,6 +1322,25 @@ int32_t ownaudio_v1_track_open_file(struct OwnAudioMixerHandle *mixer,
                                     uint32_t target_channels,
                                     size_t prefetch_frames,
                                     struct OwnAudioFileSourceHandle **out_source);
+
+/**
+ * [`ownaudio_v1_track_open_file`] from encoded bytes in memory instead of a path. The
+ * source takes its own share of `media`'s buffer (its jump lane reopens that too), so
+ * the media handle can be destroyed right after.
+ *
+ * # Safety
+ * - `mixer` and `track` as for [`ownaudio_v1_track_open_file`].
+ * - `media` must be a live handle from `ownaudio_v1_media_create`.
+ * - `out_source` must point to a writable pointer slot; it receives the new handle.
+ * - Null pointers are rejected with an error code rather than dereferenced.
+ */
+int32_t ownaudio_v1_track_open_media(struct OwnAudioMixerHandle *mixer,
+                                     struct OwnAudioTrackHandle *track,
+                                     struct OwnAudioMediaHandle *media,
+                                     uint32_t target_sample_rate,
+                                     uint32_t target_channels,
+                                     size_t prefetch_frames,
+                                     struct OwnAudioFileSourceHandle **out_source);
 
 /**
  * Enables or disables seamless looping for a file source.
@@ -1799,6 +1844,33 @@ int32_t ownaudio_v1_input_source_get_peaks(struct OwnAudioInputSourceHandle *inp
  * - Null pointers are rejected with an error code rather than dereferenced.
  */
 void ownaudio_v1_input_source_destroy(struct OwnAudioInputSourceHandle *input);
+
+/**
+ * Copies `len` bytes of encoded audio (wav, mp3, flac, ogg, m4a, aiff...) into a new
+ * media handle. `hint` is an optional NUL-terminated extension like `"mp3"`, or null -
+ * the format is sniffed from the content either way, the hint only helps the probe.
+ *
+ * Returns `OwnAudioErrorCode::Success` (0) on success. Nothing is decoded yet, bad
+ * content only shows up when a decoder or file source is opened from it.
+ *
+ * # Safety
+ * - `data` must be readable for `len` bytes.
+ * - `hint` must be null or a NUL-terminated UTF-8 string.
+ * - `out_media` must point to a writable pointer slot.
+ */
+int32_t ownaudio_v1_media_create(const uint8_t *data,
+                                 size_t len,
+                                 const char *hint,
+                                 struct OwnAudioMediaHandle **out_media);
+
+/**
+ * Drops the handle's share of the bytes; decoders and file sources opened from it
+ * keep theirs. Null is fine.
+ *
+ * # Safety
+ * `media` must be null or a live handle from `ownaudio_v1_media_create`.
+ */
+void ownaudio_v1_media_destroy(struct OwnAudioMediaHandle *media);
 
 /**
  * Copies `sample_count` interleaved `f32` samples, installs a memory-serving

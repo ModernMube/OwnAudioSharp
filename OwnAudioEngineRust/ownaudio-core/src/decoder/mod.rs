@@ -35,6 +35,7 @@
 //! ```
 
 pub mod backend;
+pub mod media;
 pub mod stream_info;
 pub mod streaming_track;
 
@@ -43,6 +44,7 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 
+pub use media::Media;
 pub use stream_info::{AudioStreamInfo, DecoderReadResult};
 pub use streaming_track::StreamingTrack;
 

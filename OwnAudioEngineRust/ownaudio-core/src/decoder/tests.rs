@@ -3,7 +3,7 @@
 use super::backend::symphonia_backend::SymphoniaBackend;
 use super::open_streaming;
 use super::test_support::{linear_ramp, mono_ramp, TempWav};
-use super::AudioDecoderBackend;
+use super::{AudioDecoderBackend, Media};
 
 const SR: u32 = 44_100;
 
@@ -43,6 +43,25 @@ fn symphonia_wav_decode_matches_reference() {
             decoded[i]
         );
     }
+}
+
+/// The very same wav, once from disk and once out of memory with no hint, decodes the same.
+#[test]
+fn memory_media_decodes_like_the_file() {
+    let wav = TempWav::write(2, SR, &linear_ramp(3000));
+    let bytes = std::fs::read(&wav.path).expect("read wav");
+
+    let from_file = drain_backend(&mut SymphoniaBackend::open(wav.path_str(), 0, 0).expect("file"));
+    let mut backend = SymphoniaBackend::open(Media::memory(bytes, None), 0, 0).expect("memory");
+
+    assert_eq!(backend.stream_info().channels, 2);
+    assert_eq!(drain_backend(&mut backend), from_file);
+}
+
+#[test]
+fn memory_media_that_is_not_audio_fails_to_open() {
+    let junk = Media::memory(vec![7u8; 64], Some("wav"));
+    assert!(SymphoniaBackend::open(junk, 0, 0).is_err());
 }
 
 #[test]

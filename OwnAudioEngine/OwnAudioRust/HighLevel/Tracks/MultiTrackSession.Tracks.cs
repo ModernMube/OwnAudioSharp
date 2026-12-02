@@ -61,18 +61,44 @@ public sealed partial class MultiTrackSession : IDisposable
         _throwIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
+        return _addFileTrack((IntPtr mixer, IntPtr track, out IntPtr raw) => OwnAudioNative.ownaudio_v1_track_open_file(
+            mixer, track, filePath, (uint)_sampleRate, channels, prefetchFrames: 0, out raw));
+    }
+
+    /// <summary>
+    /// A file track out of encoded bytes in memory, no file needed. The track keeps its own
+    /// share of the bytes, so media can be disposed once this returns.
+    /// </summary>
+    /// <param name="media"></param>
+    public FileTrack AddFileTrack(EncodedAudio media) => AddFileTrack(media, _channels);
+
+    /// <summary>
+    /// Memory flavour with a decode width of your choosing, see the path overload.
+    /// </summary>
+    /// <param name="media"></param>
+    /// <param name="channels">decode width, 0 keeps the file's own</param>
+    public FileTrack AddFileTrack(EncodedAudio media, ushort channels)
+    {
+        _throwIfDisposed();
+        ArgumentNullException.ThrowIfNull(media);
+
+        IntPtr _media = media.NativeHandle;
+        return _addFileTrack((IntPtr mixer, IntPtr track, out IntPtr raw) => OwnAudioNative.ownaudio_v1_track_open_media(
+            mixer, track, _media, (uint)_sampleRate, channels, prefetchFrames: 0, out raw));
+    }
+
+    private delegate int SourceOpener(IntPtr mixer, IntPtr track, out IntPtr rawSource);
+
+    /// <summary>
+    /// New track, opener hangs the file source on it. The track goes again if that fails.
+    /// </summary>
+    private FileTrack _addFileTrack(SourceOpener open)
+    {
         AudioTrack track = AddTrack();
 
         try
         {
-            int code = OwnAudioNative.ownaudio_v1_track_open_file(
-                _mixerHandle.DangerousGetHandle(),
-                track.GetNativeHandle(),
-                filePath,
-                (uint)_sampleRate,
-                channels,
-                prefetchFrames: 0,
-                out IntPtr rawSource);
+            int code = open(_mixerHandle.DangerousGetHandle(), track.GetNativeHandle(), out IntPtr rawSource);
             ErrorCodeMapper.ThrowIfError(code, nameof(AddFileTrack));
 
             var sourceHandle = new FileSourceHandle();

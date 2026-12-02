@@ -1037,6 +1037,10 @@ mod file_source {
         pub(super) fn c_path(&self) -> CString {
             CString::new(self.path.to_str().unwrap()).unwrap()
         }
+
+        pub(super) fn bytes(&self) -> Vec<u8> {
+            std::fs::read(&self.path).unwrap()
+        }
     }
 
     impl Drop for TempWav {
@@ -1157,6 +1161,154 @@ mod file_source {
                 ownaudio_v1_track_clear_source(mixer, track),
                 OwnAudioErrorCode::Success as i32
             );
+            ownaudio_v1_file_source_destroy(source);
+            ownaudio_v1_track_destroy(track);
+            ownaudio_v1_mixer_destroy(mixer);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Encoded media in memory
+// ---------------------------------------------------------------------------
+
+mod media {
+    use super::file_source::TempWav;
+    use ownaudio_ffi::error_code::OwnAudioErrorCode;
+    use ownaudio_ffi::ffi_decoder::{
+        ownaudio_v1_decoder_destroy, ownaudio_v1_decoder_get_stream_info,
+        ownaudio_v1_decoder_open_media, ownaudio_v1_decoder_read, OwnAudioStreamInfo,
+    };
+    use ownaudio_ffi::ffi_file_source::{
+        ownaudio_v1_file_source_destroy, ownaudio_v1_file_source_is_finished,
+        ownaudio_v1_track_open_media,
+    };
+    use ownaudio_ffi::ffi_media::{ownaudio_v1_media_create, ownaudio_v1_media_destroy};
+    use ownaudio_ffi::ffi_source::ownaudio_v1_track_clear_source;
+    use ownaudio_ffi::ffi_track::{
+        ownaudio_v1_mixer_create, ownaudio_v1_mixer_destroy, ownaudio_v1_track_create,
+        ownaudio_v1_track_destroy,
+    };
+    use ownaudio_ffi::handles::{
+        OwnAudioDecoderHandle, OwnAudioFileSourceHandle, OwnAudioMediaHandle, OwnAudioMixerHandle,
+        OwnAudioTrackHandle,
+    };
+
+    unsafe fn media_of(bytes: &[u8]) -> *mut OwnAudioMediaHandle {
+        let mut media = std::ptr::null_mut();
+        assert_eq!(
+            ownaudio_v1_media_create(bytes.as_ptr(), bytes.len(), c"wav".as_ptr(), &mut media),
+            OwnAudioErrorCode::Success as i32
+        );
+        media
+    }
+
+    #[test]
+    fn create_rejects_null_and_empty() {
+        unsafe {
+            let mut media = std::ptr::null_mut();
+            assert_eq!(
+                ownaudio_v1_media_create(std::ptr::null(), 10, std::ptr::null(), &mut media),
+                OwnAudioErrorCode::NullPointer as i32
+            );
+            assert_eq!(
+                ownaudio_v1_media_create([1u8].as_ptr(), 0, std::ptr::null(), &mut media),
+                OwnAudioErrorCode::DecoderOpenFailed as i32
+            );
+            ownaudio_v1_media_destroy(std::ptr::null_mut());
+        }
+    }
+
+    #[test]
+    fn opens_from_null_media_are_null_pointer() {
+        unsafe {
+            let mut decoder: *mut OwnAudioDecoderHandle = std::ptr::null_mut();
+            assert_eq!(
+                ownaudio_v1_decoder_open_media(std::ptr::null_mut(), 0, 0, 0.0, &mut decoder),
+                OwnAudioErrorCode::NullPointer as i32
+            );
+        }
+    }
+
+    /// The decoder keeps its own share, so the media handle can go before a single read.
+    #[test]
+    fn decoder_outlives_its_media_handle() {
+        unsafe {
+            let wav = TempWav::new(4_000);
+            let media = media_of(&wav.bytes());
+            drop(wav);
+
+            let mut decoder: *mut OwnAudioDecoderHandle = std::ptr::null_mut();
+            assert_eq!(
+                ownaudio_v1_decoder_open_media(media, 0, 0, 0.0, &mut decoder),
+                OwnAudioErrorCode::Success as i32
+            );
+            ownaudio_v1_media_destroy(media);
+
+            let mut info = std::mem::zeroed::<OwnAudioStreamInfo>();
+            assert_eq!(
+                ownaudio_v1_decoder_get_stream_info(decoder, &mut info),
+                OwnAudioErrorCode::Success as i32
+            );
+            assert_eq!((info.channels, info.sample_rate), (2, 44_100));
+
+            let mut buf = vec![0.0f32; 1024];
+            let mut got = 0usize;
+            for _ in 0..500 {
+                let mut written = 0usize;
+                ownaudio_v1_decoder_read(decoder, buf.as_mut_ptr(), buf.len(), &mut written);
+                got += written;
+                if got > 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            assert!(got > 0, "nothing decoded out of memory");
+
+            ownaudio_v1_decoder_destroy(decoder);
+        }
+    }
+
+    #[test]
+    fn junk_media_fails_to_open_a_decoder() {
+        unsafe {
+            let media = media_of(&[3u8; 128]);
+            let mut decoder: *mut OwnAudioDecoderHandle = std::ptr::null_mut();
+            assert_ne!(
+                ownaudio_v1_decoder_open_media(media, 0, 0, 0.0, &mut decoder),
+                OwnAudioErrorCode::Success as i32
+            );
+            assert!(decoder.is_null());
+            ownaudio_v1_media_destroy(media);
+        }
+    }
+
+    #[test]
+    fn track_opens_from_media_and_tears_down() {
+        unsafe {
+            let wav = TempWav::new(4_000);
+            let media = media_of(&wav.bytes());
+
+            let mut mixer: *mut OwnAudioMixerHandle = std::ptr::null_mut();
+            ownaudio_v1_mixer_create(44_100.0, 2, &mut mixer);
+            let mut track: *mut OwnAudioTrackHandle = std::ptr::null_mut();
+            ownaudio_v1_track_create(mixer, &mut track);
+
+            let mut source: *mut OwnAudioFileSourceHandle = std::ptr::null_mut();
+            assert_eq!(
+                ownaudio_v1_track_open_media(mixer, track, media, 44_100, 2, 8_192, &mut source),
+                OwnAudioErrorCode::Success as i32
+            );
+            ownaudio_v1_media_destroy(media);
+
+            let mut finished: u8 = 9;
+            assert_eq!(
+                ownaudio_v1_file_source_is_finished(source, &mut finished),
+                OwnAudioErrorCode::Success as i32
+            );
+            assert_eq!(finished, 0);
+
+            ownaudio_v1_track_clear_source(mixer, track);
             ownaudio_v1_file_source_destroy(source);
             ownaudio_v1_track_destroy(track);
             ownaudio_v1_mixer_destroy(mixer);

@@ -23,5 +23,20 @@ internal static class RustAudioEngineRegistrar
         Ownaudio.Core.AudioEngineFactory.Register(() => new RustAudioEngine());
         Ownaudio.Decoders.AudioDecoderFactory.RegisterNativeDecoder(
             (path, sampleRate, channels) => new RustNativeDecoder(path, sampleRate, channels));
+        Ownaudio.Decoders.AudioDecoderFactory.RegisterNativeMemoryDecoder(_openFromMemory);
+    }
+
+    /// <summary>
+    /// Bytes into native memory, decoder on top that owns them. Media goes if the open fails.
+    /// </summary>
+    private static Ownaudio.Decoders.IAudioDecoder _openFromMemory(ReadOnlySpan<byte> data, string? hint, int sampleRate, int channels)
+    {
+        var _media = new Ownaudio.Safe.EncodedAudio(data, hint);
+        try { return new RustNativeDecoder(_media, sampleRate, channels, ownsMedia: true); }
+        catch
+        {
+            _media.Dispose();
+            throw;
+        }
     }
 }

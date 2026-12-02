@@ -176,16 +176,13 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
 
             if (_rustTrack is not null) return _rustTrack;
 
-            string _path = _filePath
-                ?? throw new InvalidOperationException("The file source has no file path to stream.");
-
             var _session = new MultiTrackSession(
                 (float)_streamInfo.SampleRate,
                 (ushort)_streamInfo.Channels);
 
             try
             {
-                FileTrack _fileTrack = _session.AddFileTrack(_path);
+                FileTrack _fileTrack = OpenRustFileTrack(_session, (ushort)_streamInfo.Channels);
                 _ownedRustSession = _session;
                 _rebindFinishedHandler(_fileTrack);
                 _rustFileTrack = _fileTrack;
@@ -193,19 +190,34 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
                 _rustBackendAttached = false;
                 _applyControlStateToTrack();
 
-                Log.Info($"[FileSource] Standalone native backend up for '{Path.GetFileName(_path)}': "
+                Log.Info($"[FileSource] Standalone native backend up for '{_sourceName}': "
                     + $"{_streamInfo.SampleRate}Hz {_streamInfo.Channels}ch");
 
                 return _rustTrack;
             }
             catch (Exception ex)
             {
-                Log.Error($"[FileSource] Native backend for '{_path}' failed to come up", ex);
+                Log.Error($"[FileSource] Native backend for '{_sourceName}' failed to come up", ex);
                 _session.Dispose();
                 throw;
             }
         }
     }
+
+    /// <summary>
+    /// Opens our native file track in session - from the file, or from the in-memory bytes of
+    /// a stream source. A custom decoder has neither, so it can't run natively at all.
+    /// </summary>
+    internal FileTrack OpenRustFileTrack(MultiTrackSession session, ushort channels)
+    {
+        if (_media is not null) return session.AddFileTrack(_media, channels);
+        if (_filePath is not null) return session.AddFileTrack(_filePath, channels);
+
+        throw new InvalidOperationException(
+            "This FileSource reads a custom decoder, the native engine has nothing to open - it can't play in rust-native mode.");
+    }
+
+    private string _sourceName => _filePath is not null ? Path.GetFileName(_filePath) : $"<memory, {_media?.Length ?? 0} bytes>";
 
     /// <summary>
     /// Attaches this source to a track living in a mixer's shared session, the source
@@ -299,8 +311,8 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     }
 
     /// <summary>
-    /// Builds a standalone backend for transport calls when none exists. Stream/decoder
-    /// sources have no real file so nothing is built for them.
+    /// Builds a standalone backend for transport calls when none exists. A custom decoder
+    /// source has nothing to open natively, so nothing is built for it.
     /// </summary>
     private void _ensureRustBackendForTransport()
     {
@@ -309,7 +321,7 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
             if (_rustTrack is not null || _rustBackendAttached) return;
         }
 
-        if(!string.IsNullOrEmpty(_filePath) && File.Exists(_filePath)) EnsureStandaloneRustBackend();
+        if(_media is not null || (!string.IsNullOrEmpty(_filePath) && File.Exists(_filePath))) EnsureStandaloneRustBackend();
     }
 
     /// <summary>

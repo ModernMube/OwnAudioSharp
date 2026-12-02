@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use ownaudio_core::multitrack::{FxTapReader, MixerController};
 use ownaudio_core::{
     AudioEngine, CaptureController, FileSourceControl, GroupClipData, GroupSourceControl,
-    InputStream, MemorySourceControl, MixerShared, MultiTrackMixer, OutputStream, RingBufferReader,
-    RingBufferWriter, StreamingTrack, TrackShared,
+    InputStream, Media, MemorySourceControl, MixerShared, MultiTrackMixer, OutputStream,
+    RingBufferReader, RingBufferWriter, StreamingTrack, TrackShared,
 };
 
 /// Opaque handle to an [`AudioEngine`] instance.
@@ -44,6 +44,15 @@ pub struct OwnAudioDecoderHandle {
     _private: [u8; 0],
 }
 
+/// Opaque handle to encoded audio held in memory.
+///
+/// Create with `ownaudio_v1_media_create`; release with `ownaudio_v1_media_destroy`.
+/// Decoders and file sources opened from it share the bytes, so it can go right after.
+#[repr(C)]
+pub struct OwnAudioMediaHandle {
+    _private: [u8; 0],
+}
+
 /// Opaque handle to a native BPM detector.
 ///
 /// Create with `ownaudio_v1_bpm_create`; release with `ownaudio_v1_bpm_destroy`. Wraps a boxed
@@ -61,6 +70,10 @@ pub(crate) struct EngineWrapper {
 
 pub(crate) struct DecoderWrapper {
     pub inner: StreamingTrack,
+}
+
+pub(crate) struct MediaWrapper {
+    pub media: Media,
 }
 
 pub(crate) struct OutputStreamWrapper {
@@ -163,6 +176,14 @@ pub(crate) unsafe fn decoder_from_ptr<'a>(
     } else {
         Some(&mut *(ptr as *mut DecoderWrapper))
     }
+}
+
+/// Casts a raw `*mut OwnAudioMediaHandle` back to `&MediaWrapper`, `None` on null.
+///
+/// # Safety
+/// `ptr` has to come from `ownaudio_v1_media_create` and not be destroyed yet.
+pub(crate) unsafe fn media_from_ptr<'a>(ptr: *mut OwnAudioMediaHandle) -> Option<&'a MediaWrapper> {
+    (ptr as *const MediaWrapper).as_ref()
 }
 
 // Mixer / track / effect opaque handles

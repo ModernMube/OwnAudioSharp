@@ -76,7 +76,7 @@ impl GroupClipData {
         channels: u32,
         memory_max_frames: u64,
     ) -> Result<Self> {
-        let mut backend = create_backend(path, sample_rate, channels)?;
+        let mut backend = create_backend(path.into(), sample_rate, channels)?;
         let info = backend.stream_info();
 
         let known_frames = backend.total_output_frames().or(info.total_frames());
@@ -230,7 +230,7 @@ impl GroupSourceControl {
             ClipContent::Memory(samples) => ClipBody::Memory(Arc::clone(samples)),
             ClipContent::Stream(path) => ClipBody::Streaming(StreamingClip {
                 track: StreamingTrack::open(
-                    path,
+                    path.as_str(),
                     self.sample_rate,
                     self.channels,
                     STREAM_PREFETCH_FRAMES,

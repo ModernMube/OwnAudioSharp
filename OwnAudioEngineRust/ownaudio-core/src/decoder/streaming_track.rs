@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use crate::decoder::backend::create_backend;
 use crate::decoder::stream_info::AudioStreamInfo;
-use crate::decoder::AudioDecoderBackend;
+use crate::decoder::{AudioDecoderBackend, Media};
 use crate::error::Result;
 use crate::ringbuffer::{ring_buffer, RingBufferReader, RingBufferWriter};
 
@@ -100,17 +100,18 @@ pub struct StreamingTrack {
 }
 
 impl StreamingTrack {
-    /// Opens `path`, selects a backend and spawns the prefetch thread.
+    /// Opens `media` (a path or bytes in memory), selects a backend and spawns the
+    /// prefetch thread.
     ///
     /// See [`open_streaming`](crate::decoder::open_streaming) for the parameter
     /// semantics.
     pub fn open(
-        path: &str,
+        media: impl Into<Media>,
         target_sample_rate: u32,
         target_channels: u32,
         prefetch_frames: usize,
     ) -> Result<Self> {
-        let backend = create_backend(path, target_sample_rate, target_channels)?;
+        let backend = create_backend(media.into(), target_sample_rate, target_channels)?;
         let stream_info = backend.stream_info();
         let channels = stream_info.channels.max(1) as usize;
 

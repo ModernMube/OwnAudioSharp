@@ -30,6 +30,7 @@ pub mod ffi_file_source;
 pub mod ffi_fx_tap;
 pub mod ffi_group_source;
 pub mod ffi_input_source;
+pub mod ffi_media;
 pub mod ffi_memory_source;
 pub mod ffi_source;
 pub mod ffi_standalone_effect;

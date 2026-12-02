@@ -33,7 +33,7 @@ public sealed partial class AudioMixer
         }
 
         FileSource? _fs = _resolve<FileSource>(source);
-        if (_fs?.FilePath is not null)
+        if (_fs is not null)
         {
             _attachFileSource(source, _fs);
             return;
@@ -161,9 +161,7 @@ public sealed partial class AudioMixer
             _ensureRustSession();
 
             //The source decides its own decode width; unset means the session's, as always
-            FileTrack _track = _rustSession.AddFileTrack(
-                fs.FilePath!,
-                (ushort)(fs.DecodeChannels ?? _config.Channels));
+            FileTrack _track = fs.OpenRustFileTrack(_rustSession, (ushort)(fs.DecodeChannels ?? _config.Channels));
             fs.AttachRustTrack(_track.Track, _track);
 
             _applyRoutingAtAttach(source, fs.Id, fs.RustTrack);

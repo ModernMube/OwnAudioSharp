@@ -17,6 +17,12 @@ public static class AudioDecoderFactory
     /// The native factory, or null while the engine assembly isn't loaded yet.
     /// </summary>
     private static Func<string, int, int, IAudioDecoder>? _nativeDecoderFactory;
+    private static MemoryDecoderFactory? _nativeMemoryDecoderFactory;
+
+    /// <summary>
+    /// Opens a decoder over encoded bytes. hint is an extension like "mp3" or null.
+    /// </summary>
+    public delegate IAudioDecoder MemoryDecoderFactory(ReadOnlySpan<byte> data, string? hint, int targetSampleRate, int targetChannels);
 
     /// <summary>
     /// Called from the engine layer's module initializer, so nobody has to wire this up by hand.
@@ -24,6 +30,12 @@ public static class AudioDecoderFactory
     /// </summary>
     public static void RegisterNativeDecoder(Func<string, int, int, IAudioDecoder> factory)
         => _nativeDecoderFactory = factory;
+
+    /// <summary>
+    /// Same, for the in-memory decoder the stream overload uses.
+    /// </summary>
+    public static void RegisterNativeMemoryDecoder(MemoryDecoderFactory factory)
+        => _nativeMemoryDecoderFactory = factory;
 
     /// <summary>
     /// Opens a decoder for a file — format is sniffed natively from the content.
@@ -56,9 +68,9 @@ public static class AudioDecoderFactory
     }
 
     /// <summary>
-    /// Stream flavour. The native side is file-based, so we spill the stream into a temp
-    /// file and nuke it when the decoder gets disposed. format is only an extension hint,
-    /// Unknown sniffs it from a seekable stream. Doesn't need seeking, it's read once to the end.
+    /// Stream flavour. The stream is read to the end into memory and decoded from there,
+    /// nothing goes to disk. format is only a hint, Unknown sniffs it from a seekable stream.
+    /// Doesn't need seeking, and the stream is left open.
     /// </summary>
     /// <exception cref="AudioException">Null/unreadable stream, or the content won't decode.</exception>
     public static IAudioDecoder Create(Stream stream, AudioFormat format, int targetSampleRate = 0, int targetChannels = 0)
@@ -69,26 +81,26 @@ public static class AudioDecoderFactory
         if (!stream.CanRead)
             throw new AudioException("AudioDecoderFactory ERROR: ", new ArgumentException("Stream must support reading.", nameof(stream)));
 
-        TempFileCleanup.SweepOnce();
+        var factory = _nativeMemoryDecoderFactory
+            ?? throw new AudioException("AudioDecoderFactory ERROR: ",
+                new AudioException("The native audio decoder is not available. Ensure the OwnaudioNET engine assembly is loaded."));
 
         if (format == AudioFormat.Unknown && stream.CanSeek) format = DetectFormat(stream);
+        if (stream.CanSeek) stream.Position = 0;
 
-        string tempPath = Path.Combine(Path.GetTempPath(), $"ownaudio_stream_{Guid.NewGuid():N}{_extensionFor(format)}");
-
-        try
+        using (var _copy = new MemoryStream())
         {
-            using (var file = new FileStream(tempPath, FileMode.Create, FileAccess.Write))
+            stream.CopyTo(_copy);
+
+            try
             {
-                if (stream.CanSeek) stream.Position = 0;
-                stream.CopyTo(file);
+                return factory(_copy.GetBuffer().AsSpan(0, (int)_copy.Length), _extensionFor(format), targetSampleRate, targetChannels);
             }
-
-            return new TempFileDecoder(Create(tempPath, targetSampleRate, targetChannels), tempPath);
-        }
-        catch
-        {
-            try { File.Delete(tempPath); } catch { }
-            throw;
+            catch (Exception ex) when (ex is not AudioException)
+            {
+                throw new AudioException("AudioDecoderFactory ERROR: ",
+                    new AudioException($"Native decoder failed for the stream: {ex.Message}", ex));
+            }
         }
     }
 
@@ -136,54 +148,13 @@ public static class AudioDecoderFactory
     }
 
     /// <summary>
-    /// Extension hint for the temp file, dot included.
+    /// Extension hint for the probe, null when we've got nothing to say.
     /// </summary>
-    private static string _extensionFor(AudioFormat format) => format switch
+    private static string? _extensionFor(AudioFormat format) => format switch
     {
-        AudioFormat.Wav => ".wav",
-        AudioFormat.Mp3 => ".mp3",
-        AudioFormat.Flac => ".flac",
-        _ => ".bin"
+        AudioFormat.Wav => "wav",
+        AudioFormat.Mp3 => "mp3",
+        AudioFormat.Flac => "flac",
+        _ => null
     };
-
-    /// <summary>
-    /// Passthrough decoder that owns the temp file behind it.
-    /// </summary>
-    private sealed class TempFileDecoder : IFileBackedDecoder
-    {
-        private readonly IAudioDecoder _inner;
-        private readonly string _tempPath;
-        private bool _disposed;
-
-        /// <summary>
-        /// Takes over the temp file at tempPath, deletes it on dispose.
-        /// </summary>
-        public TempFileDecoder(IAudioDecoder inner, string tempPath)
-        {
-            _inner = inner;
-            _tempPath = tempPath;
-        }
-
-        public string FilePath => _tempPath;
-
-        /// <inheritdoc/>
-        public AudioStreamInfo StreamInfo => _inner.StreamInfo;
-
-        /// <inheritdoc/>
-        public AudioDecoderResult ReadFrames(byte[] buffer) => _inner.ReadFrames(buffer);
-
-        /// <inheritdoc/>
-        public bool TrySeek(TimeSpan position, out string error) => _inner.TrySeek(position, out error);
-
-        /// <inheritdoc/>
-        public void Dispose()
-        {
-            if (_disposed) return;
-
-            _disposed = true;
-            _inner.Dispose();
-
-            try { File.Delete(_tempPath); } catch { }
-        }
-    }
 }

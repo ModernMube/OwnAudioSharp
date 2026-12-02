@@ -25,6 +25,7 @@ internal sealed class RustNativeDecoder : IAudioDecoder
     private readonly StreamingAudioDecoder _inner;
     private readonly int _channels;
     private readonly int _sampleRate;
+    private readonly bool _ownsMedia;
     private double _currentPts;
     private bool _disposed;
 
@@ -39,14 +40,30 @@ internal sealed class RustNativeDecoder : IAudioDecoder
     /// <param name="targetSampleRate"></param>
     /// <param name="targetChannels"></param>
     public RustNativeDecoder(string filePath, int targetSampleRate, int targetChannels)
+        : this(() => new StreamingAudioDecoder(filePath, targetSampleRate, targetChannels), $"'{filePath}'")
+    {
+    }
+
+    /// <summary>
+    /// Opens encoded bytes in memory, no file anywhere. With ownsMedia the decoder disposes
+    /// media along with itself; a FileSource keeps it then to open its native track from.
+    /// </summary>
+    public RustNativeDecoder(EncodedAudio media, int targetSampleRate, int targetChannels, bool ownsMedia = false)
+        : this(() => new StreamingAudioDecoder(media, targetSampleRate, targetChannels), $"<memory, {media.Length} bytes>")
+    {
+        Media = media;
+        _ownsMedia = ownsMedia;
+    }
+
+    private RustNativeDecoder(Func<StreamingAudioDecoder> open, string name)
     {
         try
         {
-            _inner = new StreamingAudioDecoder(filePath, targetSampleRate, targetChannels);
+            _inner = open();
         }
         catch (Exception ex)
         {
-            Log.Error($"[RustDecoder] Cannot open '{filePath}'", ex);
+            Log.Error($"[RustDecoder] Cannot open {name}", ex);
             throw;
         }
 
@@ -56,10 +73,15 @@ internal sealed class RustNativeDecoder : IAudioDecoder
         StreamInfo = new CoreStreamInfo(_info.Channels, _info.SampleRate, _info.Duration, _info.BitDepth);
 
         if (_info.Channels <= 0 || _info.SampleRate <= 0)
-            Log.Warning($"[RustDecoder] '{filePath}' reported {_info.Channels}ch {_info.SampleRate}Hz, falling back to {_channels}ch {_sampleRate}Hz");
+            Log.Warning($"[RustDecoder] {name} reported {_info.Channels}ch {_info.SampleRate}Hz, falling back to {_channels}ch {_sampleRate}Hz");
 
-        Log.Info($"[RustDecoder] Opened '{filePath}': {_channels}ch {_sampleRate}Hz, {_info.Duration}");
+        Log.Info($"[RustDecoder] Opened {name}: {_channels}ch {_sampleRate}Hz, {_info.Duration}");
     }
+
+    /// <summary>
+    /// The in-memory bytes this decoder reads, null when it reads a file.
+    /// </summary>
+    internal EncodedAudio? Media { get; }
 
     #endregion
 
@@ -153,6 +175,7 @@ internal sealed class RustNativeDecoder : IAudioDecoder
 
         _disposed = true;
         _inner.Dispose();
+        if (_ownsMedia) Media?.Dispose();
     }
 
     #endregion

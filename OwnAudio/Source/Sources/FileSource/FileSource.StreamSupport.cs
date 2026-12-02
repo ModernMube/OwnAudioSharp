@@ -1,6 +1,7 @@
 using Ownaudio;
 using Ownaudio.Core;
 using Ownaudio.Decoders;
+using Ownaudio.Safe;
 using OwnaudioNET.BufferManagement;
 using OwnaudioNET.Core;
 using OwnaudioNET.Events;
@@ -15,6 +16,12 @@ namespace OwnaudioNET.Sources;
 /// </summary>
 public partial class FileSource
 {
+    /// <summary>
+    /// The encoded bytes a stream source decodes from, null for a file or a custom decoder.
+    /// The analysis decoder owns them, the native track opens its own share.
+    /// </summary>
+    private readonly EncodedAudio? _media;
+
     #region Stream-Based Constructors
 
     /// <summary>
@@ -52,7 +59,8 @@ public partial class FileSource
 
     /// <summary>
     /// Builds a source around a ready decoder, handy for custom decoder implementations.
-    /// A file backed decoder (stream spill) lends its file to the native track too.
+    /// A native in-memory decoder (what the stream ctors make) lends its bytes to the native
+    /// track too; a custom one has nothing the native engine could open.
     /// </summary>
     /// <param name="decoder"></param>
     /// <param name="bufferSizeInFrames"></param>
@@ -64,7 +72,7 @@ public partial class FileSource
         _bufferSizeInFrames = bufferSizeInFrames;
         _decoder = decoder;
         _streamInfo = _decoder.StreamInfo;
-        _filePath = (decoder as IFileBackedDecoder)?.FilePath ?? "stream_source";
+        _media = (decoder as OwnaudioNET.Engine.RustNativeDecoder)?.Media;
 
         _rustNative = OwnaudioNET.Engine.RustNativeChain.Enabled;
 
@@ -87,7 +95,7 @@ public partial class FileSource
     #region Helper Methods
 
     /// <summary>
-    /// Decoder from a stream, only reading is needed - it's spilled once to the end.
+    /// Decoder from a stream, only reading is needed - it's read once to the end into memory.
     /// Disposes the stream afterwards unless leaveOpen, even when decoding failed.
     /// </summary>
     private static IAudioDecoder _createDecoderFromStream(Stream stream, AudioFormat format, bool leaveOpen, int targetSampleRate, int targetChannels)

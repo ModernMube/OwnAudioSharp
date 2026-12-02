@@ -8,22 +8,23 @@
 pub(crate) mod resample;
 pub(crate) mod symphonia_backend;
 
-use crate::decoder::AudioDecoderBackend;
+use crate::decoder::{AudioDecoderBackend, Media};
 use crate::error::{AudioError, Result};
 
-/// Opens `path` with the Symphonia decoder backend.
+/// Opens `media` with the Symphonia decoder backend.
 pub(crate) fn create_backend(
-    path: &str,
+    media: Media,
     target_sample_rate: u32,
     target_channels: u32,
 ) -> Result<Box<dyn AudioDecoderBackend>> {
-    match symphonia_backend::SymphoniaBackend::open(path, target_sample_rate, target_channels) {
+    let name = media.to_string();
+    match symphonia_backend::SymphoniaBackend::open(media, target_sample_rate, target_channels) {
         Ok(backend) => {
-            log::info!("decoder: using Symphonia backend for '{path}'");
+            log::info!("decoder: using Symphonia backend for '{name}'");
             Ok(Box::new(backend))
         }
         Err(e) => {
-            log::error!("decoder: Symphonia backend failed for '{path}': {e}");
+            log::error!("decoder: Symphonia backend failed for '{name}': {e}");
             Err(match e {
                 AudioError::DecoderOpen(_)
                 | AudioError::DecoderUnsupported(_)

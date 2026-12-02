@@ -165,11 +165,13 @@ public partial class FileSource
     /// </summary>
     private void _walk(TimeSpan position, BlockHandler onBlock)
     {
-        if (string.IsNullOrEmpty(_filePath)) return;
+        if (_media is null && string.IsNullOrEmpty(_filePath)) return;
 
         try
         {
-            using var _tempDecoder = AudioDecoderFactory.Create(_filePath, _streamInfo.SampleRate, _streamInfo.Channels);
+            using IAudioDecoder _tempDecoder = _media is not null
+                ? new OwnaudioNET.Engine.RustNativeDecoder(_media, _streamInfo.SampleRate, _streamInfo.Channels)
+                : AudioDecoderFactory.Create(_filePath!, _streamInfo.SampleRate, _streamInfo.Channels);
 
             if (!_tempDecoder.TrySeek(position, out string _seekError))
                 throw new AudioException($"Failed to seek to position {position}: {_seekError}");
@@ -194,7 +196,7 @@ public partial class FileSource
         }
         catch (Exception ex) when (ex is not AudioException)
         {
-            Log.Error($"[FileSource] Raw data extraction from '{_filePath}' failed", ex);
+            Log.Error($"[FileSource] Raw data extraction from '{_sourceName}' failed", ex);
             throw new AudioException($"Failed to extract audio data: {ex.Message}", ex);
         }
     }

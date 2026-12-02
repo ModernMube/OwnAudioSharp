@@ -7,10 +7,12 @@
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
-use ownaudio_core::open_streaming;
+use ownaudio_core::{Media, StreamingTrack};
 
 use crate::error_code::{set_last_error, OwnAudioErrorCode};
-use crate::handles::{decoder_from_ptr, DecoderWrapper, OwnAudioDecoderHandle};
+use crate::handles::{
+    decoder_from_ptr, media_from_ptr, DecoderWrapper, OwnAudioDecoderHandle, OwnAudioMediaHandle,
+};
 
 /// Default prefetch buffer duration in seconds when the caller passes `0`.
 const DEFAULT_PREFETCH_SECONDS: f32 = 2.0;
@@ -82,39 +84,94 @@ pub unsafe extern "C" fn ownaudio_v1_decoder_open(
             }
         };
 
-        let secs = if prefetch_seconds <= 0.0 {
-            DEFAULT_PREFETCH_SECONDS
-        } else {
-            prefetch_seconds
-        };
-        let sizing_rate = if target_sample_rate == 0 {
-            DEFAULT_SIZING_RATE
-        } else {
-            target_sample_rate as f32
-        };
-        let prefetch_frames = (sizing_rate * secs) as usize;
-
-        match open_streaming(
-            path_str,
-            target_sample_rate,
-            target_channels,
-            prefetch_frames,
-        ) {
-            Ok(track) => {
-                let boxed = Box::new(DecoderWrapper { inner: track });
-                unsafe {
-                    *out_decoder = Box::into_raw(boxed) as *mut OwnAudioDecoderHandle;
-                }
-                OwnAudioErrorCode::Success as i32
-            }
-            Err(e) => {
-                set_last_error(e.to_string());
-                OwnAudioErrorCode::from(e) as i32
-            }
+        unsafe {
+            open_decoder(
+                path_str.into(),
+                target_sample_rate,
+                target_channels,
+                prefetch_seconds,
+                out_decoder,
+            )
         }
     }));
 
     crate::error_code::finish_catch_unwind(result)
+}
+
+/// Same as [`ownaudio_v1_decoder_open`], only from encoded bytes in memory: the
+/// decoder takes its own share of `media`'s buffer, so the media handle can be
+/// destroyed right after.
+///
+/// # Safety
+/// - `media` must be a live handle from `ownaudio_v1_media_create`.
+/// - `out_decoder` must point to a writable pointer slot; it receives the new handle.
+/// - Null pointers are rejected with an error code rather than dereferenced.
+#[no_mangle]
+pub unsafe extern "C" fn ownaudio_v1_decoder_open_media(
+    media: *mut OwnAudioMediaHandle,
+    target_sample_rate: u32,
+    target_channels: u32,
+    prefetch_seconds: f32,
+    out_decoder: *mut *mut OwnAudioDecoderHandle,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if out_decoder.is_null() {
+            return OwnAudioErrorCode::NullPointer as i32;
+        }
+        let Some(wrapper) = (unsafe { media_from_ptr(media) }) else {
+            return OwnAudioErrorCode::NullPointer as i32;
+        };
+
+        unsafe {
+            open_decoder(
+                wrapper.media.clone(),
+                target_sample_rate,
+                target_channels,
+                prefetch_seconds,
+                out_decoder,
+            )
+        }
+    }));
+
+    crate::error_code::finish_catch_unwind(result)
+}
+
+/// Shared tail of both opens: sizes the prefetch ring, opens, hands the handle out.
+///
+/// # Safety
+/// `out_decoder` must be a writable, non-null pointer slot.
+unsafe fn open_decoder(
+    media: Media,
+    target_sample_rate: u32,
+    target_channels: u32,
+    prefetch_seconds: f32,
+    out_decoder: *mut *mut OwnAudioDecoderHandle,
+) -> i32 {
+    let secs = if prefetch_seconds <= 0.0 {
+        DEFAULT_PREFETCH_SECONDS
+    } else {
+        prefetch_seconds
+    };
+    let sizing_rate = if target_sample_rate == 0 {
+        DEFAULT_SIZING_RATE
+    } else {
+        target_sample_rate as f32
+    };
+    let prefetch_frames = (sizing_rate * secs) as usize;
+
+    match StreamingTrack::open(media, target_sample_rate, target_channels, prefetch_frames) {
+        Ok(track) => {
+            let boxed = Box::new(DecoderWrapper { inner: track });
+            unsafe {
+                *out_decoder = Box::into_raw(boxed) as *mut OwnAudioDecoderHandle;
+            }
+            OwnAudioErrorCode::Success as i32
+        }
+        Err(e) => {
+            set_last_error(e.to_string());
+            OwnAudioErrorCode::from(e) as i32
+        }
+    }
 }
 
 /// Reads up to `buffer_count` decoded interleaved `f32` samples into `buffer`

@@ -46,7 +46,7 @@ pub mod stream_error;
 
 // Flat re-exports for convenient use without module paths.
 pub use config::{SampleFormat, StreamConfig};
-pub use decoder::{open_streaming, AudioStreamInfo, DecoderReadResult, StreamingTrack};
+pub use decoder::{open_streaming, AudioStreamInfo, DecoderReadResult, Media, StreamingTrack};
 pub use device::{
     default_input_device, default_output_device, list_input_devices, list_input_devices_on,
     list_output_devices, list_output_devices_on, AudioDeviceInfo,

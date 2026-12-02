@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::decoder::streaming_track::SeekState;
-use crate::decoder::{AudioStreamInfo, StreamingTrack};
+use crate::decoder::{AudioStreamInfo, Media, StreamingTrack};
 use crate::error::Result;
 use crate::multitrack::track::TrackSource;
 
@@ -32,7 +32,7 @@ pub const STOP: u64 = u64::MAX;
 
 /// What it takes to open the file again for the spare lane.
 struct Opening {
-    path: String,
+    media: Media,
     sample_rate: u32,
     channels: u32,
     prefetch_frames: usize,
@@ -122,8 +122,12 @@ impl FileSourceControl {
 
         if lanes.seeks[spare].is_none() {
             let o = &self.opening;
-            let track =
-                StreamingTrack::open(&o.path, o.sample_rate, o.channels, o.prefetch_frames)?;
+            let track = StreamingTrack::open(
+                o.media.clone(),
+                o.sample_rate,
+                o.channels,
+                o.prefetch_frames,
+            )?;
             lanes.seeks[spare] = Some(track.seek_state());
             if lanes.spare_tx.push(track).is_err() {
                 lanes.seeks[spare] = None;
@@ -212,20 +216,25 @@ pub struct FileTrackSource {
 }
 
 impl FileTrackSource {
-    /// Opens `path`, spawns its prefetch thread, and returns the source together
-    /// with the shared control handle the caller retains after installing the
-    /// source on a track.
+    /// Opens `media` (a path or bytes in memory), spawns its prefetch thread, and
+    /// returns the source together with the shared control handle the caller
+    /// retains after installing the source on a track.
     ///
     /// See [`open_streaming`](crate::decoder::open_streaming) for the parameter
     /// semantics.
     pub fn open(
-        path: &str,
+        media: impl Into<Media>,
         target_sample_rate: u32,
         target_channels: u32,
         prefetch_frames: usize,
     ) -> Result<(Self, Arc<FileSourceControl>)> {
-        let streaming =
-            StreamingTrack::open(path, target_sample_rate, target_channels, prefetch_frames)?;
+        let media = media.into();
+        let streaming = StreamingTrack::open(
+            media.clone(),
+            target_sample_rate,
+            target_channels,
+            prefetch_frames,
+        )?;
         let info = streaming.stream_info();
         let (spare_tx, spare_rx) = RingBuffer::new(1);
 
@@ -241,7 +250,7 @@ impl FileTrackSource {
             jump_taken: AtomicU64::new(0),
             jump_missed: AtomicU64::new(0),
             opening: Opening {
-                path: path.to_string(),
+                media,
                 sample_rate: target_sample_rate,
                 channels: target_channels,
                 prefetch_frames,
@@ -630,6 +639,25 @@ mod tests {
         assert_eq!(control.jump_taken(), 5);
         assert_eq!(control.jump_missed(), 0);
         assert_eq!(source.take_jump(), -8_000);
+    }
+
+    /// Out of memory the spare lane reopens the same shared bytes, so a jump lands just the same.
+    #[test]
+    fn a_memory_source_jumps_through_its_spare_too() {
+        let wav = ramp_wav(30_000);
+        let media = Media::memory(std::fs::read(&wav.path).unwrap(), None);
+        drop(wav);
+
+        let (mut source, control) = FileTrackSource::open(media, 44_100, 2, 8_192).unwrap();
+        settle(&mut source);
+        control.arm_jump(1, 10_000, 2_000).unwrap();
+        settle(&mut source);
+        let heard = play(&mut source, 28);
+        let fade = (44_100 * JUMP_FADE_MS / 1000) as usize;
+
+        assert_eq!(heard[9_999], ramp(9_999));
+        assert_eq!(heard[10_000 + fade], ramp(2_000 + fade as u64));
+        assert_eq!(control.jump_taken(), 1);
     }
 
     /// A loop goes round twice: the second jump swaps back to the first lane, seeked again.

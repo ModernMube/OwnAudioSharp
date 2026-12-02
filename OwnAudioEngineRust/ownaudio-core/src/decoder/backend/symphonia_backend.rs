@@ -4,9 +4,7 @@
 //! AAC/M4A, ALAC/M4A and AIFF.  Always compiled in, and the only backend there
 //! is - anything outside that list fails to open.
 
-use std::fs::File;
 use std::io::ErrorKind;
-use std::path::Path;
 
 use symphonia::core::audio::{AudioSpec, GenericAudioBufferRef};
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
@@ -19,7 +17,7 @@ use symphonia::core::packet::Packet;
 use symphonia::core::units::{Time, TimeBase};
 
 use crate::decoder::stream_info::{AudioStreamInfo, DecoderReadResult};
-use crate::decoder::AudioDecoderBackend;
+use crate::decoder::{AudioDecoderBackend, Media};
 use crate::error::{AudioError, Result};
 
 use super::resample::StreamResampler;
@@ -66,12 +64,16 @@ pub(crate) struct SymphoniaBackend {
 }
 
 impl SymphoniaBackend {
-    pub(crate) fn open(path: &str, target_sample_rate: u32, target_channels: u32) -> Result<Self> {
-        let file = File::open(path).map_err(|e| AudioError::DecoderOpen(format!("{path}: {e}")))?;
-        let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    pub(crate) fn open(
+        media: impl Into<Media>,
+        target_sample_rate: u32,
+        target_channels: u32,
+    ) -> Result<Self> {
+        let media = media.into();
+        let mss = MediaSourceStream::new(media.source()?, Default::default());
 
         let mut hint = Hint::new();
-        if let Some(ext) = Path::new(path).extension().and_then(|e| e.to_str()) {
+        if let Some(ext) = media.extension() {
             hint.with_extension(ext);
         }
 
@@ -85,7 +87,7 @@ impl SymphoniaBackend {
             .map_err(map_sym_err_open)?;
 
         let no_track =
-            || AudioError::DecoderUnsupported(format!("{path}: no decodable audio track"));
+            || AudioError::DecoderUnsupported(format!("{media}: no decodable audio track"));
         let track = format
             .default_track(TrackType::Audio)
             .ok_or_else(no_track)?;

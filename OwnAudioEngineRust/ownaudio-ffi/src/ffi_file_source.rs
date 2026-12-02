@@ -11,12 +11,12 @@
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
-use ownaudio_core::FileTrackSource;
+use ownaudio_core::{FileTrackSource, Media};
 
 use crate::error_code::{set_last_error, OwnAudioErrorCode};
 use crate::handles::{
-    file_source_from_ptr, mixer_from_ptr, track_from_ptr, FileSourceWrapper,
-    OwnAudioFileSourceHandle, OwnAudioMixerHandle, OwnAudioTrackHandle,
+    file_source_from_ptr, media_from_ptr, mixer_from_ptr, track_from_ptr, FileSourceWrapper,
+    OwnAudioFileSourceHandle, OwnAudioMediaHandle, OwnAudioMixerHandle, OwnAudioTrackHandle,
 };
 
 /// Minimum prefetch ring size in frames, used when the caller passes `0`.
@@ -77,61 +77,130 @@ pub unsafe extern "C" fn ownaudio_v1_track_open_file(
             }
         };
 
-        let track_wrapper = match unsafe { track_from_ptr(track) } {
-            Some(w) => w,
-            None => return OwnAudioErrorCode::InvalidHandle as i32,
-        };
-
-        let mut mixer_wrapper = match unsafe { mixer_from_ptr(mixer) } {
-            Some(w) => w,
-            None => return OwnAudioErrorCode::InvalidHandle as i32,
-        };
-
-        let track_id = track_wrapper.id;
-        let frames = if prefetch_frames == 0 {
-            DEFAULT_PREFETCH_FRAMES
-        } else {
-            prefetch_frames
-        };
-
-        let (source, control) =
-            match FileTrackSource::open(path_str, target_sample_rate, target_channels, frames) {
-                Ok(pair) => pair,
-                Err(e) => {
-                    set_last_error(e.to_string());
-                    return OwnAudioErrorCode::from(e) as i32;
-                }
-            };
-
-        // The track processes at the width the file actually decoded to, not at the bus
-        // width — which for a caller passing the session channel count (everyone, today) is
-        // the same number, and for a narrower file on a wide bus is the difference between a
-        // stereo effect chain and an eight-channel one.
-        track_wrapper
-            .shared
-            .set_source_channels(source.stream_info().channels.min(u16::MAX as u32) as u16);
-
-        // Hand the decoding source to the audio thread via the command queue; it
-        // becomes the track's source on the next render block (the old one is
-        // retired off the real-time path).
-        if mixer_wrapper
-            .controller
-            .set_track_source(track_id, Some(Box::new(source)))
-            .is_err()
-        {
-            set_last_error("mixer command queue is full; file source not set");
-            return OwnAudioErrorCode::CommandQueueFull as i32;
-        }
-
-        let boxed = Box::new(FileSourceWrapper { control });
         unsafe {
-            *out_source = Box::into_raw(boxed) as *mut OwnAudioFileSourceHandle;
+            install_file_source(
+                mixer,
+                track,
+                path_str.into(),
+                target_sample_rate,
+                target_channels,
+                prefetch_frames,
+                out_source,
+            )
         }
-
-        OwnAudioErrorCode::Success as i32
     }));
 
     crate::error_code::finish_catch_unwind(result)
+}
+
+/// [`ownaudio_v1_track_open_file`] from encoded bytes in memory instead of a path. The
+/// source takes its own share of `media`'s buffer (its jump lane reopens that too), so
+/// the media handle can be destroyed right after.
+///
+/// # Safety
+/// - `mixer` and `track` as for [`ownaudio_v1_track_open_file`].
+/// - `media` must be a live handle from `ownaudio_v1_media_create`.
+/// - `out_source` must point to a writable pointer slot; it receives the new handle.
+/// - Null pointers are rejected with an error code rather than dereferenced.
+#[no_mangle]
+pub unsafe extern "C" fn ownaudio_v1_track_open_media(
+    mixer: *mut OwnAudioMixerHandle,
+    track: *mut OwnAudioTrackHandle,
+    media: *mut OwnAudioMediaHandle,
+    target_sample_rate: u32,
+    target_channels: u32,
+    prefetch_frames: usize,
+    out_source: *mut *mut OwnAudioFileSourceHandle,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if mixer.is_null() || track.is_null() || out_source.is_null() {
+            return OwnAudioErrorCode::NullPointer as i32;
+        }
+        let Some(wrapper) = (unsafe { media_from_ptr(media) }) else {
+            return OwnAudioErrorCode::NullPointer as i32;
+        };
+
+        unsafe {
+            install_file_source(
+                mixer,
+                track,
+                wrapper.media.clone(),
+                target_sample_rate,
+                target_channels,
+                prefetch_frames,
+                out_source,
+            )
+        }
+    }));
+
+    crate::error_code::finish_catch_unwind(result)
+}
+
+/// Opens the source, sizes the track to it and hands it to the audio thread.
+///
+/// # Safety
+/// The pointers have been null-checked; they must be live handles / a writable slot.
+unsafe fn install_file_source(
+    mixer: *mut OwnAudioMixerHandle,
+    track: *mut OwnAudioTrackHandle,
+    media: Media,
+    target_sample_rate: u32,
+    target_channels: u32,
+    prefetch_frames: usize,
+    out_source: *mut *mut OwnAudioFileSourceHandle,
+) -> i32 {
+    let track_wrapper = match unsafe { track_from_ptr(track) } {
+        Some(w) => w,
+        None => return OwnAudioErrorCode::InvalidHandle as i32,
+    };
+
+    let mut mixer_wrapper = match unsafe { mixer_from_ptr(mixer) } {
+        Some(w) => w,
+        None => return OwnAudioErrorCode::InvalidHandle as i32,
+    };
+
+    let track_id = track_wrapper.id;
+    let frames = if prefetch_frames == 0 {
+        DEFAULT_PREFETCH_FRAMES
+    } else {
+        prefetch_frames
+    };
+
+    let (source, control) =
+        match FileTrackSource::open(media, target_sample_rate, target_channels, frames) {
+            Ok(pair) => pair,
+            Err(e) => {
+                set_last_error(e.to_string());
+                return OwnAudioErrorCode::from(e) as i32;
+            }
+        };
+
+    // The track processes at the width the file actually decoded to, not at the bus
+    // width — which for a caller passing the session channel count (everyone, today) is
+    // the same number, and for a narrower file on a wide bus is the difference between a
+    // stereo effect chain and an eight-channel one.
+    track_wrapper
+        .shared
+        .set_source_channels(source.stream_info().channels.min(u16::MAX as u32) as u16);
+
+    // Hand the decoding source to the audio thread via the command queue; it
+    // becomes the track's source on the next render block (the old one is
+    // retired off the real-time path).
+    if mixer_wrapper
+        .controller
+        .set_track_source(track_id, Some(Box::new(source)))
+        .is_err()
+    {
+        set_last_error("mixer command queue is full; file source not set");
+        return OwnAudioErrorCode::CommandQueueFull as i32;
+    }
+
+    let boxed = Box::new(FileSourceWrapper { control });
+    unsafe {
+        *out_source = Box::into_raw(boxed) as *mut OwnAudioFileSourceHandle;
+    }
+
+    OwnAudioErrorCode::Success as i32
 }
 
 /// Enables or disables seamless looping for a file source.

@@ -65,21 +65,55 @@ public sealed class FileSourceStreamRustNativeTests : IDisposable
     }
 
     /// <summary>
-    /// The spilled copy goes with the source, nothing is left in the temp dir.
+    /// Decoded straight from memory: no path, and nothing lands in the temp dir on the way -
+    /// not for the decoder, the native track, nor the data extraction.
     /// </summary>
     [Fact]
-    public void Dispose_StreamSource_DeletesSpilledFile()
+    public void StreamSource_NeverTouchesTheDisk()
     {
-        var source = new FileSource(_wavStream(SampleRate / 4), AudioFormat.Wav);
-        source.Play();
+        int _before = _spills();
+        using var mixer = new AudioMixer(_engine, 512);
 
-        string _spill = source.FilePath!;
-        File.Exists(_spill).Should().BeTrue();
+        using (var source = new FileSource(_wavStream(SampleRate / 4)))
+        {
+            source.FilePath.Should().BeNull();
+            mixer.AddSource(source);
+            source.GetFloatAudioData(TimeSpan.Zero).Should().NotBeEmpty();
+            _spills().Should().Be(_before);
+            mixer.RemoveSource(source);
+        }
 
-        source.Dispose();
-
-        File.Exists(_spill).Should().BeFalse();
+        _spills().Should().Be(_before);
     }
+
+    [Fact]
+    public void StreamSource_ExtractsTheWholeSignal()
+    {
+        using var source = new FileSource(_wavStream(SampleRate / 2));
+
+        float[] _all = source.GetFloatAudioData(TimeSpan.Zero);
+
+        (_all.Length / Channels).Should().BeCloseTo(SampleRate / 2, 64);
+        _all.Should().Contain(s => s != 0f);
+    }
+
+    /// <summary>
+    /// A custom decoder has nothing the engine could open - that's a clear refusal, not a
+    /// "file not found" about a made up path.
+    /// </summary>
+    [Fact]
+    public void CustomDecoderSource_IsRefusedByANativeMixer()
+    {
+        using var mixer = new AudioMixer(_engine, 512);
+        using var source = new FileSource(new Characterization.DeterministicSignalDecoder(Channels, SampleRate, SampleRate));
+
+        Action act = () => mixer.AddSource(source);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*custom decoder*");
+        mixer.SourceCount.Should().Be(0);
+    }
+
+    private static int _spills() => Directory.GetFiles(Path.GetTempPath(), "ownaudio_stream_*").Length;
 
     [Fact]
     public void Ctor_WithoutFormat_SniffsItAndDisposesTheStream()

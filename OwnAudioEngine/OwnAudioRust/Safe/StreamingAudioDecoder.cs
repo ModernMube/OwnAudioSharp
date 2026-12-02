@@ -40,30 +40,56 @@ public sealed class StreamingAudioDecoder : IDisposable
     public StreamingAudioDecoder(string filePath, int targetSampleRate = 0, int targetChannels = 0, float prefetchSeconds = 2.0f)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-        if (targetSampleRate != 0) Guard.InRange(targetSampleRate, 8_000, 192_000, nameof(targetSampleRate));
-        if (targetChannels != 0) Guard.InRange(targetChannels, 1, 256, nameof(targetChannels));
+        _checkTargets(targetSampleRate, targetChannels);
 
         int openCode = OwnAudioNative.ownaudio_v1_decoder_open(
             filePath, (uint)targetSampleRate, (uint)targetChannels, prefetchSeconds, out IntPtr rawHandle);
         ErrorCodeMapper.ThrowIfError(openCode, nameof(StreamingAudioDecoder));
 
-        _handle = new StreamingDecoderHandle();
-        Marshal.InitHandle(_handle, rawHandle);
+        (_handle, StreamInfo) = _adopt(rawHandle);
+    }
+
+    // same, out of encoded bytes in memory - the decoder keeps its own share, media can go after
+    public StreamingAudioDecoder(EncodedAudio media, int targetSampleRate = 0, int targetChannels = 0, float prefetchSeconds = 2.0f)
+    {
+        ArgumentNullException.ThrowIfNull(media);
+        _checkTargets(targetSampleRate, targetChannels);
+
+        int openCode = OwnAudioNative.ownaudio_v1_decoder_open_media(
+            media.NativeHandle, (uint)targetSampleRate, (uint)targetChannels, prefetchSeconds, out IntPtr rawHandle);
+        ErrorCodeMapper.ThrowIfError(openCode, nameof(StreamingAudioDecoder));
+
+        (_handle, StreamInfo) = _adopt(rawHandle);
+    }
+
+    private static void _checkTargets(int targetSampleRate, int targetChannels)
+    {
+        if (targetSampleRate != 0) Guard.InRange(targetSampleRate, 8_000, 192_000, nameof(targetSampleRate));
+        if (targetChannels != 0) Guard.InRange(targetChannels, 1, 256, nameof(targetChannels));
+    }
+
+    // wraps a fresh native decoder and reads its stream info, frees it again if that fails
+    private static (StreamingDecoderHandle, AudioStreamInfo) _adopt(IntPtr rawHandle)
+    {
+        var _h = new StreamingDecoderHandle();
+        Marshal.InitHandle(_h, rawHandle);
 
         int infoCode = OwnAudioNative.ownaudio_v1_decoder_get_stream_info(rawHandle, out NativeAudioStreamInfo native);
         if (infoCode != (int)NativeErrorCode.Success)
         {
-            _handle.Dispose();
+            _h.Dispose();
             ErrorCodeMapper.ThrowIfError(infoCode, nameof(StreamingAudioDecoder));
         }
 
         bool known = native.DurationMs != UnknownDuration;
-        StreamInfo = new AudioStreamInfo(
+        var _info = new AudioStreamInfo(
             channels: (int)native.Channels,
             sampleRate: (int)native.SampleRate,
             duration: known ? TimeSpan.FromMilliseconds(native.DurationMs) : TimeSpan.Zero,
             bitDepth: (int)native.BitDepth,
             hasKnownDuration: known);
+
+        return (_h, _info);
     }
 
     // zero-alloc hot path; returns samples written, short read = EOF or a prefetch underrun
