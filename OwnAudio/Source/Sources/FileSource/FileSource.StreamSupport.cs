@@ -37,6 +37,7 @@ public partial class FileSource
 
     /// <summary>
     /// Builds a source around a ready decoder, handy for custom decoder implementations.
+    /// A file backed decoder (stream spill) lends its file to the native track too.
     /// </summary>
     /// <param name="decoder"></param>
     /// <param name="bufferSizeInFrames"></param>
@@ -48,7 +49,7 @@ public partial class FileSource
         _bufferSizeInFrames = bufferSizeInFrames;
         _decoder = decoder;
         _streamInfo = _decoder.StreamInfo;
-        _filePath = "stream_source";
+        _filePath = (decoder as IFileBackedDecoder)?.FilePath ?? "stream_source";
 
         _rustNative = OwnaudioNET.Engine.RustNativeChain.Enabled;
 

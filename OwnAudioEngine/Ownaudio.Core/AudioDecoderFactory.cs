@@ -146,7 +146,7 @@ public static class AudioDecoderFactory
     /// <summary>
     /// Passthrough decoder that owns the temp file behind it.
     /// </summary>
-    private sealed class TempFileDecoder : IAudioDecoder
+    private sealed class TempFileDecoder : IFileBackedDecoder
     {
         private readonly IAudioDecoder _inner;
         private readonly string _tempPath;
@@ -160,6 +160,8 @@ public static class AudioDecoderFactory
             _inner = inner;
             _tempPath = tempPath;
         }
+
+        public string FilePath => _tempPath;
 
         /// <inheritdoc/>
         public AudioStreamInfo StreamInfo => _inner.StreamInfo;
