@@ -216,12 +216,13 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
-    /// Stops and drops every registered source.
+    /// Stops and drops every registered source. One-shots are the mixer's own, so they get disposed too.
     /// </summary>
     public void ClearSources()
     {
         _throwIfDisposed();
 
+        IAudioSource[] _shots = _takeOneShots();
         int _cleared = _sources.Count;
 
         foreach (var source in _sources.Values)
@@ -244,6 +245,8 @@ public sealed partial class AudioMixer
 
         _sources.Clear();
         _rebuildSourcesCache();
+
+        foreach (IAudioSource _shot in _shots) _shot.Dispose();
 
         if (_cleared > 0) Log.Info($"[Mixer] {_cleared} sources cleared");
     }
