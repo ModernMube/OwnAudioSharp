@@ -138,15 +138,29 @@ public sealed class AudioMixerOneShotTests : IDisposable
     }
 
     [Fact]
-    public void PlayOneShot_FromStream_LeavesTheStreamOpen()
+    public void PlayOneShot_FromStream_TakesTheStreamOver()
+    {
+        using var mixer = new AudioMixer(_engine, 512);
+        mixer.Start();
+        var _wav = _wavStream(SampleRate, Channels, SampleRate / 10);
+
+        mixer.PlayOneShot(_wav);
+
+        mixer.ActiveOneShots.Should().Be(1);
+        _wav.CanRead.Should().BeFalse();
+
+        mixer.Stop();
+    }
+
+    [Fact]
+    public void PlayOneShot_FromStream_LeaveOpen_KeepsIt()
     {
         using var mixer = new AudioMixer(_engine, 512);
         mixer.Start();
         using var _wav = _wavStream(SampleRate, Channels, SampleRate / 10);
 
-        mixer.PlayOneShot(_wav);
+        mixer.PlayOneShot(_wav, leaveOpen: true);
 
-        mixer.ActiveOneShots.Should().Be(1);
         _wav.CanRead.Should().BeTrue();
 
         mixer.Stop();

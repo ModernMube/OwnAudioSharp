@@ -1814,12 +1814,12 @@ namespace OwnaudioNET.Mixing
         public OwnaudioNET.Interfaces.IEffectProcessor[] GetMasterEffects() { }
         public OwnaudioNET.Interfaces.IAudioSource[] GetSources() { }
         public bool IsSourceFadeDone(OwnaudioNET.Interfaces.IAudioSource source) { }
-        public float[] LoadSamples(System.IO.Stream stream) { }
         public float[] LoadSamples(string filePath) { }
+        public float[] LoadSamples(System.IO.Stream stream, bool leaveOpen = false) { }
         public void Pause() { }
-        public System.Guid PlayOneShot(System.IO.Stream stream, float volume = 1) { }
         public System.Guid PlayOneShot(float[] samples, float volume = 1) { }
         public System.Guid PlayOneShot(string filePath, float volume = 1) { }
+        public System.Guid PlayOneShot(System.IO.Stream stream, float volume = 1, bool leaveOpen = false) { }
         public bool RemoveMasterEffect(OwnaudioNET.Interfaces.IEffectProcessor effect) { }
         public bool RemoveSource(OwnaudioNET.Interfaces.IAudioSource source) { }
         public bool RemoveSource(System.Guid sourceId) { }
@@ -2164,6 +2164,7 @@ namespace OwnaudioNET.Sources
         public FileSource(Ownaudio.Decoders.IAudioDecoder decoder, int bufferSizeInFrames = 8192) { }
         public FileSource(string filePath, int bufferSizeInFrames = 8192, int targetSampleRate = 48000, int targetChannels = 2) { }
         public FileSource(System.IO.Stream stream, Ownaudio.Decoders.AudioFormat format, int bufferSizeInFrames = 8192, int targetSampleRate = 48000, int targetChannels = 2) { }
+        public FileSource(System.IO.Stream stream, bool leaveOpen = false, int bufferSizeInFrames = 8192, int targetSampleRate = 48000, int targetChannels = 2) { }
         public override Ownaudio.Core.AudioConfig Config { get; }
         public int? DecodeChannels { get; set; }
         public override double Duration { get; }

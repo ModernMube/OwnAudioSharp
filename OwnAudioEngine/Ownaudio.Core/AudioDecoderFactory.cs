@@ -57,7 +57,8 @@ public static class AudioDecoderFactory
 
     /// <summary>
     /// Stream flavour. The native side is file-based, so we spill the stream into a temp
-    /// file and nuke it when the decoder gets disposed. format is only an extension hint.
+    /// file and nuke it when the decoder gets disposed. format is only an extension hint,
+    /// Unknown sniffs it from a seekable stream. Doesn't need seeking, it's read once to the end.
     /// </summary>
     /// <exception cref="AudioException">Null/unreadable stream, or the content won't decode.</exception>
     public static IAudioDecoder Create(Stream stream, AudioFormat format, int targetSampleRate = 0, int targetChannels = 0)
@@ -69,6 +70,8 @@ public static class AudioDecoderFactory
             throw new AudioException("AudioDecoderFactory ERROR: ", new ArgumentException("Stream must support reading.", nameof(stream)));
 
         TempFileCleanup.SweepOnce();
+
+        if (format == AudioFormat.Unknown && stream.CanSeek) format = DetectFormat(stream);
 
         string tempPath = Path.Combine(Path.GetTempPath(), $"ownaudio_stream_{Guid.NewGuid():N}{_extensionFor(format)}");
 

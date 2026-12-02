@@ -81,6 +81,98 @@ public sealed class FileSourceStreamRustNativeTests : IDisposable
         File.Exists(_spill).Should().BeFalse();
     }
 
+    [Fact]
+    public void Ctor_WithoutFormat_SniffsItAndDisposesTheStream()
+    {
+        using var mixer = new AudioMixer(_engine, 512);
+        var _wav = _wavStream(SampleRate / 2);
+
+        using var source = new FileSource(_wav);
+
+        _wav.CanRead.Should().BeFalse();
+        source.Duration.Should().BeApproximately(0.5, 0.01);
+        mixer.AddSource(source).Should().BeTrue();
+        source.RustFileTrack.Should().NotBeNull();
+        mixer.RemoveSource(source);
+    }
+
+    [Fact]
+    public void Ctor_LeaveOpen_KeepsTheStream()
+    {
+        using var _wav = _wavStream(SampleRate / 2);
+
+        using var source = new FileSource(_wav, leaveOpen: true);
+
+        _wav.CanRead.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// The format hint overload never owned the stream, it still doesn't.
+    /// </summary>
+    [Fact]
+    public void Ctor_WithFormat_LeavesTheStreamOpen()
+    {
+        using var _wav = _wavStream(SampleRate / 2);
+
+        using var source = new FileSource(_wav, AudioFormat.Wav);
+
+        _wav.CanRead.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// Android asset streams may not seek; it's read once to the end, so it doesn't have to.
+    /// </summary>
+    [Fact]
+    public void NonSeekableStream_Plays()
+    {
+        using var mixer = new AudioMixer(_engine, 512);
+        using var source = new FileSource(new ForwardOnlyStream(_wavStream(SampleRate / 2)));
+
+        source.Duration.Should().BeApproximately(0.5, 0.01);
+        mixer.AddSource(source).Should().BeTrue();
+        source.RustFileTrack.Should().NotBeNull();
+        mixer.RemoveSource(source);
+    }
+
+    [Fact]
+    public void Disposed_StreamGetsDisposedEvenWhenItWontDecode()
+    {
+        var _junk = new MemoryStream(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 });
+
+        Action act = () => new FileSource(_junk);
+
+        act.Should().Throw<Exception>();
+        _junk.CanRead.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Read only, no seeking, like some platform asset streams.
+    /// </summary>
+    private sealed class ForwardOnlyStream : Stream
+    {
+        private readonly Stream _inner;
+
+        public ForwardOnlyStream(Stream inner) { _inner = inner; }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _inner.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
     /// <summary>
     /// Builds a 16-bit PCM wav in memory, frames long.
     /// </summary>

@@ -60,10 +60,11 @@ public sealed partial class AudioMixer
 
     /// <summary>
     /// Decodes the whole stream (an Avalonia asset, an embedded resource...) and plays it once.
-    /// The stream is read to the end but left open. Meant for short sounds; for something
-    /// fired often, LoadSamples it once and play the array.
+    /// The stream is read to the end and disposed, unless leaveOpen. Meant for short sounds;
+    /// for something fired often, LoadSamples it once and play the array.
     /// </summary>
-    public Guid PlayOneShot(Stream stream, float volume = 1.0f) => PlayOneShot(LoadSamples(stream), volume);
+    public Guid PlayOneShot(Stream stream, float volume = 1.0f, bool leaveOpen = false)
+        => PlayOneShot(LoadSamples(stream, leaveOpen), volume);
 
     /// <summary>
     /// Same as the stream one, from a file.
@@ -72,14 +73,18 @@ public sealed partial class AudioMixer
 
     /// <summary>
     /// Decodes a whole stream into interleaved samples already at the mixer's rate and
-    /// channel count, ready for PlayOneShot. Format is sniffed from the content.
+    /// channel count, ready for PlayOneShot. Format is sniffed from the content, the stream
+    /// is disposed afterwards unless leaveOpen.
     /// </summary>
-    public float[] LoadSamples(Stream stream)
+    public float[] LoadSamples(Stream stream, bool leaveOpen = false)
     {
         ArgumentNullException.ThrowIfNull(stream);
 
-        AudioFormat _format = stream.CanSeek ? AudioDecoderFactory.DetectFormat(stream) : AudioFormat.Unknown;
-        return _decodeAll(AudioDecoderFactory.Create(stream, _format, _config.SampleRate, _config.Channels));
+        try { return _decodeAll(AudioDecoderFactory.Create(stream, AudioFormat.Unknown, _config.SampleRate, _config.Channels)); }
+        finally
+        {
+            if (!leaveOpen) stream.Dispose();
+        }
     }
 
     /// <summary>

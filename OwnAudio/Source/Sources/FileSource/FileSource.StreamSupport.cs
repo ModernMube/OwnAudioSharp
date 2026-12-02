@@ -18,7 +18,22 @@ public partial class FileSource
     #region Stream-Based Constructors
 
     /// <summary>
-    /// Builds a source from a seekable stream, format given by the caller.
+    /// Builds a source from any readable stream (an Avalonia asset, an embedded resource...),
+    /// format sniffed from the content. The stream is copied out right here, so unless
+    /// leaveOpen is set it gets disposed before the ctor returns.
+    /// </summary>
+    public FileSource(
+        Stream stream,
+        bool leaveOpen = false,
+        int bufferSizeInFrames = 8192,
+        int targetSampleRate = 48000,
+        int targetChannels = 2)
+        : this(_createDecoderFromStream(stream, AudioFormat.Unknown, leaveOpen, targetSampleRate, targetChannels), bufferSizeInFrames)
+    {
+    }
+
+    /// <summary>
+    /// Builds a source from a stream with a format hint. The stream is left open.
     /// </summary>
     /// <param name="stream"></param>
     /// <param name="format"></param>
@@ -31,7 +46,7 @@ public partial class FileSource
         int bufferSizeInFrames = 8192,
         int targetSampleRate = 48000,
         int targetChannels = 2)
-        : this(_createDecoderFromStream(stream, format, targetSampleRate, targetChannels), bufferSizeInFrames)
+        : this(_createDecoderFromStream(stream, format, true, targetSampleRate, targetChannels), bufferSizeInFrames)
     {
     }
 
@@ -72,25 +87,25 @@ public partial class FileSource
     #region Helper Methods
 
     /// <summary>
-    /// Decoder from a stream, must be readable and seekable.
+    /// Decoder from a stream, only reading is needed - it's spilled once to the end.
+    /// Disposes the stream afterwards unless leaveOpen, even when decoding failed.
     /// </summary>
-    /// <param name="stream"></param>
-    /// <param name="format"></param>
-    /// <param name="targetSampleRate"></param>
-    /// <param name="targetChannels"></param>
-    /// <returns></returns>
-    private static IAudioDecoder _createDecoderFromStream(Stream stream, AudioFormat format, int targetSampleRate, int targetChannels)
+    private static IAudioDecoder _createDecoderFromStream(Stream stream, AudioFormat format, bool leaveOpen, int targetSampleRate, int targetChannels)
     {
         if (stream == null)
             throw new ArgumentNullException(nameof(stream));
 
-        if(!stream.CanSeek)
-            throw new ArgumentException("Stream must support seeking for audio playback.", nameof(stream));
+        try
+        {
+            if(!stream.CanRead)
+                throw new ArgumentException("Stream must support reading.", nameof(stream));
 
-        if(!stream.CanRead)
-            throw new ArgumentException("Stream must support reading.", nameof(stream));
-
-        return AudioDecoderFactory.Create(stream, format, targetSampleRate, targetChannels);
+            return AudioDecoderFactory.Create(stream, format, targetSampleRate, targetChannels);
+        }
+        finally
+        {
+            if (!leaveOpen) stream.Dispose();
+        }
     }
 
     #endregion
