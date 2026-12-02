@@ -25,7 +25,7 @@ public partial class FileSource
     #region Stream-Based Constructors
 
     /// <summary>
-    /// Builds a source from any readable stream (an Avalonia asset, an embedded resource...),
+    /// Builds a source from any readable stream (an app asset, an embedded resource, a download...),
     /// format sniffed from the content. The stream is copied out right here, so unless
     /// leaveOpen is set it gets disposed before the ctor returns.
     /// </summary>

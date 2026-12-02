@@ -59,7 +59,7 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
-    /// Decodes the whole stream (an Avalonia asset, an embedded resource...) and plays it once.
+    /// Decodes the whole stream (an app asset, an embedded resource, a download...) and plays it once.
     /// The stream is read to the end and disposed, unless leaveOpen. Meant for short sounds;
     /// for something fired often, LoadSamples it once and play the array.
     /// </summary>

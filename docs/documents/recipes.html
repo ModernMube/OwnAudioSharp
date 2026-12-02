@@ -72,7 +72,7 @@ await finished.Task;</code></pre></div>
 
 <!-- ───────────────────────────────────────────────────────────────────── -->
 <h2 id="sound-effects">Sound effects and music from app assets</h2>
-<p>A UI that clicks, a game that beeps, background music shipped inside the app. Nothing has to be on disk: assets go in as streams, and the sounds you fire need no cleanup. The example is Avalonia; <code>GetManifestResourceStream</code> or any other <code>Stream</code> works the same way.</p>
+<p>A UI that clicks, a game that beeps, background music shipped inside the app. Nothing has to be on disk: assets go in as streams, and the sounds you fire need no cleanup. The example is Avalonia, but nothing in OwnAudioSharp depends on it: swap <code>_asset</code> for MAUI's <code>FileSystem.OpenAppPackageFileAsync</code>, Android's <code>Assets.Open</code>, <code>GetManifestResourceStream</code> or any other <code>Stream</code>.</p>
 
 <div class="code-block"><div class="code-header"><span>C# — SoundService.cs</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using Avalonia.Platform;
 using OwnaudioNET;

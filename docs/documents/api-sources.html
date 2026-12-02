@@ -95,8 +95,13 @@ source.Dispose();</code></pre></div>
 <h3 id="filesource-stream">From a stream</h3>
 <p>The audio does not have to be a file on disk. Anything readable works — an Avalonia <code>AssetLoader.Open(...)</code>, <code>GetManifestResourceStream(...)</code>, a download. The stream is read to its end once, into native memory, and decoded from there: no temporary file is written, the stream does not have to support seeking (forward-only asset streams on Android are fine), and the format is sniffed from the content.</p>
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Takes the stream over: it is disposed before the constructor returns
-var music = new FileSource(AssetLoader.Open(new Uri("avares://MyApp/Assets/theme.mp3")));
+var music = new FileSource(AssetLoader.Open(new Uri("avares://MyApp/Assets/theme.mp3")));   // Avalonia
 mixer.AddSource(music);
+
+// Any other UI — or none — the same way
+var intro = new FileSource(await FileSystem.OpenAppPackageFileAsync("intro.mp3"));          // MAUI
+var ding  = new FileSource(Assets!.Open("ding.wav"));                                        // native Android
+var tick  = new FileSource(typeof(App).Assembly.GetManifestResourceStream("MyApp.tick.wav")!); // embedded resource
 
 // Keep the stream yourself
 using var stream = File.OpenRead("loop.ogg");
@@ -105,6 +110,7 @@ var loop = new FileSource(stream, leaveOpen: true);
 // With a format hint and the same knobs as the path constructor — this one never closes the stream
 var hinted = new FileSource(stream, AudioFormat.Mp3,
     bufferSizeInFrames: 8192, targetSampleRate: 48000, targetChannels: 2);</code></pre></div>
+<p>The library itself has no UI dependency: <code>Stream</code> is all it asks for, so the <code>OwnAudioSharp.Mobile</code> package works the same under MAUI, native Android or iOS, Uno or a console app — Avalonia above is just one way to get a stream.</p>
 <p>A stream source behaves like a file one: it plays on its own or on a mixer, seeks, loops, follows tempo and pitch, and <a href="#waveform"><code>GetPeaks</code> / <code>GetFloatAudioData</code></a> work on it. Its <code>FilePath</code> is <code>null</code>. The encoded bytes stay in memory for the life of the source — a five minute MP3 is a few megabytes, a WAV of the same length tens of them.</p>
 <div class="callout callout-warning"><div class="callout-icon">⚠️</div><p><code>new FileSource(IAudioDecoder)</code> with a decoder of your own still works for reading samples, but the native engine has nothing it could open, so a mixer refuses it with an <code>InvalidOperationException</code>. Hand the mixer a path or a stream instead.</p></div>
 
