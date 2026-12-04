@@ -111,7 +111,7 @@ var loop = new FileSource(stream, leaveOpen: true);
 var hinted = new FileSource(stream, AudioFormat.Mp3,
     bufferSizeInFrames: 8192, targetSampleRate: 48000, targetChannels: 2);</code></pre></div>
 <p>The library itself has no UI dependency: <code>Stream</code> is all it asks for, so the <code>OwnAudioSharp.Mobile</code> package works the same under MAUI, native Android or iOS, Uno or a console app — Avalonia above is just one way to get a stream.</p>
-<p>A stream source behaves like a file one: it plays on its own or on a mixer, seeks, loops, follows tempo and pitch, and <a href="#waveform"><code>GetPeaks</code> / <code>GetFloatAudioData</code></a> work on it. Its <code>FilePath</code> is <code>null</code>. The encoded bytes stay in memory for the life of the source — a five minute MP3 is a few megabytes, a WAV of the same length tens of them.</p>
+<p>A stream source behaves like a file one: it plays on its own or on a mixer, seeks, loops, follows tempo and pitch, and <a href="#waveform"><code>GetPeaks</code> / <code>GetFloatAudioData</code></a> work on it. The encoded bytes stay in memory for the life of the source — a five minute MP3 is a few megabytes, a WAV of the same length tens of them.</p>
 <div class="callout callout-warning"><div class="callout-icon">⚠️</div><p><code>new FileSource(IAudioDecoder)</code> with a decoder of your own still works for reading samples, but the native engine has nothing it could open, so a mixer refuses it with an <code>InvalidOperationException</code>. Hand the mixer a path or a stream instead.</p></div>
 
 <h3>FileSource-Specific Properties</h3>
