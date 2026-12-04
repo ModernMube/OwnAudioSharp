@@ -16,7 +16,8 @@
       "OwnAudio\\Examples\\Ownaudio.Example.Matching\\Ownaudio.Example.Matching.csproj",
       "OwnAudio\\Examples\\Ownaudio.Example.MultitrackPlayer\\Ownaudio.Example.MultitrackPlayer.csproj",
       "OwnAudio\\Examples\\Ownaudio.Example.NetworkSyncClient\\Ownaudio.Example.NetworkSyncClient.csproj",
-      "OwnAudio\\Examples\\Ownaudio.Example.NetworkSyncServer\\Ownaudio.Example.NetworkSyncServer.csproj"
+      "OwnAudio\\Examples\\Ownaudio.Example.NetworkSyncServer\\Ownaudio.Example.NetworkSyncServer.csproj",
+      "OwnAudio\\Examples\\Ownaudio.Example.Stream\\Ownaudio.Example.Stream.csproj"
     ]
   }
 }
