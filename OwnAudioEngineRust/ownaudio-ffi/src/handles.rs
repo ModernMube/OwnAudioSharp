@@ -315,18 +315,18 @@ pub struct OwnAudioCaptureHandle {
 /// effect parameters) are enqueued on `controller` and drained by the mixer at
 /// the top of each render block, so they never race the audio thread.
 ///
-/// `mixer` holds the [`MultiTrackMixer`] until an output stream takes ownership
-/// of it (see `ownaudio_v1_mixer_open_output_stream`), at which point it becomes
-/// `None` and the mixer renders on the cpal audio thread.  Parameter reads and
-/// structural writes keep working through `controller` regardless.
+/// `mixer` holds the [`MultiTrackMixer`] until an output stream borrows it (see
+/// [`MixerLoan`]), at which point it becomes `None` and the mixer renders on the
+/// cpal audio thread.  Parameter reads and structural writes keep working through
+/// `controller` regardless.
 ///
 /// Reachable only through [`MixerWrapper`], which is to say only one caller at a
 /// time — see the lock there for why.
 pub(crate) struct MixerState {
     /// Control-thread command queue / parameter shadow for the mixer.
     pub controller: MixerController,
-    /// The mixer itself, until an output stream moves it onto the audio thread.
-    pub mixer: Option<MultiTrackMixer>,
+    /// The mixer itself, `None` while an output stream has it on the audio thread.
+    pub mixer: MixerHome,
     /// Shared master-bus block, cloned from the mixer at creation so master gain
     /// can be set and metering peaks read lock-free even after the mixer has been
     /// moved onto the audio thread by an output stream.
@@ -344,6 +344,41 @@ pub(crate) struct MixerState {
     /// watch (`MASTER_EFFECT_TARGET` for the master chain). Installed by
     /// `ownaudio_v1_mixer_fx_tap_start`, dropped by `..._fx_tap_stop`.
     pub fx_tap_readers: Vec<(u64, FxTapReader)>,
+}
+
+/// Where a mixer lives between two output streams.
+pub(crate) type MixerHome = Arc<Mutex<Option<MultiTrackMixer>>>;
+
+/// A mixer out on an output stream. Goes back home when the stream drops its callback, so
+/// the same session can open again on another device after the first one was unplugged.
+/// Rendering never touches the lock, only the drop does.
+pub(crate) struct MixerLoan {
+    mixer: Option<MultiTrackMixer>,
+    home: MixerHome,
+}
+
+impl MixerLoan {
+    /// `None` while another stream still has the mixer.
+    pub fn take(home: &MixerHome) -> Option<Self> {
+        let mixer = home.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        Some(MixerLoan {
+            mixer: Some(mixer),
+            home: Arc::clone(home),
+        })
+    }
+
+    #[inline]
+    pub fn mix(&mut self, output: &mut [f32]) {
+        if let Some(mixer) = &mut self.mixer {
+            mixer.mix(output);
+        }
+    }
+}
+
+impl Drop for MixerLoan {
+    fn drop(&mut self) {
+        *self.home.lock().unwrap_or_else(|e| e.into_inner()) = self.mixer.take();
+    }
 }
 
 /// The mixer handle itself: one lock over everything a caller can reach.

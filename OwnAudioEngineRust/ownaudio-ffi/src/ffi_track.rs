@@ -1,5 +1,7 @@
 //! FFI exports for mixer and track lifecycle management.
 
+use std::sync::{Arc, Mutex};
+
 use ownaudio_core::multitrack::{command_channel, MultiTrackMixer};
 use ownaudio_core::MAX_ROUTE_CHANNELS;
 
@@ -52,7 +54,7 @@ pub unsafe extern "C" fn ownaudio_v1_mixer_create(
 
         let boxed = Box::new(MixerWrapper::new(MixerState {
             controller,
-            mixer: Some(mixer),
+            mixer: Arc::new(Mutex::new(Some(mixer))),
             master_shared,
             sample_rate,
             channels,

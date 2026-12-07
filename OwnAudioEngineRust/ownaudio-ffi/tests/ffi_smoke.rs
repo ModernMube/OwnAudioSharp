@@ -370,6 +370,59 @@ mod track_source {
         }
     }
 
+    /// A device switch under a live session: the first stream goes, the mixer comes back with
+    /// its tracks and opens again. While the first one lives a second is refused.
+    #[test]
+    fn mixer_opens_again_after_its_stream_is_gone() {
+        let config = OwnAudioStreamConfig {
+            sample_rate: 48_000,
+            channels: 2,
+            sample_format: OwnAudioSampleFormat::F32,
+            buffer_size_frames: 0,
+        };
+
+        let mut engine: *mut OwnAudioEngineHandle = std::ptr::null_mut();
+        let mut mixer: *mut OwnAudioMixerHandle = std::ptr::null_mut();
+        let mut stream: *mut OwnAudioOutputStreamHandle = std::ptr::null_mut();
+
+        unsafe {
+            ownaudio_v1_mixer_create(48_000.0, 2, &mut mixer);
+            ownaudio_v1_engine_create(&mut engine);
+
+            let mut open = |device: *const std::os::raw::c_char| {
+                ownaudio_v1_mixer_open_output_stream(engine, mixer, device, &config, &mut stream)
+            };
+
+            // A device that isn't there must not cost us the mixer either
+            let gone = std::ffi::CString::new("no such device").unwrap();
+            assert_ne!(open(gone.as_ptr()), OwnAudioErrorCode::Success as i32);
+
+            // No device on CI, nothing to switch then
+            if open(std::ptr::null()) == OwnAudioErrorCode::Success as i32 {
+                assert_eq!(
+                    open(std::ptr::null()),
+                    OwnAudioErrorCode::InvalidHandle as i32
+                );
+
+                ownaudio_v1_output_stream_destroy(stream);
+                assert_eq!(
+                    ownaudio_v1_mixer_open_output_stream(
+                        engine,
+                        mixer,
+                        std::ptr::null(),
+                        &config,
+                        &mut stream
+                    ),
+                    OwnAudioErrorCode::Success as i32
+                );
+            }
+
+            ownaudio_v1_output_stream_destroy(stream);
+            ownaudio_v1_mixer_destroy(mixer);
+            ownaudio_v1_engine_destroy(engine);
+        }
+    }
+
     #[test]
     fn mixer_play_pause_stop_all_smoke() {
         unsafe {

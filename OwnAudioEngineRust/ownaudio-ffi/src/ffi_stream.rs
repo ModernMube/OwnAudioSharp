@@ -12,7 +12,7 @@ use crate::error_code::{set_last_error, OwnAudioErrorCode};
 use crate::ffi_config::OwnAudioStreamConfig;
 use crate::handles::{
     engine_from_ptr, input_stream_from_ptr, mixer_from_ptr, output_stream_from_ptr, CaptureBridge,
-    EngineWrapper, InputStreamWrapper, OutputStreamWrapper, OwnAudioEngineHandle,
+    EngineWrapper, InputStreamWrapper, MixerLoan, OutputStreamWrapper, OwnAudioEngineHandle,
     OwnAudioInputStreamHandle, OwnAudioMixerHandle, OwnAudioOutputStreamHandle, RenderBridge,
 };
 use crate::host_api::{resolve_host, OwnHostApi};
@@ -346,10 +346,11 @@ pub unsafe extern "C" fn ownaudio_v1_open_output_stream_ex(
 /// - `config` — pointer to a filled `OwnAudioStreamConfig`; must not be null.
 /// - `out_stream` — receives the new stream handle on success.
 ///
-/// The mixer is consumed: after this call the mixer handle keeps working for
-/// structural changes and parameter access (via its command queue), but the
-/// mixer can no longer be attached to another stream.  Calling this twice on the
-/// same mixer returns `OwnAudioErrorCode::InvalidHandle`.
+/// The stream borrows the mixer: the mixer handle keeps working for structural
+/// changes and parameter access (via its command queue), but a second stream on
+/// the same mixer returns `OwnAudioErrorCode::InvalidHandle` while the first one
+/// lives.  Destroying that one hands the mixer back, tracks and all, and it can be
+/// opened again on another device.
 ///
 /// The stream starts paused; call `ownaudio_v1_output_stream_play` to begin
 /// output.  Destroy the stream before destroying the mixer.
@@ -378,7 +379,7 @@ pub unsafe extern "C" fn ownaudio_v1_mixer_open_output_stream(
             return OwnAudioErrorCode::NullPointer as i32;
         }
 
-        let mut mixer_wrapper = match unsafe { mixer_from_ptr(mixer) } {
+        let mixer_wrapper = match unsafe { mixer_from_ptr(mixer) } {
             Some(w) => w,
             None => return OwnAudioErrorCode::InvalidHandle as i32,
         };
@@ -400,21 +401,15 @@ pub unsafe extern "C" fn ownaudio_v1_mixer_open_output_stream(
             return OwnAudioErrorCode::UnsupportedConfig as i32;
         }
 
-        // Take exclusive ownership of the mixer for the audio thread.  If it was
-        // already moved onto a stream, refuse rather than aliasing it.
-        let mut multitrack = match mixer_wrapper.mixer.take() {
-            Some(m) => m,
-            None => {
-                set_last_error("mixer is already attached to an output stream");
-                return OwnAudioErrorCode::InvalidHandle as i32;
-            }
-        };
-
         let engine_wrapper = match unsafe { engine_from_ptr(engine) } {
             Some(w) => w,
+            None => return OwnAudioErrorCode::InvalidHandle as i32,
+        };
+
+        let mut multitrack = match MixerLoan::take(&mixer_wrapper.mixer) {
+            Some(loan) => loan,
             None => {
-                // Restore the mixer so the caller can retry / destroy cleanly.
-                mixer_wrapper.mixer = Some(multitrack);
+                set_last_error("mixer is already attached to an output stream");
                 return OwnAudioErrorCode::InvalidHandle as i32;
             }
         };
@@ -445,9 +440,8 @@ pub unsafe extern "C" fn ownaudio_v1_mixer_open_output_stream(
                 OwnAudioErrorCode::Success as i32
             }
             Err(e) => {
-                // The closure (and the mixer it captured) is dropped on error;
-                // the mixer cannot be recovered, but the handle stays valid for
-                // destruction.  Report the failure to the caller.
+                // The closure is dropped on error and the loan in it has already taken
+                // the mixer home, so the caller may simply try another device.
                 set_last_error(e.to_string());
                 OwnAudioErrorCode::from(e) as i32
             }

@@ -2319,10 +2319,11 @@ int32_t ownaudio_v1_open_output_stream_ex(struct OwnAudioEngineHandle *engine,
  * - `config` — pointer to a filled `OwnAudioStreamConfig`; must not be null.
  * - `out_stream` — receives the new stream handle on success.
  *
- * The mixer is consumed: after this call the mixer handle keeps working for
- * structural changes and parameter access (via its command queue), but the
- * mixer can no longer be attached to another stream.  Calling this twice on the
- * same mixer returns `OwnAudioErrorCode::InvalidHandle`.
+ * The stream borrows the mixer: the mixer handle keeps working for structural
+ * changes and parameter access (via its command queue), but a second stream on
+ * the same mixer returns `OwnAudioErrorCode::InvalidHandle` while the first one
+ * lives.  Destroying that one hands the mixer back, tracks and all, and it can be
+ * opened again on another device.
  *
  * The stream starts paused; call `ownaudio_v1_output_stream_play` to begin
  * output.  Destroy the stream before destroying the mixer.
