@@ -16,11 +16,11 @@
     <Authors>Ownaudio Team</Authors>
     <Company>Ownaudio</Company>
     <Product>Ownaudio Core</Product>
-    <Description>Cross-platform audio engine core library with zero-allocation guarantees (Windows, Linux, macOS, Android, iOS)</Description>
+    <Description>Shared contracts of OwnAudioSharp: the engine and decoder interfaces, the audio configuration and the logger.</Description>
     <Copyright>Copyright © 2025</Copyright>
-    <PackageProjectUrl>https://github.com/yourusername/ownaudio</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/yourusername/ownaudio</RepositoryUrl>
-    <PackageTags>audio;real-time;low-latency;zero-allocation;gc-free;android;ios;mobile</PackageTags>
+    <PackageProjectUrl>https://github.com/ModernMube/OwnAudioSharp</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ModernMube/OwnAudioSharp</RepositoryUrl>
+    <PackageTags>audio;android;ios;mobile</PackageTags>
     <Version>4.0.13</Version>
   </PropertyGroup>
 
@@ -34,7 +34,7 @@
 
   <!-- Android-specific settings -->
   <PropertyGroup Condition="$(TargetFramework.Contains('android'))">
-    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
     <AndroidEnableProfiledAot>true</AndroidEnableProfiledAot>
     <AndroidUseInterpreter>false</AndroidUseInterpreter>
   </PropertyGroup>

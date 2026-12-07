@@ -10,7 +10,7 @@
     <IsTrimmable>true</IsTrimmable>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;Mt3\bin\**;Mt3\obj\**</DefaultItemExcludes>
-    <SupportedOSPlatformVersion Condition="$(TargetFramework.StartsWith('net10.0-android'))">24.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$(TargetFramework.StartsWith('net10.0-android'))">26.0</SupportedOSPlatformVersion>
     <SupportedOSPlatformVersion Condition="$(TargetFramework.StartsWith('net10.0-ios'))">12.2</SupportedOSPlatformVersion>
   </PropertyGroup>
 
@@ -21,7 +21,7 @@
     <PackageId>OwnAudioSharp.Mobile</PackageId>
     <Version>4.0.13</Version>
     <Authors>ModernMube</Authors>
-    <Description>Cross-platform audio engine for .NET mobile apps (Android, iOS), built on a native Rust core. Playback, recording, multi-track mixing, effects, AudioUnit (AUv3) plugin hosting on iOS, matchering and MIDI (ports, files, clock), without the ONNX-based analysis features (no chord detection, no note transcription). No UI framework dependency and no visual controls, so it works with any UI stack. AOT-compatible and trimmable.</Description>
+    <Description>Audio engine for .NET on Android and iOS, with a native Rust core. Playback, recording, multi-track mixing, effects, AudioUnit (AUv3) plugin hosting on iOS, matchering and MIDI ports, files and clock. Chord detection and note transcription are desktop only. No UI framework dependency. AOT-compatible and trimmable.</Description>
     <PackageTags>audio;cross-platform;android;ios;mobile;sound;multitrack</PackageTags>
     <RepositoryUrl>https://github.com/ModernMube/OwnAudioSharp</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

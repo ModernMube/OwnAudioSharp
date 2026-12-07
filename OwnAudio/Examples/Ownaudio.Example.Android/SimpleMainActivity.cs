@@ -403,33 +403,14 @@ namespace OwnaudioAndroidExample
                 _progressTimer?.Dispose();
                 _progressTimer = null;
 
-                // Calculate and display final statistics BEFORE stopping
+                // Taken before the teardown, shown after it
+                string _summary = "";
                 if (_fileSource0 != null && _mixer != null)
                 {
-                    double finalPosition = _fileSource0.Position;
-                    TimeSpan elapsed = DateTime.Now - _startTime;
-
-                    UpdateStatus($"\n=== FINAL STATISTICS ===");
-                    UpdateStatus($"Total mixed frames: {_mixer.TotalMixedFrames}");
-                    UpdateStatus($"Real-time elapsed: {elapsed.TotalSeconds:F2}s");
-                    UpdateStatus($"Audio position: {finalPosition:F2}s");
-                    UpdateStatus($"Master Clock timestamp: {_mixer.MasterClock.CurrentTimestamp:F2}s");
-                    UpdateStatus($"Master Clock samples: {_mixer.MasterClock.CurrentSamplePosition}");
-
-                    // Calculate tempo accuracy
-                    if (elapsed.TotalSeconds > 0)
-                    {
-                        double tempoRatio = finalPosition / elapsed.TotalSeconds;
-                        double tempoError = (tempoRatio - 1.0) * 100.0;
-                        UpdateStatus($"Tempo ratio: {tempoRatio:F4} (1.0000 = perfect)");
-
-                        if (Math.Abs(tempoError) < 0.5)
-                            UpdateStatus($"Tempo accuracy: EXCELLENT ({tempoError:+0.00;-0.00}%)");
-                        else if (Math.Abs(tempoError) < 2.0)
-                            UpdateStatus($"Tempo accuracy: Good ({tempoError:+0.00;-0.00}%)");
-                        else
-                            UpdateStatus($"Tempo accuracy: POOR ({tempoError:+0.00;-0.00}%)");
-                    }
+                    TimeSpan _elapsed = DateTime.Now - _startTime;
+                    _summary = $"\n\nPosition: {_fileSource0.Position:F2}s after {_elapsed.TotalSeconds:F2}s"
+                        + $"\nMaster clock: {_mixer.MasterClock.CurrentTimestamp:F2}s"
+                        + $"\nMixed frames: {_mixer.TotalMixedFrames}";
                 }
 
                 await Task.Run(() =>
@@ -469,7 +450,7 @@ namespace OwnaudioAndroidExample
                 if (_btnStop != null)
                     _btnStop.Enabled = false;
 
-                UpdateStatus("Stopped. Press Initialize to play again.");
+                UpdateStatus("Stopped. Press Initialize to play again." + _summary);
 
                 // Re-enable initialize button
                 if (_btnInitialize != null)
