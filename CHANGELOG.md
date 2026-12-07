@@ -3,9 +3,58 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
-## Unreleased
+## 4.0.14-preview.1 — 2026-12-07
 
 ### Added
+
+- `MultiTrackSession.CloseOutput()` closes the output and keeps the tracks, `OpenOutput` then works
+  again, also on another device. `CloseCapture(bridge)` does the same for a capture bridge. Natively
+  an output stream only borrows the mixer and gives it back when it is destroyed.
+
+### Changed
+
+- **Behaviour change: playback survives an unplugged device.** The mixer moves its output, and the
+  shared capture, to the system's default device and goes back when the one named in the
+  `AudioConfig` returns. This is what `FallbackToDefaultOnDisconnect` always promised, and it is on
+  by default: a host that rebuilds the engine on `StreamFaulted` should turn it off. With `false`
+  the engine waits in `EngineStatus.DeviceDisconnected` for the same device. Not on ASIO, where a
+  live driver can't be switched.
+- **Behaviour change:** Android needs API 26. The engine links AAudio, so the 24 the package asked
+  for never worked. `OwnAudioSharp.Midi` stays at 24.
+- **Behaviour change:** `BatchProcessWithEnhancedPreset` throws `FileNotFoundException` when its
+  `baseSampleFile` doesn't exist. It used to ignore the argument; an empty string still takes the
+  built-in sample.
+- `EngineHostType.JACK`, `WDMKS`, `OPENSL` and `WEBAUDIO` are obsolete and logged: the engine has no
+  backend for them and opens the system's default. `IDeviceEnumerator` is obsolete too, nothing
+  implements it.
+- The `bufferSizeInFrames` of `AudioMixer` is documented as unused. It had no effect on audio before
+  either, the block size is `AudioConfig.BufferSize`.
+
+### Fixed
+
+- **The device events are raised.** `OutputDeviceChanged`, `InputDeviceChanged`, `DeviceStateChanged`
+  and `DeviceReconnected` were declared and never fired. While one of them has a handler the engine
+  looks at the device list once a second; `PauseDeviceMonitoring` and `ResumeDeviceMonitoring`, empty
+  until now, stop and resume that.
+- **A source added before `Start` says so when it plays.** It was heard, but its `State` stayed
+  `Stopped` and the master clock didn't move. An `InputSource` and a `StreamingSource` still wait
+  for their own `Play`.
+- **`targetChannels: 1` plays a file in mono on a mixer**, on the first two outputs unless it is
+  routed elsewhere. It was ignored. A `FileSource` with `DecodeChannels = 1` and no route was heard
+  on the left only, that is fixed with it. Pan works on a mono track routed to a pair.
+- `PositionChanged` is raised while a source plays on a mixer, from the control tick.
+- `BatchProcessWithEnhancedPreset` uses the base sample it is given.
+
+## 4.0.13 — 2026-12-04
+
+### Added
+
+- **Files out of a stream.** `FileSource(stream)` takes any readable stream, also one that can't
+  seek, finds out the format by itself and decodes from memory; nothing is written to disk. The
+  stream is disposed unless `leaveOpen`.
+- **One-shots.** `AudioMixer.PlayOneShot` plays samples, a stream or a file once, whatever the
+  transport does, and cleans up after itself. `LoadSamples` decodes a sound that is fired often,
+  `ActiveOneShots` counts the ones still sounding.
 
 - **A source the transport doesn't move.** `SampleSource.FollowsTransport = false` takes a source
   out of the mixer's start, pause and stop: it sits on the mixer ready, and only its own `Play()`,
@@ -84,6 +133,8 @@ Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com
   nothing in OwnAudioSharp changes behaviour.
 
 ### Fixed
+
+- A `FileSource` built from a stream plays on a mixer. It tried to open a file that didn't exist.
 
 - **A jump near a block's end crossfades in full.** The 5 ms crossfade of an armed jump was cut
   to what was left of the block, so a frame in its last 5 ms ended the old stream almost dead — a
