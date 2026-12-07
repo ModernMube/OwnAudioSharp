@@ -5,8 +5,8 @@
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-93P1X5V4Z5"></script>
   <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-93P1X5V4Z5');</script>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Engine &amp; Configuration — OwnAudioSharp</title>
-  <meta name="description" content="Initializing the OwnAudioSharp engine: lifecycle, AudioConfig, device selection, hardware latency and diagnostic logging.">
+  <title>Engine - OwnAudioSharp</title>
+  <meta name="description" content="Initializing OwnAudioSharp, audio configuration, devices, latency and logging.">
   <link rel="stylesheet" href="../assets/docs.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
 </head>
@@ -14,267 +14,253 @@
 <nav class="topnav">
   <button id="sidebar-toggle" class="btn-icon" title="Menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
   <a class="topnav-logo" href="../index.html"><img src="../ownaudio-logo.svg" alt="OwnAudioSharp" height="24"></a>
-  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick Start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html" class="active">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
+  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html" class="active">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
   <div class="topnav-right"><span class="badge-version" data-version="v"></span><a href="https://github.com/ModernMube/OwnAudioSharp" target="_blank" class="btn-icon" title="GitHub"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg></a><button id="theme-toggle" class="btn-icon" title="Toggle theme"></button></div>
 </nav>
 <div id="sidebar-overlay" class="sidebar-overlay"></div>
 <div class="layout">
 <nav id="sidebar" class="sidebar">
-  <div class="sidebar-section"><span class="sidebar-label">Start here</span><ul class="sidebar-nav"><li><a href="../index.html">🏠 Overview</a></li><li><a href="quickstart.html">⚡ Quick Start</a></li><li><a href="concepts.html">🧭 Core Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">Build something</span><ul class="sidebar-nav"><li><a href="recipes.html">🍳 Recipes</a></li><li><a href="recipes.html#play-file" class="sub">Play a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sound effects &amp; assets</a></li><li><a href="recipes.html#backing-player" class="sub">Multi-track player</a></li><li><a href="recipes.html#clip-lane" class="sub">Clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play / pause / stop</a></li><li><a href="recipes.html#meters" class="sub">Position &amp; meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo &amp; pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects while playing</a></li><li><a href="recipes.html#record" class="sub">Record &amp; monitor</a></li><li><a href="recipes.html#metronome" class="sub">Generate audio</a></li><li><a href="recipes.html#render" class="sub">Render to WAV</a></li><li><a href="recipes.html#bounce-source" class="sub">One source to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Multi-channel routing</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Analyze an effect</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">The API, in order</span><ul class="sidebar-nav"><li><a href="api-core.html">1 · Engine &amp; Config</a></li><li><a href="api-core.html#lifecycle" class="sub">Start &amp; shut down</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">2 · Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Sources on the bus</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master scope</a></li><li><a href="api-mixer.html#session-load" class="sub">Callback load</a></li><li><a href="api-sources.html">3 · Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">From a stream</a></li><li><a href="api-sources.html#waveform" class="sub">Waveform data</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">4 · Effects &amp; VST3</a></li><li><a href="api-effects.html#all-effects" class="sub">The effect list</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">VST3 plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Effect analysis</a></li><li><a href="api-sync.html">5 · Timeline &amp; Sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#drift-zones" class="sub">Drift correction</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline render</a></li><li><a href="api-network.html">6 · Network Sync</a></li><li><a href="api-advanced.html">7 · Analysis &amp; Mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-midi.html">8 · MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving MIDI</a></li><li><a href="api-midi.html#sending" class="sub">Sending MIDI</a></li><li><a href="api-midi.html#midi-file" class="sub">MIDI files</a></li><li><a href="api-midi.html#midi-clock" class="sub">MIDI clock</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">When it breaks</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">🩺 Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">FAQ</a></li><li><a href="api-reference.html">📋 Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading rules</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Getting started</span><ul class="sidebar-nav"><li><a href="../index.html">Overview</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Recipes</span><ul class="sidebar-nav"><li><a href="recipes.html">All recipes</a></li><li><a href="recipes.html#play-file" class="sub">Playing a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sounds from resources</a></li><li><a href="recipes.html#backing-player" class="sub">Several tracks</a></li><li><a href="recipes.html#clip-lane" class="sub">Several clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play, pause and stop</a></li><li><a href="recipes.html#meters" class="sub">Position and level meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo and pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects during playback</a></li><li><a href="recipes.html#record" class="sub">Recording a microphone</a></li><li><a href="recipes.html#metronome" class="sub">Metronome</a></li><li><a href="recipes.html#render" class="sub">Saving the mix</a></li><li><a href="recipes.html#bounce-source" class="sub">Converting to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Separate outputs</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Spectrum of an effect</a></li><li><a href="recipes.html#devices" class="sub">Choosing a device</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">API</span><ul class="sidebar-nav"><li><a href="api-core.html">Engine</a></li><li><a href="api-core.html#lifecycle" class="sub">Lifecycle</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Adding sources</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master effect channels</a></li><li><a href="api-mixer.html#session-load" class="sub">Audio thread load</a></li><li><a href="api-sources.html">Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">Streams</a></li><li><a href="api-sources.html#waveform" class="sub">Waveforms</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">Effects and plugins</a></li><li><a href="api-effects.html#all-effects" class="sub">List of effects</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">Plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Analyzing effects</a></li><li><a href="api-sync.html">Timeline and sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline rendering</a></li><li><a href="api-network.html">Network sync</a></li><li><a href="api-advanced.html">Analysis and mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving</a></li><li><a href="api-midi.html#sending" class="sub">Sending</a></li><li><a href="api-midi.html#midi-file" class="sub">Files</a></li><li><a href="api-midi.html#midi-clock" class="sub">Clock</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Help</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">Questions</a></li><li><a href="api-reference.html">Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading</a></li></ul></div>
 </nav>
 <main class="main">
 
-<p class="section-eyebrow">Step 1 of 8</p>
-<h1 class="page-title">Engine &amp; Configuration</h1>
-<p class="page-subtitle">Opening the sound card, picking a device, and knowing what the engine is doing. Namespace: <code>OwnaudioNET</code></p>
+<h1 class="page-title">Engine</h1>
 
-<p>Everything starts here. <code>OwnaudioNet</code> is a static class, there is exactly one engine per application, and nothing else in the library works until it is initialized. Its whole job is three moments: <strong>initialize</strong>, <strong>start</strong>, <strong>shut down</strong>.</p>
+<p class="page-subtitle">Starting the engine, choosing a device, latency, logging. Namespaces: <code>OwnaudioNET</code>, <code>Ownaudio.Core</code></p>
 
-<div class="callout callout-info"><div class="callout-icon">🧭</div><p>Just want sound? <a href="quickstart.html">Quick Start</a> covers it in fifteen lines. This page is what you read when the defaults aren't enough — a specific interface, lower latency, more headroom, or a log that tells you what went wrong.</p></div>
+<p><code>OwnaudioNet</code> is a static class, because an application has one engine. Initialize it before you use anything else in the library. For playing a file, the <a href="quickstart.html">quick start</a> is enough.</p>
 
-<h2 id="properties">What you can ask it</h2>
-<div class="table-wrap"><table class="prop-table">
+<h2 id="properties">Properties</h2>
+
+<div class="table-wrap"><table>
   <thead><tr><th>Property</th><th>Type</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>IsInitialized</code></td><td><code>bool</code></td><td>Whether the audio system has been initialized.</td></tr>
-    <tr><td><code>IsRunning</code></td><td><code>bool</code></td><td>Whether the audio engine is actively processing.</td></tr>
-    <tr><td><code>Engine</code></td><td><code>AudioEngineWrapper?</code></td><td>The active engine wrapper. <code>null</code> before initialization. Access <code>UnderlyingEngine</code> for the <code>IAudioEngine</code>.</td></tr>
-    <tr><td><code>InputLatencyFrames</code></td><td><code>int</code></td><td>Hardware capture latency in frames. <code>0</code> before capture starts. See <a href="#latency">Hardware Latency</a>.</td></tr>
-    <tr><td><code>OutputLatencyFrames</code></td><td><code>int</code></td><td>Hardware playback latency in frames. <code>0</code> before playback starts. See <a href="#latency">Hardware Latency</a>.</td></tr>
+    <tr><td><code>IsInitialized</code></td><td><code>bool</code></td><td>Whether the engine has been initialized.</td></tr>
+    <tr><td><code>IsRunning</code></td><td><code>bool</code></td><td>Whether it is running.</td></tr>
+    <tr><td><code>Engine</code></td><td><code>AudioEngineWrapper?</code></td><td>The engine, or <code>null</code> before initialization. Its <code>UnderlyingEngine</code> is what a mixer needs.</td></tr>
+    <tr><td><code>InputLatencyFrames</code></td><td><code>int</code></td><td>Input <a href="#latency">latency</a> in frames.</td></tr>
+    <tr><td><code>OutputLatencyFrames</code></td><td><code>int</code></td><td>Output <a href="#latency">latency</a> in frames.</td></tr>
+    <tr><td><code>TotalInputOverflowFrames</code></td><td><code>long</code></td><td>Recorded frames that were lost because nobody read them in time.</td></tr>
     <tr><td><code>Version</code></td><td><code>Version</code></td><td>Library version (<span data-version></span>).</td></tr>
   </tbody>
 </table></div>
 
-<h2 id="lifecycle">Start &amp; shut down</h2>
-<p>Two flavours of the same three calls. Use the synchronous ones in console apps and services, the async ones in anything with a window.</p>
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p>On Linux, <code>Initialize()</code> can block up to 5 seconds waiting for PulseAudio. Always use <code>InitializeAsync()</code> in UI applications.</p></div>
+<h2 id="lifecycle">Starting and stopping</h2>
 
-<div class="code-block"><div class="code-header"><span>C# — Synchronous (console apps / services)</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Default config: 48kHz, stereo, 512 frames
-OwnaudioNet.Initialize();
+<p>Opening a device can take seconds. In an application with a window, use the async methods so the window doesn't freeze.</p>
 
-// Custom config
-OwnaudioNet.Initialize(config);
+<div class="code-block"><div class="code-header"><span>C#, console applications and services</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">OwnaudioNet.Initialize();          // 48 kHz, stereo, 512 frames
+OwnaudioNet.Initialize(config);    // or your own configuration
+OwnaudioNet.Initialize(config, useMockEngine: true);   // for tests, needs no sound card
 
-// Unit testing — no hardware required
-OwnaudioNet.Initialize(config, useMockEngine: true);
-
-// Custom config
-OwnaudioNet.Initialize(config);
-
-// Start and stop
 OwnaudioNet.Start();
 OwnaudioNet.Stop();
-
-// Full release of all resources
 OwnaudioNet.Shutdown();</code></pre></div>
 
-<div class="code-block"><div class="code-header"><span>C# — Asynchronous (recommended for UI apps)</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Default config
-await OwnaudioNet.InitializeAsync();
-await OwnaudioNet.InitializeAsync(cancellationToken);
-
-// Custom config
+<div class="code-block"><div class="code-header"><span>C#, applications with a window</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">await OwnaudioNet.InitializeAsync();
 await OwnaudioNet.InitializeAsync(config);
-await OwnaudioNet.InitializeAsync(config, useMockEngine: false, cancellationToken: cancellationToken);
+await OwnaudioNet.InitializeAsync(engine, config);   // your own IAudioEngine
 
-// Pre-created engine (custom platform implementations)
-await OwnaudioNet.InitializeAsync(engine, config, cancellationToken: cancellationToken);
+OwnaudioNet.Start();
+await OwnaudioNet.StopAsync();
+await OwnaudioNet.ShutdownAsync();</code></pre></div>
 
-// Stop / Shutdown
-await OwnaudioNet.StopAsync(cancellationToken);
-await OwnaudioNet.ShutdownAsync(cancellationToken);</code></pre></div>
+<p><code>Initialize</code> is called once, so pick one of these lines. All of the async methods take a <code>CancellationToken</code>.</p>
 
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p><strong>bufferMultiplier</strong> is still accepted, but it no longer changes anything. Playback headroom moved into the engine's native render ring in 4.0 — tune it with <code>AudioConfig.OutputRingMilliseconds</code>. For a heavy mix, raise that, <code>AudioConfig.BufferSize</code>, or the mixer's <code>bufferSizeInFrames</code>.</p></div>
+<p>The <code>bufferMultiplier</code> parameter has had no effect since 4.0. To give a heavy mix more time, raise <code>AudioConfig.BufferSize</code>.</p>
 
-<h2 id="logging">Logging — turn this on first when something is wrong</h2>
-<p>The library reports every initialization, teardown and parameter change, together with any error it would otherwise swallow. It is <strong>off by default</strong> — pass <code>logLevel</code> to <code>Initialize</code> whenever you want to see what is happening under the hood. The console is only the fallback destination; <a href="#log-destinations">a sink or a file</a> takes over when you set one.</p>
+<h2 id="logging">Logging</h2>
+
+<p>Logging is off by default. Turn it on first when something doesn't work:</p>
 
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using Logger;
 
-// Silent — this is the default
+// off
 OwnaudioNet.Initialize(config);
 
-// The full picture: lifecycle, device switches, errors and warnings
 OwnaudioNet.Initialize(config, logLevel: Log.Level.Info);
 
-// Only what actually went wrong
 await OwnaudioNet.InitializeAsync(config, logLevel: Log.Level.Error);
 
-// Flip it any time while the API is running
+// can be changed at any time
 Log.LoggerLevel = Log.Level.Info;      // on
 Log.LoggerLevel = Log.Level.Disabled;  // off</code></pre></div>
 
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Level</th><th>What you get</th></tr></thead>
+<div class="table-wrap"><table>
+  <thead><tr><th>Level</th><th>Logs</th></tr></thead>
   <tbody>
-    <tr><td><code>Disabled</code></td><td>Nothing at all. The default.</td></tr>
-    <tr><td><code>FatalError</code></td><td>Unrecoverable faults only — device lost, recording aborted, a background loop giving up.</td></tr>
-    <tr><td><code>Error</code></td><td>Plus every failure that would otherwise stay hidden.</td></tr>
-    <tr><td><code>Warning</code></td><td>Plus recoverable fallbacks — a dropped sync client, a clock tier downgrade, a rejected device.</td></tr>
-    <tr><td><code>Info</code></td><td>Everything, including the whole lifecycle: engine start/stop, device switches, source and effect changes.</td></tr>
+    <tr><td><code>Disabled</code></td><td>Nothing. The default.</td></tr>
+    <tr><td><code>FatalError</code></td><td>Errors it can't recover from, such as a lost device or an aborted recording.</td></tr>
+    <tr><td><code>Error</code></td><td>All errors.</td></tr>
+    <tr><td><code>Warning</code></td><td>Also what it recovered from, such as a dropped sync client or a rejected device.</td></tr>
+    <tr><td><code>Info</code></td><td>Everything, including starts, stops, device changes, added sources and effects.</td></tr>
   </tbody>
 </table></div>
 
-<div class="code-block"><div class="code-header"><span>Sample output — Log.Level.Info</span><button class="copy-btn">Copy</button></div><pre><code class="language-text">[21:04:12] [INFO] [EngineFactory] Creating RustAudioEngine (cpal): 48000Hz 2ch, buffer 512
+<div class="code-block"><div class="code-header"><span>Log.Level.Info</span><button class="copy-btn">Copy</button></div><pre><code>[21:04:12] [INFO] [EngineFactory] Creating RustAudioEngine (cpal): 48000Hz 2ch, buffer 512
 [21:04:12] [INFO] [RustEngine] Initialized on CoreAudio: 48000Hz 2ch requested -&gt; 4ch opened out / off in, out 'Scarlett 4i4' in '(none)', buffer 512 frames requested, ring 4800 frames (100.0ms, 100ms requested), latency out/in 512/0 frames
 [21:04:12] [INFO] [OwnaudioNet] Initialized
 [21:04:13] [INFO] [Mixer] Source 'a3f1c8e2-...' added (1 total)
 [21:04:13] [INFO] [Mixer] Started (rust-native), 1 sources
 [21:04:31] [ERROR] [RustEngine] No output device named 'Focusrite Scarlett 2i2'</code></pre></div>
 
-<div class="callout callout-info"><div class="callout-icon">💡</div><p>Audio-rate code never logs per buffer. A failing effect or a broken socket reports its first occurrence and then a periodic summary, so the log stays readable while audio keeps flowing.</p></div>
+<p>An error that would repeat for every buffer is logged once, and after that as a summary from time to time.</p>
 
-<h3 id="log-destinations">Getting the log out of a GUI app</h3>
-<p>A desktop, Android or iOS app has no console, so the lines above go nowhere by default. Point them at your own logging with <code>Log.Sink</code>, or let the library write a self-rotating file.</p>
+<h3 id="log-destinations">Applications without a console</h3>
+
+<p>Messages go to the console unless you send them somewhere else. <code>Log.Sink</code> passes them to your own code, and <code>Log.ToFile</code> writes them to a file. Once you do either, the console gets nothing.</p>
 
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using Logger;
 
-Log.LoggerLevel = Log.Level.Info;   // the filter still applies to both
+Log.LoggerLevel = Log.Level.Info;
 
-// Into your own logging: file, ILogger, a diagnostics panel, a bug report
-Log.Sink += (level, line) => _logger.Log(Map(level), line);
+// to your own logger
+Log.Sink += (level, line) =&gt; _logger.Log(Map(level), line);
 
-// Or straight to disk: ~2 MB per file, 3 rotated generations kept (~8 MB total)
+// to a file in the default place
 string? path = Log.ToFile();
 
-// Your own path and budget
+// to a file of your own
 Log.ToFile(@"C:\logs\myapp-audio.log", maxFileSizeKb: 512, keepFiles: 2, maxAgeDays: 14);
 
 Log.CloseFile();</code></pre></div>
 
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>The file can never fill the drive: it rotates at <code>maxFileSizeKb</code> into <code>name.1.log</code>, <code>name.2.log</code> …, keeps <code>keepFiles</code> generations, and prunes anything past that — or past <code>maxAgeDays</code> — when it is opened, so a crashed process still gets cleaned up on the next start. Total disk use stays at roughly <code>maxFileSizeKb × (keepFiles + 1)</code>. Subscribing a sink turns the console fallback off; a handler that throws is ignored.</p></div>
+<p>The file doesn't grow forever. At <code>maxFileSizeKb</code> it is renamed to <code>name.1.log</code> and a new one is started. <code>keepFiles</code> old ones are kept, and they are deleted after <code>maxAgeDays</code>. By default that is about 8 MB in total.</p>
 
-<h2 id="config-factories">Three configs you don't have to write</h2>
-<p>Start from one of these and change what you need — they cover most cases.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// 48kHz · stereo · 512 frames (~10.6ms)
+<h2 id="config-factories">Ready-made configurations</h2>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// 48 kHz, stereo, 512 frames (~10.6 ms)
 AudioConfig config = OwnaudioNet.CreateDefaultConfig();
 
-// 48kHz · stereo · 128 frames (~2.7ms)
+// 48 kHz, stereo, 128 frames (~2.7 ms)
 AudioConfig config = OwnaudioNet.CreateLowLatencyConfig();
 
-// 48kHz · stereo · 2048 frames (~42.7ms)
+// 48 kHz, stereo, 2048 frames (~42.7 ms)
 AudioConfig config = OwnaudioNet.CreateHighLatencyConfig();</code></pre></div>
 
-<h2 id="devices">Choosing a device</h2>
-<p>Leave <code>OutputDeviceId</code> at <code>null</code> and you get the system default, which is the right answer for most apps. Enumerate when you want to offer the user a choice — see <a href="recipes.html#devices">the device picker recipe</a> for the full flow.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Enumerate devices
-List&lt;AudioDeviceInfo&gt; outputs = OwnaudioNet.GetOutputDevices();
-List&lt;AudioDeviceInfo&gt; inputs  = OwnaudioNet.GetInputDevices();
+<h2 id="devices">Devices</h2>
 
-// Async variants
-List&lt;AudioDeviceInfo&gt; outputs = await OwnaudioNet.GetOutputDevicesAsync();
-List&lt;AudioDeviceInfo&gt; inputs  = await OwnaudioNet.GetInputDevicesAsync();
+<p>With <code>OutputDeviceId</code> left at <code>null</code> you get the system default. To let the user choose, list the devices. There is a <a href="recipes.html#devices">complete example</a>.</p>
 
-// Use a specific device
-var device = outputs.First(d => d.Name.Contains("Focusrite"));
-config.OutputDeviceId = device.DeviceId;
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">List&lt;AudioDeviceInfo&gt; outputs = await OwnaudioNet.GetOutputDevicesAsync();
+List&lt;AudioDeviceInfo&gt; inputs = await OwnaudioNet.GetInputDevicesAsync();
 
-// Hot-plug monitoring — pause when opening VST editors
-OwnaudioNet.PauseDeviceMonitoring();
-// ... open editor ...
-OwnaudioNet.ResumeDeviceMonitoring();</code></pre></div>
+var device = outputs.First(d =&gt; d.Name.Contains("Focusrite"));
+config.OutputDeviceId = device.DeviceId;</code></pre></div>
 
-<h4>AudioDeviceInfo Properties</h4>
-<div class="table-wrap"><table class="prop-table">
+<p><code>GetOutputDevices</code> and <code>GetInputDevices</code> are the synchronous versions. The engine doesn't watch for new devices, so list them again when the user opens your settings.</p>
+
+<h4>AudioDeviceInfo</h4>
+
+<div class="table-wrap"><table>
   <thead><tr><th>Property</th><th>Type</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>DeviceId</code></td><td><code>string</code></td><td>Unique identifier — pass to <code>AudioConfig.OutputDeviceId</code>.</td></tr>
-    <tr><td><code>Name</code></td><td><code>string</code></td><td>Human-readable device name.</td></tr>
-    <tr><td><code>EngineName</code></td><td><code>string</code></td><td>Backend: <code>Wasapi</code>, <code>CoreAudio</code>, <code>PulseAudio</code>, etc.</td></tr>
+    <tr><td><code>DeviceId</code></td><td><code>string</code></td><td>Identifier for <code>AudioConfig.OutputDeviceId</code>.</td></tr>
+    <tr><td><code>Name</code></td><td><code>string</code></td><td>Device name.</td></tr>
+    <tr><td><code>EngineName</code></td><td><code>string</code></td><td>Always <code>RustAudio</code>, or <code>Mock</code> with the mock engine.</td></tr>
     <tr><td><code>IsInput</code> / <code>IsOutput</code></td><td><code>bool</code></td><td>Device direction.</td></tr>
     <tr><td><code>IsDefault</code></td><td><code>bool</code></td><td>System default device for its type.</td></tr>
     <tr><td><code>MaxInputChannels</code> / <code>MaxOutputChannels</code></td><td><code>int</code></td><td>Hardware channel limits.</td></tr>
   </tbody>
 </table></div>
 
-<h2 id="latency">Hardware Latency</h2>
-<p>The samples you capture were grabbed a bit <em>before</em> the callback saw them, and what you send out won't hit the speaker until a bit <em>after</em>. That gap is the driver's hardware latency. The engine reads it back from the backend once audio is flowing and hands it to you in frames — divide by the sample rate for seconds. It's <code>0</code> until the first buffer runs, or when the backend doesn't report one.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Frames, live once the engine is running
+<h2 id="latency">Latency</h2>
+
+<p>Recorded samples reach you a little after they were played, and what you send is heard a little later. The driver tells the engine how much, and these properties pass it on in frames. They are 0 before any audio has run, and stay 0 if the driver doesn't say.</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// in frames; divide by the sample rate for seconds
 int inFrames  = OwnaudioNet.InputLatencyFrames;
 int outFrames = OwnaudioNet.OutputLatencyFrames;
 
 double inMs = inFrames * 1000.0 / config.SampleRate;
 
-// Line a recording up with the real timeline: the buffer you just
-// got was actually captured inFrames earlier, so shift it back.
+// the buffer you just got was recorded this much earlier
 long trueCapturePosition = playbackPosition - inFrames;</code></pre></div>
-<div class="callout callout-info"><div class="callout-icon">💡</div><p>Mainly useful when you line captured audio up against a timeline or a backing track — recording and overdub work. Pure playback doesn't need it. On ASIO the driver reports real figures; some WASAPI/CoreAudio setups report <code>0</code> when the number isn't available.</p></div>
 
-<h3>Render ring depth</h3>
-<p>On top of the hardware latency the engine keeps a render ring queued ahead of the DAC, sized by <code>AudioConfig.OutputRingMilliseconds</code> (default 100 ms). Since the producer keeps it topped up, that depth is paid on every buffer, and for live monitoring it is usually the largest single term. A request shallower than three device buffers is pulled back up, so read back what the engine settled on:</p>
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>The ring belongs to the <em>push</em> path — <code>OwnaudioNet.Send</code> and the buffered output stream, where managed code hands the engine samples. An <a href="api-mixer.html">AudioMixer</a> renders inside the device callback and stacks no ring on top of it, which is the lower latency shape; there <code>BufferSize</code> is the whole knob, and the dropout signal is <a href="api-mixer.html#session-load"><code>SessionLoad</code></a> rather than an underrun count.</p></div>
+<p>You need this for overdubbing, where the recording has to line up with what was playing. For playback alone you don't.</p>
+
+<h3 id="ring">Output buffer</h3>
+
+<p>If you push samples yourself with <code>OwnaudioNet.Send</code>, they wait in a buffer whose length is <code>AudioConfig.OutputRingMilliseconds</code>, 100 ms by default. When it is kept full, all of that is latency. It can't be shorter than three device buffers.</p>
+
+<p>A mixer doesn't use this buffer. Its latency depends on <code>BufferSize</code>, and <a href="api-mixer.html#session-load"><code>SessionLoad</code></a> tells you whether it keeps up.</p>
+
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var config = new AudioConfig { BufferSize = 128, OutputRingMilliseconds = 10 };
 OwnaudioNet.Initialize(config);
 
-// What the engine actually opened the ring with, after clamping
+// how long it is really
 int ringFrames = OwnaudioNet.Engine!.OutputRingFrames;
 double ringMs  = ringFrames * 1000.0 / config.SampleRate;
 
-// How full it is right now — how far ahead of the DAC you've pushed
+// how much is in it now
 int queued = OwnaudioNet.Engine!.OutputBufferAvailable / config.Channels;</code></pre></div>
-<div class="callout callout-info"><div class="callout-icon">💡</div><p>Going shorter trades headroom for latency. Watch <code>AudioEngineWrapper.TotalUnderruns</code> after a change — if it starts climbing, the ring is too shallow for your producer. <code>AudioConfig.OutputRingFrames</code> gives the same request in frames before the engine is anywhere near it, and reads <code>0</code> when the value is outside 1…<code>AudioConfig.MaxOutputRingMilliseconds</code>, which every engine takes as "use your own default".</p></div>
 
-<h3>Granted buffer size</h3>
-<p><code>FramesPerBuffer</code> is the size the engine was configured with — the request. Drivers are free to round it, ASIO especially, and the backend has no way to report the granted size at init: the only ground truth is what the callback is handed. So the engine records it as audio runs:</p>
+<p>If <code>AudioEngineWrapper.TotalUnderruns</code> goes up, the buffer is too short for your code. <code>AudioConfig.OutputRingFrames</code> is the requested length in frames, or 0 if it is out of range.</p>
+
+<h3>Actual buffer size</h3>
+
+<p><code>FramesPerBuffer</code> is what you asked for. Drivers may round it, so the engine looks at what it actually gets:</p>
+
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">int asked   = OwnaudioNet.Engine!.FramesPerBuffer;         // known from init
 int granted = OwnaudioNet.Engine!.OutputCallbackFrames;    // 0 until audio runs
 
-if (granted != 0 && granted != asked)
+if (granted != 0 &amp;&amp; granted != asked)
     Console.WriteLine($"Driver rounded {asked} to {granted} frames");
 
 int capture = OwnaudioNet.Engine!.InputCallbackFrames;     // capture side</code></pre></div>
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>These read the most recent callback, not a fixed contract. ASIO holds one size; WASAPI shared and CoreAudio may vary the block from callback to callback. Input and output need not match outside ASIO — that's why they're two properties.</p></div>
 
-<h2 id="direct-io">Direct Audio I/O</h2>
-<p>These methods bypass the mixer. Prefer <a href="api-mixer.html">AudioMixer</a> + sources for most use cases.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Send interleaved samples to output
-OwnaudioNet.Send(ReadOnlySpan&lt;float&gt; samples);
+<p>These show the last buffer. ASIO always uses the same size; with WASAPI and CoreAudio it may change. Input and output can be different.</p>
 
-// Receive from input — ALWAYS return the buffer!
+<h2 id="direct-io">Audio without a mixer</h2>
+
+<p>You can send and receive samples directly. Usually a <a href="api-mixer.html">mixer</a> is easier.</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">float[] samples = new float[1024];   // interleaved
+OwnaudioNet.Send(samples);
+
 float[]? buffer = OwnaudioNet.Receive(out int sampleCount);
 if (buffer != null)
 {
-    // process buffer[0..sampleCount-1]
-    OwnaudioNet.ReturnInputBuffer(buffer); // returns buffer to pool (zero-allocation)
+    // the first sampleCount samples are yours to use
+    OwnaudioNet.ReturnInputBuffer(buffer);
 }</code></pre></div>
-<div class="callout callout-danger"><div class="callout-icon">🚫</div><p>Never discard a buffer returned by <code>Receive()</code> without calling <code>ReturnInputBuffer()</code>. The buffer comes from a pool and leaking it causes memory growth.</p></div>
 
-<h2 id="mixer-registry">AudioMixer Registry</h2>
-<p>The last created <code>AudioMixer</code> is automatically registered for <a href="api-network.html">NetworkSync</a>. You can override this:</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Set the primary mixer explicitly (e.g. if you have multiple mixers)
-OwnaudioNet.SetPrimaryAudioMixer(mixer);
+<p>The buffers from <code>Receive</code> come from a pool. Give them back with <code>ReturnInputBuffer</code>, or every call allocates a new one.</p>
 
-// Get the currently registered mixer
+<h2 id="mixer-registry">Registered mixer</h2>
+
+<p><a href="api-network.html">Network sync</a> controls the mixer you created last. If you have several, you can say which one:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">OwnaudioNet.SetPrimaryAudioMixer(mixer);
+
 AudioMixer? active = OwnaudioNet.GetRegisteredAudioMixer();</code></pre></div>
 
-<!-- AudioConfig -->
 <h2 id="audioconfig">AudioConfig</h2>
-<p>The format and the hardware, in one object. You hand it to <code>Initialize</code> and it decides everything downstream — the sample rate every source resamples to, the latency you get, and which device makes noise. Namespace: <code>Ownaudio.Core</code></p>
 
-<div class="table-wrap"><table class="prop-table">
+<div class="table-wrap"><table>
   <thead><tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
   <tbody>
     <tr><td><code>SampleRate</code></td><td><code>int</code></td><td><code>48000</code></td><td>Sample rate in Hz. Common values: 44100, 48000, 96000.</td></tr>
     <tr><td><code>Channels</code></td><td><code>int</code></td><td><code>2</code></td><td><code>1</code> = mono, <code>2</code> = stereo. The default for both directions.</td></tr>
-    <tr><td><code>OutputChannels</code></td><td><code>int?</code></td><td><code>null</code></td><td>Playback width, when it differs from <code>Channels</code>. <code>null</code> = use <code>Channels</code>.</td></tr>
-    <tr><td><code>InputChannels</code></td><td><code>int?</code></td><td><code>null</code></td><td>Capture width, same deal. A 2-in / 8-out interface needs the two described separately.</td></tr>
-    <tr><td><code>BufferSize</code></td><td><code>int</code></td><td><code>512</code></td><td>Desired frames per buffer. Actual size negotiated with driver.</td></tr>
-    <tr><td><code>OutputRingMilliseconds</code></td><td><code>int</code></td><td><code>100</code></td><td>Playback headroom the engine keeps queued ahead of the DAC. The producer keeps it topped up, so this is the bulk of the output latency, on top of <code>BufferSize</code>. Live monitoring wants 10–20; anything shallower than three device buffers gets pulled back up. Read the effective depth from <code>AudioEngineWrapper.OutputRingFrames</code>.</td></tr>
+    <tr><td><code>OutputChannels</code></td><td><code>int?</code></td><td><code>null</code></td><td>Output channels, if not the same as <code>Channels</code>.</td></tr>
+    <tr><td><code>InputChannels</code></td><td><code>int?</code></td><td><code>null</code></td><td>Input channels, if not the same as <code>Channels</code>.</td></tr>
+    <tr><td><code>BufferSize</code></td><td><code>int</code></td><td><code>512</code></td><td>Frames per buffer. The driver may use another size.</td></tr>
+    <tr><td><code>OutputRingMilliseconds</code></td><td><code>int</code></td><td><code>100</code></td><td>Length of the <a href="#ring">output buffer</a>. For live monitoring use 10 to 20.</td></tr>
     <tr><td><code>EnableOutput</code></td><td><code>bool</code></td><td><code>true</code></td><td>Enable audio output (playback).</td></tr>
     <tr><td><code>EnableInput</code></td><td><code>bool</code></td><td><code>false</code></td><td>Enable audio input (recording / microphone).</td></tr>
     <tr><td><code>OutputDeviceId</code></td><td><code>string?</code></td><td><code>null</code></td><td>Output device ID from <code>AudioDeviceInfo.DeviceId</code>. <code>null</code> = system default.</td></tr>
     <tr><td><code>InputDeviceId</code></td><td><code>string?</code></td><td><code>null</code></td><td>Input device ID. <code>null</code> = system default.</td></tr>
-    <tr><td><code>HostType</code></td><td><code>EngineHostType</code></td><td><code>None</code></td><td>Audio backend: <code>WASAPI</code>, <code>ASIO</code>, <code>WDMKS</code>, <code>COREAUDIO</code>, <code>ALSA</code>, <code>JACK</code>, <code>AAUDIO</code>, <code>OPENSL</code>, <code>WEBAUDIO</code>. <code>None</code> lets the engine pick — leave it there unless you need ASIO.</td></tr>
-    <tr><td><code>FallbackToDefaultOnDisconnect</code></td><td><code>bool</code></td><td><code>true</code></td><td>Device unplugged mid-stream: <code>true</code> hops to the system default and hops back when it returns, <code>false</code> parks in <code>DeviceDisconnected</code> and waits.</td></tr>
+    <tr><td><code>HostType</code></td><td><code>EngineHostType</code></td><td><code>None</code></td><td><code>WASAPI</code>, <code>ASIO</code>, <code>COREAUDIO</code>, <code>ALSA</code> or <code>AAUDIO</code>. <code>None</code>, and the other values in the enum, use the system's default.</td></tr>
   </tbody>
 </table></div>
 
-<div class="code-block"><div class="code-header"><span>C# — Common configurations</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Standard stereo output
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// stereo
 var config = new AudioConfig { SampleRate = 48000, Channels = 2, BufferSize = 512 };
 
-// Windows WASAPI, specific device, input disabled
+// a specific device over WASAPI
 var config = new AudioConfig
 {
     SampleRate     = 48000,
@@ -285,13 +271,10 @@ var config = new AudioConfig
     EnableInput    = false
 };
 
-// 8-channel multi-output device
-var config = new AudioConfig
-{
-    Channels = 8
-};
+// 8 outputs
+var config = new AudioConfig { Channels = 8 };
 
-// A 2-in / 8-out interface — the two directions are not the same width
+// an interface with 2 inputs and 8 outputs
 var config = new AudioConfig
 {
     OutputChannels = 8,
@@ -299,29 +282,24 @@ var config = new AudioConfig
     EnableInput    = true
 };</code></pre></div>
 
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p>What you ask for is a <em>request</em>. A device that cannot serve the width gets adapted to the nearest one it supports, and nothing in <code>AudioConfig</code> tells you which that was. Anything drawing physical sockets — or deciding how far a per-source route may reach — must read the real numbers off the engine:</p></div>
+<p>If the device doesn't support that many channels, the engine uses what it does support. Ask the engine for the result:</p>
 
-<div class="code-block"><div class="code-header"><span>C# — what actually opened</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">int outs = OwnaudioNet.Engine!.ActualOutputChannels;  // physical playback channels
-int ins  = OwnaudioNet.Engine!.ActualInputChannels;   // physical capture channels
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">int outs = OwnaudioNet.Engine!.ActualOutputChannels;  // physical playback channels
+int ins  = OwnaudioNet.Engine!.ActualInputChannels;   // physical capture channels</code></pre></div>
 
-// Before Start these fall back to the requested width; after it they are the truth.</code></pre></div>
+<p>Before the engine is started, these are the numbers you asked for. A source can be <a href="api-sources.html#channel-routing">routed</a> to at most 16 channels (<code>AudioConfig.MaxRouteChannels</code>).</p>
 
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>At most 16 channels are routable per source — see <a href="api-sources.html#channel-routing">Channel routing</a>. <code>AudioConfig.MaxRouteChannels</code> is that limit, and <code>Validate()</code> rejects a channel selector past it.</p></div>
+<h3>Validation</h3>
 
-<h3>Checking a config before the engine sees it</h3>
-<p>A configuration is rejected before a single device is touched, and "invalid audio configuration" on its own leaves you guessing between nine settings. The overload that takes an <code>out</code> says which field it was — this is what the engine logs, too.</p>
+<p><code>Validate</code> tells you what is wrong with a configuration:</p>
+
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">if (!config.Validate(out string? why))
     throw new InvalidOperationException(why);
-    // e.g. "OutputRingMilliseconds 5000 is outside 1..2000"
-    //      "OutputChannelSelectors must hold 4 distinct channels below 16"</code></pre></div>
-<p>The bounds behind those messages are on <code>AudioConfig</code> as constants, so a settings dialog can clamp instead of guessing: <code>MaxOutputRingMilliseconds</code>, <code>MinRingFrames</code>, <code>MaxRingFrames</code> and <code>MaxRouteChannels</code>.</p>
 
-<h2 id="next">Next</h2>
-<div class="card-grid">
-  <a href="api-mixer.html" class="card"><div class="card-icon">🎚️</div><div class="card-title">2 · Mixer</div><div class="card-desc">The bus everything gets summed into.</div></a>
-  <a href="recipes.html#engine-service" class="card"><div class="card-icon">🍳</div><div class="card-title">Engine service</div><div class="card-desc">A ready-made singleton that owns the engine and the mixer.</div></a>
-  <a href="troubleshooting.html#freeze" class="card"><div class="card-icon">🩺</div><div class="card-title">Startup freezes</div><div class="card-desc">Why blocking calls belong off the UI thread.</div></a>
-</div>
+// "OutputRingMilliseconds 5000 is outside 1..2000"
+// "OutputChannelSelectors must hold 4 distinct channels below 16"</code></pre></div>
+
+<p>The limits are constants of <code>AudioConfig</code>: <code>MaxOutputRingMilliseconds</code>, <code>MinRingFrames</code>, <code>MaxRingFrames</code> and <code>MaxRouteChannels</code>.</p>
 
 </main>
 </div>

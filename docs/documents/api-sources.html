@@ -5,8 +5,8 @@
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-93P1X5V4Z5"></script>
   <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-93P1X5V4Z5');</script>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Audio Sources — OwnAudioSharp</title>
-  <meta name="description" content="FileSource, SampleSource, StreamingSource, InputSource and SourceWithEffects — every way to make sound in OwnAudioSharp.">
+  <title>Audio sources - OwnAudioSharp</title>
+  <meta name="description" content="Files, streams, samples, generated audio and live input in OwnAudioSharp, and channel routing.">
   <link rel="stylesheet" href="../assets/docs.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
 </head>
@@ -14,358 +14,246 @@
 <nav class="topnav">
   <button id="sidebar-toggle" class="btn-icon" title="Menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
   <a class="topnav-logo" href="../index.html"><img src="../ownaudio-logo.svg" alt="OwnAudioSharp" height="24"></a>
-  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick Start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html" class="active">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
+  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html" class="active">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
   <div class="topnav-right"><span class="badge-version" data-version="v"></span><a href="https://github.com/ModernMube/OwnAudioSharp" target="_blank" class="btn-icon" title="GitHub"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg></a><button id="theme-toggle" class="btn-icon" title="Toggle theme"></button></div>
 </nav>
 <div id="sidebar-overlay" class="sidebar-overlay"></div>
 <div class="layout">
 <nav id="sidebar" class="sidebar">
-  <div class="sidebar-section"><span class="sidebar-label">Start here</span><ul class="sidebar-nav"><li><a href="../index.html">🏠 Overview</a></li><li><a href="quickstart.html">⚡ Quick Start</a></li><li><a href="concepts.html">🧭 Core Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">Build something</span><ul class="sidebar-nav"><li><a href="recipes.html">🍳 Recipes</a></li><li><a href="recipes.html#play-file" class="sub">Play a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sound effects &amp; assets</a></li><li><a href="recipes.html#backing-player" class="sub">Multi-track player</a></li><li><a href="recipes.html#clip-lane" class="sub">Clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play / pause / stop</a></li><li><a href="recipes.html#meters" class="sub">Position &amp; meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo &amp; pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects while playing</a></li><li><a href="recipes.html#record" class="sub">Record &amp; monitor</a></li><li><a href="recipes.html#metronome" class="sub">Generate audio</a></li><li><a href="recipes.html#render" class="sub">Render to WAV</a></li><li><a href="recipes.html#bounce-source" class="sub">One source to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Multi-channel routing</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Analyze an effect</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">The API, in order</span><ul class="sidebar-nav"><li><a href="api-core.html">1 · Engine &amp; Config</a></li><li><a href="api-core.html#lifecycle" class="sub">Start &amp; shut down</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">2 · Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Sources on the bus</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master scope</a></li><li><a href="api-mixer.html#session-load" class="sub">Callback load</a></li><li><a href="api-sources.html">3 · Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">From a stream</a></li><li><a href="api-sources.html#waveform" class="sub">Waveform data</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">4 · Effects &amp; VST3</a></li><li><a href="api-effects.html#all-effects" class="sub">The effect list</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">VST3 plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Effect analysis</a></li><li><a href="api-sync.html">5 · Timeline &amp; Sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#drift-zones" class="sub">Drift correction</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline render</a></li><li><a href="api-network.html">6 · Network Sync</a></li><li><a href="api-advanced.html">7 · Analysis &amp; Mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-midi.html">8 · MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving MIDI</a></li><li><a href="api-midi.html#sending" class="sub">Sending MIDI</a></li><li><a href="api-midi.html#midi-file" class="sub">MIDI files</a></li><li><a href="api-midi.html#midi-clock" class="sub">MIDI clock</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">When it breaks</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">🩺 Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">FAQ</a></li><li><a href="api-reference.html">📋 Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading rules</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Getting started</span><ul class="sidebar-nav"><li><a href="../index.html">Overview</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Recipes</span><ul class="sidebar-nav"><li><a href="recipes.html">All recipes</a></li><li><a href="recipes.html#play-file" class="sub">Playing a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sounds from resources</a></li><li><a href="recipes.html#backing-player" class="sub">Several tracks</a></li><li><a href="recipes.html#clip-lane" class="sub">Several clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play, pause and stop</a></li><li><a href="recipes.html#meters" class="sub">Position and level meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo and pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects during playback</a></li><li><a href="recipes.html#record" class="sub">Recording a microphone</a></li><li><a href="recipes.html#metronome" class="sub">Metronome</a></li><li><a href="recipes.html#render" class="sub">Saving the mix</a></li><li><a href="recipes.html#bounce-source" class="sub">Converting to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Separate outputs</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Spectrum of an effect</a></li><li><a href="recipes.html#devices" class="sub">Choosing a device</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">API</span><ul class="sidebar-nav"><li><a href="api-core.html">Engine</a></li><li><a href="api-core.html#lifecycle" class="sub">Lifecycle</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Adding sources</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master effect channels</a></li><li><a href="api-mixer.html#session-load" class="sub">Audio thread load</a></li><li><a href="api-sources.html">Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">Streams</a></li><li><a href="api-sources.html#waveform" class="sub">Waveforms</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">Effects and plugins</a></li><li><a href="api-effects.html#all-effects" class="sub">List of effects</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">Plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Analyzing effects</a></li><li><a href="api-sync.html">Timeline and sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline rendering</a></li><li><a href="api-network.html">Network sync</a></li><li><a href="api-advanced.html">Analysis and mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving</a></li><li><a href="api-midi.html#sending" class="sub">Sending</a></li><li><a href="api-midi.html#midi-file" class="sub">Files</a></li><li><a href="api-midi.html#midi-clock" class="sub">Clock</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Help</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">Questions</a></li><li><a href="api-reference.html">Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading</a></li></ul></div>
 </nav>
 <main class="main">
 
-<p class="section-eyebrow">Step 3 of 8</p>
-<h1 class="page-title">Audio Sources</h1>
-<p class="page-subtitle">Everything that makes a sound. Namespace: <code>OwnaudioNET.Sources</code></p>
+<h1 class="page-title">Audio sources</h1>
 
-<p>There are five kinds of source and one wrapper. They all implement <code>IAudioSource</code>, so learning one teaches you the rest.</p>
+<p class="page-subtitle">Files, samples, generated audio and live input. Namespace: <code>OwnaudioNET.Sources</code></p>
 
 <div class="table-wrap"><table>
-  <thead><tr><th>Type</th><th>Reach for it when…</th></tr></thead>
+  <thead><tr><th>Type</th><th>Plays</th></tr></thead>
   <tbody>
-    <tr><td><a href="#filesource"><code>FileSource</code></a></td><td>You have a file — or a <code>Stream</code>: an app asset, an embedded resource, a download. Seekable, tempo- and pitch-shiftable.</td></tr>
-    <tr><td><a href="#samplesource"><code>SampleSource</code></a></td><td>The audio is already a <code>float[]</code> in memory — short clips, pads. For a sound you just want to hear once, <a href="api-mixer.html#one-shots"><code>mixer.PlayOneShot</code></a> does it for you.</td></tr>
-    <tr><td><a href="#groupsource"><code>GroupSource</code></a></td><td>Several files belong on one track — a DAW lane with its clips, sharing one tempo, effect chain and fader.</td></tr>
-    <tr><td><a href="#streamingsource"><code>StreamingSource</code></a></td><td>You want to generate audio — a synth, a metronome, a network stream.</td></tr>
-    <tr><td><a href="#inputsource"><code>InputSource</code></a></td><td>The audio is arriving live from a mic or line input.</td></tr>
-    <tr><td><a href="#sourcewitheffects"><code>SourceWithEffects</code></a></td><td>Not a source — a wrapper that gives any of the above its own effect chain.</td></tr>
+    <tr><td><a href="#filesource"><code>FileSource</code></a></td><td>A file or a <code>Stream</code>.</td></tr>
+    <tr><td><a href="#samplesource"><code>SampleSource</code></a></td><td>A <code>float[]</code> in memory. To play a sound once, use <a href="api-mixer.html#one-shots"><code>mixer.PlayOneShot</code></a>.</td></tr>
+    <tr><td><a href="#groupsource"><code>GroupSource</code></a></td><td>Several files placed on one track.</td></tr>
+    <tr><td><a href="#streamingsource"><code>StreamingSource</code></a></td><td>Audio that your code generates.</td></tr>
+    <tr><td><a href="#inputsource"><code>InputSource</code></a></td><td>A microphone or line input.</td></tr>
+    <tr><td><a href="#sourcewitheffects"><code>SourceWithEffects</code></a></td><td>One of the above, with effects.</td></tr>
   </tbody>
 </table></div>
 
-<h2 id="common-api">What they all share</h2>
-<div class="table-wrap"><table class="prop-table">
+<h2 id="common-api">Common members</h2>
+
+<p>All of them implement <code>IAudioSource</code>.</p>
+
+<div class="table-wrap"><table>
   <thead><tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>Id</code></td><td><code>Guid</code></td><td>auto</td><td>Unique identifier for this source.</td></tr>
-    <tr><td><code>State</code></td><td><code>AudioState</code></td><td><code>Stopped</code></td><td>Current playback state.</td></tr>
-    <tr><td><code>Volume</code></td><td><code>float</code></td><td><code>1.0</code></td><td>Track volume (0.0 – 20.0). Values above 1.0 amplify.</td></tr>
-    <tr><td><code>Pan</code></td><td><code>float</code></td><td><code>0.0</code></td><td>Stereo pan (-1.0 left … 0.0 center … +1.0 right), equal-power.</td></tr>
-    <tr><td><code>Loop</code></td><td><code>bool</code></td><td><code>false</code></td><td>Loop when reaching end of stream.</td></tr>
-    <tr><td><code>Position</code></td><td><code>double</code></td><td>—</td><td>Current playback position in seconds (read-only).</td></tr>
-    <tr><td><code>Duration</code></td><td><code>double</code></td><td>—</td><td>Total duration in seconds (read-only).</td></tr>
-    <tr><td><code>IsEndOfStream</code></td><td><code>bool</code></td><td>—</td><td>Whether the source has reached its end.</td></tr>
-    <tr><td><code>Tempo</code></td><td><code>float</code></td><td><code>1.0</code></td><td>Playback speed multiplier, clamped to 0.8–1.2. Goes straight to the native track — no buffer clear, safe to set from a slider. <span class="badge-compat">FileSource &amp; GroupSource</span> Wired only on <code>FileSource</code> and <code>GroupSource</code>; <code>SampleSource</code>/<code>StreamingSource</code>/<code>InputSource</code> store the value but do not apply it (backward-compatibility surface).</td></tr>
-    <tr><td><code>PitchShift</code></td><td><code>float</code></td><td><code>0.0</code></td><td>Pitch shift in semitones, clamped to -12 … +12. Goes straight to the native track — no buffer clear, safe to set from a slider. <span class="badge-compat">FileSource &amp; GroupSource</span> Wired only on <code>FileSource</code> and <code>GroupSource</code>; other sources store the value but do not apply it (backward-compatibility surface).</td></tr>
-    <tr><td><code>OutputLevels</code></td><td><code>(float left, float right)</code></td><td>—</td><td>Real-time output levels for VU metering (0.0–1.0).</td></tr>
-    <tr><td><code>OutputChannelMapping</code></td><td><code>int[]?</code></td><td><code>null</code></td><td>Hardware channel routing. See <a href="#channel-routing">Channel Routing</a>.</td></tr>
+    <tr><td><code>Id</code></td><td><code>Guid</code></td><td>auto</td><td>Unique identifier.</td></tr>
+    <tr><td><code>State</code></td><td><code>AudioState</code></td><td><code>Stopped</code></td><td><code>Stopped</code>, <code>Playing</code>, <code>Paused</code>, <code>EndOfStream</code> or <code>Error</code>.</td></tr>
+    <tr><td><code>Volume</code></td><td><code>float</code></td><td><code>1.0</code></td><td>0 to 20. Above 1 it amplifies.</td></tr>
+    <tr><td><code>Pan</code></td><td><code>float</code></td><td><code>0.0</code></td><td>−1 (left) to 1 (right), equal power.</td></tr>
+    <tr><td><code>Loop</code></td><td><code>bool</code></td><td><code>false</code></td><td>Starts again at the end. A <code>GroupSource</code> ignores it.</td></tr>
+    <tr><td><code>Position</code></td><td><code>double</code></td><td></td><td>Seconds. Read-only.</td></tr>
+    <tr><td><code>Duration</code></td><td><code>double</code></td><td></td><td>Seconds. Read-only.</td></tr>
+    <tr><td><code>IsEndOfStream</code></td><td><code>bool</code></td><td></td><td>Whether it has ended.</td></tr>
+    <tr><td><code>Tempo</code></td><td><code>float</code></td><td><code>1.0</code></td><td>Speed, 0.8 to 1.2. Doesn't change the pitch. No effect on an <code>InputSource</code>.</td></tr>
+    <tr><td><code>PitchShift</code></td><td><code>float</code></td><td><code>0.0</code></td><td>Semitones, −12 to 12. No effect on an <code>InputSource</code>.</td></tr>
+    <tr><td><code>OutputLevels</code></td><td><code>(float left, float right)</code></td><td></td><td>Levels for a meter, 0 to 1.</td></tr>
+    <tr><td><code>OutputChannelMapping</code></td><td><code>int[]?</code></td><td><code>null</code></td><td><a href="#channel-routing">Output channels</a>.</td></tr>
   </tbody>
 </table></div>
-<div class="code-block"><div class="code-header"><span>C# — Common methods</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">source.Play();
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">source.Play();
 source.Pause();
 source.Stop();
-source.Seek(double positionInSeconds);  // returns bool
-source.RouteToChannels(params int[] channels); // fluent helper
+source.Seek(30.0);    // seconds; false if it couldn't
 source.Dispose();</code></pre></div>
 
-<h3>Common Events</h3>
 <div class="table-wrap"><table>
-  <thead><tr><th>Event</th><th>Args</th><th>Description</th></tr></thead>
+  <thead><tr><th>Event</th><th>Args</th><th>Raised when</th></tr></thead>
   <tbody>
-    <tr><td><code>StateChanged</code></td><td><code>AudioStateChangedEventArgs</code></td><td>Playback state changed.</td></tr>
-    <tr><td><code>Error</code></td><td><code>AudioErrorEventArgs</code></td><td>An error occurred during playback.</td></tr>
-    <tr><td><code>PositionChanged</code></td><td><code>EventArgs</code></td><td>Position changed significantly (throttled &gt;50ms).</td></tr>
+    <tr><td><code>StateChanged</code></td><td><code>AudioStateChangedEventArgs</code></td><td><code>State</code> has changed.</td></tr>
+    <tr><td><code>Error</code></td><td><code>AudioErrorEventArgs</code></td><td>Playback has failed.</td></tr>
   </tbody>
 </table></div>
 
-<!-- FileSource -->
+<p>There is no event for the position. Read <code>Position</code> from a timer.</p>
+
 <h2 id="filesource">FileSource</h2>
-<p>Plays audio from a file with background decoding, circular buffer, real-time pitch/tempo, and master clock synchronization. Decoding runs entirely in the native Rust engine. Supported formats out of the box: <strong>MP3, FLAC, WAV (PCM/ADPCM), AAC, ALAC, MP4/M4A, OGG/Vorbis and AIFF</strong> — no external codecs required. Exotic formats can additionally be handled by <a href="api-reference.html#ffmpeg">FFmpeg 8+</a> as an optional legacy fallback when it is installed on the system.</p>
 
-<h3>Constructor</h3>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var source = new FileSource(
-    filePath: "track.mp3",
-    bufferSizeInFrames: 8192,   // internal circular buffer (default: 8192)
-    targetSampleRate: 48000,    // auto-resampling; 0 = use file's rate
-    targetChannels: 2           // auto-channel conversion; 0 = use file's channels
-);</code></pre></div>
+<p>Plays MP3, FLAC, WAV, AAC, ALAC, MP4/M4A, OGG Vorbis and AIFF. The file is decoded while it plays, so it isn't loaded into memory.</p>
 
-<h3 id="filesource-stream">From a stream</h3>
-<p>The audio does not have to be a file on disk. Anything readable works — an Avalonia <code>AssetLoader.Open(...)</code>, <code>GetManifestResourceStream(...)</code>, a download. The stream is read to its end once, into native memory, and decoded from there: no temporary file is written, the stream does not have to support seeking (forward-only asset streams on Android are fine), and the format is sniffed from the content.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Takes the stream over: it is disposed before the constructor returns
-var music = new FileSource(AssetLoader.Open(new Uri("avares://MyApp/Assets/theme.mp3")));   // Avalonia
-mixer.AddSource(music);
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var source = new FileSource("track.mp3")
+{
+    Volume = 0.8f,
+    PitchShift = -2f
+};
 
-// Any other UI — or none — the same way
-var intro = new FileSource(await FileSystem.OpenAppPackageFileAsync("intro.mp3"));          // MAUI
-var ding  = new FileSource(Assets!.Open("ding.wav"));                                        // native Android
-var tick  = new FileSource(typeof(App).Assembly.GetManifestResourceStream("MyApp.tick.wav")!); // embedded resource
-
-// Keep the stream yourself
-using var stream = File.OpenRead("loop.ogg");
-var loop = new FileSource(stream, leaveOpen: true);
-
-// With a format hint and the same knobs as the path constructor — this one never closes the stream
-var hinted = new FileSource(stream, AudioFormat.Mp3,
-    bufferSizeInFrames: 8192, targetSampleRate: 48000, targetChannels: 2);</code></pre></div>
-<p>The library itself has no UI dependency: <code>Stream</code> is all it asks for, so the <code>OwnAudioSharp.Mobile</code> package works the same under MAUI, native Android or iOS, Uno or a console app — Avalonia above is just one way to get a stream.</p>
-<p>A stream source behaves like a file one: it plays on its own or on a mixer, seeks, loops, follows tempo and pitch, and <a href="#waveform"><code>GetPeaks</code> / <code>GetFloatAudioData</code></a> work on it. The encoded bytes stay in memory for the life of the source — a five minute MP3 is a few megabytes, a WAV of the same length tens of them.</p>
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p><code>new FileSource(IAudioDecoder)</code> with a decoder of your own still works for reading samples, but the native engine has nothing it could open, so a mixer refuses it with an <code>InvalidOperationException</code>. Hand the mixer a path or a stream instead.</p></div>
-
-<h3>FileSource-Specific Properties</h3>
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
-  <tbody>
-    <tr><td><code>StartOffset</code></td><td><code>double</code></td><td><code>0.0</code></td><td>Timeline start position in seconds for master clock sync.</td></tr>
-    <tr><td><code>IsAttachedToClock</code></td><td><code>bool</code></td><td><code>false</code></td><td>Whether attached to a master clock (read-only).</td></tr>
-    <tr><td><code>SyncTolerance</code></td><td><code>double</code></td><td><code>0.005</code></td><td>Obsolete. No effect since the network sync got its own controller; kept so old code compiles. See <a href="api-sync.html#drift-zones">drift correction</a>.</td></tr>
-    <tr><td><code>SoftSyncTolerance</code></td><td><code>double</code></td><td><code>0.025</code></td><td>Obsolete, no effect, kept for compatibility.</td></tr>
-    <tr><td><code>SoftSyncMaxTempoAdjustment</code></td><td><code>double</code></td><td><code>0.02</code></td><td>Obsolete, no effect, kept for compatibility.</td></tr>
-  </tbody>
-</table></div>
-
-<h3>Tempo &amp; Pitch Control</h3>
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>Setting <code>.Tempo</code> / <code>.PitchShift</code> and calling <code>SetTempoSmooth()</code> / <code>SetPitchSmooth()</code> do the same thing: the value is handed to the native track, with no buffer clear and no silence gap. The smooth variants only read better at slider call sites. Under a master clock use <code>SetTempoSynced()</code> once the slider has settled — it reseeks to the current position so leftover old-tempo audio cannot leave a permanent drift.</p></div>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Direct set — mirrored onto the native track right away
-source.Tempo      = 1.1f;   // 10% faster  (range: 0.8 – 1.2)
-source.PitchShift = 2.0f;   // 2 semitones up  (range: -12.0 – +12.0)
-
-// Same thing, named for slider call sites
-source.SetTempoSmooth(1.1f);
-source.SetPitchSmooth(2.0f);
-
-// Clock-synced tracks: call this once the slider settled, it reseeks away the drift
-source.SetTempoSynced(1.1f);</code></pre></div>
-
-<h3 id="waveform">Waveform &amp; raw samples</h3>
-<p>Three reads that open a decoder of their own, so playback is untouched and any of them may be called while the track is running.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// A waveform for a 2000 pixel wide display — one decoder pass, one 2000-float array
-float[] peaks = source.GetPeaks(2000);
-
-// Raw samples, whole file or a slice of it
-float[] all   = source.GetFloatAudioData(TimeSpan.Zero);
-float[] chunk = source.GetFloatAudioData(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10));
-
-// Same slice as bytes, in the file's own sample format
-byte[] bytes = source.GetByteAudioData(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10));</code></pre></div>
-<p><code>GetPeaks</code> buckets the file into as many points as the display asks for and keeps the loudest sample of each, sign and all — so the array is a signed envelope you can draw straight, not an absolute one. Nothing file-sized is allocated along the way. A container that will not say how long it is halves its own bucket resolution as the scan runs, which is the one case where the result comes back shorter than <code>points</code>; size your drawing loop off <code>peaks.Length</code> rather than the number you asked for.</p>
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p>Do not build a waveform out of <code>GetFloatAudioData</code>. Reading it whole holds the entire file in memory — a five minute stereo song is over eighty megabytes — and walking it in windows opens a decoder per window. <code>GetPeaks</code> exists for exactly this and costs one pass.</p></div>
-
-<h3>Complete Example</h3>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">int sr = OwnaudioNet.Engine!.Config.SampleRate;
-int ch = OwnaudioNet.Engine!.Config.Channels;
-
-var source = new FileSource("backing.mp3",
-    bufferSizeInFrames: 4096,
-    targetSampleRate: sr,
-    targetChannels: ch);
-
-source.Volume      = 0.8f;
-source.Pan         = -0.3f;                // slightly left
-source.Tempo       = GlobalTempo / 100f;  // e.g. 100 → 1.0f
-source.PitchShift  = 0;
-source.StartOffset = 0.0;
-
-source.StateChanged += (_, e) =>
+source.StateChanged += (_, e) =&gt;
 {
     if (e.NewState == AudioState.EndOfStream)
-        Console.WriteLine("Track finished.");
+        Console.WriteLine("finished");
 };
 
 mixer.AddSource(source);</code></pre></div>
 
-<!-- SampleSource -->
-<h2 id="samplesource">SampleSource</h2>
-<p>Plays audio from a pre-loaded <code>float[]</code> array. Ideal for sound effects, short clips, or synthesized audio. The samples are interleaved and must already be at the mixer's rate and channel count — <code>mixer.LoadSamples</code> decodes a file or a stream into exactly that.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Static sample, decoded to the mixer's format
-float[] samples = mixer.LoadSamples("click.wav");   // or mixer.LoadSamples(stream)
-var click = new SampleSource(samples, mixer.Config);
-mixer.AddSource(click);
-click.Play();
+<p>On a mixer, the file is converted to the mixer's sample rate. The <code>targetSampleRate</code> (48000) and <code>targetChannels</code> (2) parameters of the constructor set the format of <code>Config</code> and <code>ReadSamples</code>.</p>
 
-// Dynamic — submit samples in real time
-var synth = new SampleSource(bufferSizeInFrames: 2048, OwnaudioNet.CreateDefaultConfig());
-synth.AllowDynamicUpdate = true;
-
-// Submit new samples as they are generated
-synth.SubmitSamples(newSamples); // ReadOnlySpan&lt;float&gt;
-synth.Clear();                   // flush buffer</code></pre></div>
-
-<h3 id="follows-transport">Sounding whatever the transport does</h3>
-<p>A source on the mixer moves with it: <code>mixer.Start()</code> starts it, <code>Pause()</code> pauses it, together with every other track on the same block. A one-shot pad or a sound effect wants the opposite — it sits on the mixer ready, and only its own <code>Play()</code>, <code>Pause()</code> and <code>Stop()</code> move it. Set <code>FollowsTransport = false</code> for that; the mixer's start, pause and stop then pass it by, and the resume gate after a seek does not hold it.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var pad = new SampleSource(hit, config) { FollowsTransport = false };
-mixer.AddSource(pad);       // stays quiet: nothing plays it yet
-
-pad.Seek(0); pad.Play();    // the press — the song may be running, paused or stopped
-mixer.Pause();              // the song pauses, the pad rings on</code></pre></div>
-<p>A pad you keep and press again is this. A sound you fire and never touch again is less work with <a href="api-mixer.html#one-shots"><code>mixer.PlayOneShot</code></a>: it builds such a source, plays it, and disposes it when it ends.</p>
-
-<!-- GroupSource -->
-<h2 id="groupsource">GroupSource</h2>
-<p>Several audio files laid out on one timeline and played as a single source — a DAW lane with its clips. The clips are summed in the native engine into one track, so they share one tempo and pitch stage, one effect chain, one volume, pan and route. An effect tail — a reverb, a delay — rings on across a clip edge instead of stopping with it, and a gap between two clips costs nothing.</p>
-
-<h3>Constructor</h3>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var lane = new GroupSource(
-    sampleRate: 48000,        // every clip decodes to this — must be the mixer's rate
-    channels: 2,              // every clip decodes to this width
-    memoryMaxSeconds: 30.0    // files up to this long load into memory, longer ones stream
-);</code></pre></div>
-
-<h3>Clips</h3>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Loads the file and places it at 0 s / 12.5 s on the lane's content timeline
-SourceClip verse  = lane.AddClip("verse.wav", 0.0);
-SourceClip chorus = lane.AddClip("chorus.wav", 12.5);
-
-// Move it — heard from the next render block, playing or not
-chorus.StartSeconds = 16.0;
-
-// Take it off and release its audio
-lane.RemoveClip(verse);</code></pre></div>
-<p><code>AddClip</code> decodes a file up to <code>memoryMaxSeconds</code> into memory right there, so call it off the UI thread. Longer files are only probed and stream from disk while they play, each with a short pre-roll so they are buffered by the time the cursor reaches them. A negative start lands at zero. The file is loaded once: taking the source off the mixer and adding it back — the usual stop/play cycle — places the same audio again without decoding anything.</p>
-
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Member</th><th>Type</th><th>Description</th></tr></thead>
+<div class="table-wrap"><table>
+  <thead><tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>Clips</code></td><td><code>IReadOnlyList&lt;SourceClip&gt;</code></td><td>The clips on the lane, in the order they were added. A snapshot — read it once, not every frame.</td></tr>
-    <tr><td><code>Duration</code></td><td><code>double</code></td><td>End of the last clip in content seconds, zero while the lane is empty.</td></tr>
-    <tr><td><code>Position</code></td><td><code>double</code></td><td>Content position in seconds.</td></tr>
-    <tr><td><code>Channels</code></td><td><code>int</code></td><td>Width every clip decodes to.</td></tr>
-    <tr><td><code>StartOffset</code></td><td><code>double</code></td><td>Timeline start position in seconds for master clock sync, as on <code>FileSource</code>.</td></tr>
-    <tr><td><code>SourceClip.StartSeconds</code></td><td><code>double</code></td><td>Where the clip sits on the lane. Setting it moves the clip.</td></tr>
-    <tr><td><code>SourceClip.Duration</code> / <code>EndSeconds</code></td><td><code>double</code></td><td>Clip length, and where it ends on the lane.</td></tr>
-    <tr><td><code>SourceClip.IsInMemory</code></td><td><code>bool</code></td><td>Decoded into memory, otherwise streamed from disk.</td></tr>
-    <tr><td><code>SourceClip.IsOnGroup</code></td><td><code>bool</code></td><td>False once the clip was removed.</td></tr>
+    <tr><td><code>StartOffset</code></td><td><code>double</code></td><td><code>0.0</code></td><td>Where it starts on the mixer's timeline, in seconds.</td></tr>
+    <tr><td><code>DecodeChannels</code></td><td><code>int?</code></td><td><code>null</code></td><td><a href="#decode-width">Number of channels</a> it is processed in.</td></tr>
+    <tr><td><code>IsAttachedToClock</code></td><td><code>bool</code></td><td><code>false</code></td><td>Whether it follows a master clock. Read-only.</td></tr>
   </tbody>
 </table></div>
 
-<h3>Behaviour</h3>
-<ul>
-  <li><strong>End of stream</strong> comes when the cursor runs past the last clip end. Adding or moving a clip ahead of the cursor gives the lane something to play again; <code>Seek</code> returns <code>false</code> for a position past the end.</li>
-  <li><strong>Master clock</strong>: the lane follows the shared timeline the way a <code>FileSource</code> does — start offset, seek, tempo-aware position and network drift correction are the same.</li>
-  <li><strong>Effects</strong>: wrap it in a <a href="#sourcewitheffects"><code>SourceWithEffects</code></a>; the chain processes the summed lane, clip edges included.</li>
-  <li><code>Loop</code> is not applied — a lane plays once to its last clip end.</li>
-</ul>
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p>The sample rate has to match the mixer's. The clips are decoded at the lane's rate when they are added and the native group only takes them at the session rate, so <code>AddSource</code> / <code>AddSourcePrepared</code> throw <code>ArgumentException</code> for a mismatch instead of attaching a lane that would play nothing. Create it with <code>OwnaudioNet.Engine!.Config.SampleRate</code>.</p></div>
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>A <code>GroupSource</code> plays on the native Rust chain only. In managed mode <code>ReadSamples</code> returns silence.</p></div>
+<p><code>SyncTolerance</code>, <code>SoftSyncTolerance</code> and <code>SoftSyncMaxTempoAdjustment</code> are obsolete and do nothing.</p>
 
-<h3>Complete Example</h3>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">int sr = OwnaudioNet.Engine!.Config.SampleRate;
-int ch = OwnaudioNet.Engine!.Config.Channels;
+<h3 id="filesource-stream">Streams</h3>
 
-var lane = new GroupSource(sr, ch);
-await Task.Run(() =>
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var music = new FileSource(AssetLoader.Open(new Uri("avares://MyApp/Assets/theme.mp3")));       // Avalonia
+var intro = new FileSource(await FileSystem.OpenAppPackageFileAsync("intro.mp3"));              // MAUI
+var ding = new FileSource(Assets!.Open("ding.wav"));                                            // Android
+var tick = new FileSource(typeof(App).Assembly.GetManifestResourceStream("MyApp.tick.wav")!);   // embedded resource</code></pre></div>
+
+<p>The constructor reads the stream to its end and disposes it, unless you pass <code>leaveOpen: true</code>. The stream doesn't have to be seekable. The encoded file stays in memory, a few megabytes for a five-minute MP3 and tens of megabytes for a WAV. No temporary file is written.</p>
+
+<p>You can also pass a format, though it is detected anyway. This constructor doesn't dispose the stream:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using (Stream stream = File.OpenRead("loop.mp3"))
 {
-    lane.AddClip("intro.wav",  0.0);
-    lane.AddClip("verse.wav",  8.0);
-    lane.AddClip("outro.wav", 40.0);
+    var loop = new FileSource(stream, AudioFormat.Mp3);
+    mixer.AddSource(loop);
+}</code></pre></div>
+
+<div class="callout callout-warning"><p>A <code>FileSource</code> made from your own <code>IAudioDecoder</code> can't be added to a mixer. <code>AddSource</code> throws an <code>InvalidOperationException</code>.</p></div>
+
+<h3 id="tempo-pitch">Tempo and pitch</h3>
+
+<p>Set <code>Tempo</code> and <code>PitchShift</code> whenever you like, also from a slider while it plays. <code>SetTempoSmooth</code> and <code>SetPitchSmooth</code> do the same.</p>
+
+<p><code>SetTempoSynced</code> also seeks to the current position, which drops what was already stretched at the old tempo. Call it once when the slider is released if tracks have to stay together.</p>
+
+<h3 id="waveform">Waveforms and samples</h3>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">float[] peaks = source.GetPeaks(2000);   // for a waveform 2000 pixels wide
+
+float[] all = source.GetFloatAudioData(TimeSpan.Zero);
+float[] part = source.GetFloatAudioData(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10));
+byte[] bytes = source.GetByteAudioData(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10));</code></pre></div>
+
+<p>You can call these during playback. <code>GetPeaks</code> reads the whole file once and returns the loudest sample of each section with its sign. If the file doesn't say how long it is, you may get fewer points than you asked for, so use <code>peaks.Length</code>.</p>
+
+<p>Don't use <code>GetFloatAudioData</code> for waveforms. A five-minute stereo song takes more than 80 MB.</p>
+
+<h2 id="samplesource">SampleSource</h2>
+
+<p>Plays interleaved samples from memory. They have to be in the mixer's sample rate and channel count, as returned by <code>mixer.LoadSamples</code>:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">float[] samples = mixer.LoadSamples("click.wav");
+mixer.AddSource(new SampleSource(samples, mixer.Config));</code></pre></div>
+
+<p>With <code>AllowDynamicUpdate</code> set, <code>SubmitSamples</code> replaces the samples and starts again from the beginning. To generate audio continuously, use a <a href="#streamingsource"><code>StreamingSource</code></a>.</p>
+
+<h3 id="follows-transport">Pads</h3>
+
+<p>Starting or pausing the mixer also starts or pauses its sources. If you don't want that, for example for a pad that has to work while the song is paused, set <code>FollowsTransport</code> to <code>false</code>:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var pad = new SampleSource(samples, mixer.Config) { FollowsTransport = false };
+mixer.AddSource(pad);   // doesn't start it
+
+pad.Seek(0);
+pad.Play();</code></pre></div>
+
+<h2 id="groupsource">GroupSource</h2>
+
+<p>Several files on one track, like the clips on a track in a DAW. They share the volume, the pan, the tempo and the effects, and a reverb tail doesn't stop at the end of a clip.</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var lane = new GroupSource(mixer.Config.SampleRate, mixer.Config.Channels);
+
+await Task.Run(() =&gt;
+{
+    lane.AddClip("intro.wav", 0.0);
+    lane.AddClip("verse.wav", 8.0);
 });
 
+SourceClip outro = lane.AddClip("outro.wav", 40.0);
+outro.StartSeconds = 42.0;   // can be moved during playback
+
 var fx = new SourceWithEffects(lane);
-fx.AddEffect(new ReverbEffect());   // the tail rings on over every clip edge
-
-fx.Volume = 0.8f;
-fx.Tempo  = 1.05f;
-
-lane.StateChanged += (_, e) =>
-{
-    if (e.NewState == AudioState.EndOfStream)
-        Console.WriteLine("Lane finished.");
-};
+fx.AddEffect(new ReverbEffect());
 
 mixer.AddSource(fx);
-fx.Play();</code></pre></div>
 
-<!-- StreamingSource -->
+lane.RemoveClip(outro);</code></pre></div>
+
+<p><code>AddClip</code> loads files of up to 30 seconds into memory, so don't call it on the UI thread. Longer files are streamed from disk. The third parameter of the constructor, <code>memoryMaxSeconds</code>, changes the limit.</p>
+
+<div class="callout callout-warning"><p>The sample rate has to be the same as the mixer's, otherwise <code>AddSource</code> throws an <code>ArgumentException</code>.</p></div>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>Member</th><th>Type</th><th>Description</th></tr></thead>
+  <tbody>
+    <tr><td><code>Clips</code></td><td><code>IReadOnlyList&lt;SourceClip&gt;</code></td><td>The clips in the order they were added. Each read makes a copy.</td></tr>
+    <tr><td><code>Duration</code></td><td><code>double</code></td><td>End of the last clip. 0 if there are none.</td></tr>
+    <tr><td><code>Channels</code></td><td><code>int</code></td><td>Number of channels.</td></tr>
+    <tr><td><code>StartOffset</code></td><td><code>double</code></td><td>Where it starts on the mixer's timeline, in seconds.</td></tr>
+    <tr><td><code>SourceClip.StartSeconds</code></td><td><code>double</code></td><td>Where the clip starts. Can be set.</td></tr>
+    <tr><td><code>SourceClip.Duration</code> / <code>EndSeconds</code></td><td><code>double</code></td><td>Its length and its end.</td></tr>
+    <tr><td><code>SourceClip.IsInMemory</code></td><td><code>bool</code></td><td>Whether it was loaded into memory.</td></tr>
+    <tr><td><code>SourceClip.IsOnGroup</code></td><td><code>bool</code></td><td><code>false</code> once it has been removed.</td></tr>
+  </tbody>
+</table></div>
+
+<p>It ends after the last clip. If you add or move a clip after that point, there is something to play again. <code>Seek</code> returns <code>false</code> beyond the end.</p>
+
 <h2 id="streamingsource">StreamingSource</h2>
-<p>An endless source whose audio is produced by your own callback. Where <code>SampleSource</code> serves a fixed buffer, <code>StreamingSource</code> generates audio continuously — ideal for synthesizers, metronomes, test tones, procedural audio, or streaming from a network buffer. A parameter change takes effect within the <a href="#look-ahead">look-ahead window</a> (~120 ms by default, adjustable) without reloading or restarting anything.</p>
 
-<h3>Constructor</h3>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var source = new StreamingSource(
-    render: MyGenerator,                    // AudioRenderCallback
-    config: OwnaudioNet.CreateDefaultConfig()
-);</code></pre></div>
+<p>Calls your method whenever it needs more audio. Use it for a synthesizer, a metronome or a network stream.</p>
 
-<h3>The Render Callback</h3>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">public delegate void AudioRenderCallback(
-    Span&lt;float&gt; buffer,    // interleaved destination, exactly frameCount × Config.Channels long
-    int frameCount,        // frames to produce
-    long framePosition     // absolute frame index of the first requested frame
-);</code></pre></div>
-<p><code>framePosition</code> counts from the start of the timeline and is reset by <code>Seek()</code> and <code>Stop()</code>. Generators that must stay locked to a grid — a metronome, an LFO — should derive their phase from it rather than from an internal counter, so a seek repositions them exactly.</p>
-
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>The callback runs on the source's own pump thread, never on the audio thread, so taking a lock is safe. Keep it <strong>allocation-free</strong> so the feed stays ahead of playback.</p></div>
-
-<h3>Behaviour</h3>
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Member</th><th>Value</th><th>Notes</th></tr></thead>
-  <tbody>
-    <tr><td><code>Duration</code></td><td><code>double.PositiveInfinity</code></td><td>A generator has no end.</td></tr>
-    <tr><td><code>IsEndOfStream</code></td><td><code>false</code></td><td>Never runs out of audio.</td></tr>
-    <tr><td><code>Position</code></td><td><code>double</code></td><td>Seconds since the last seek target.</td></tr>
-    <tr><td><code>Seek(seconds)</code></td><td><code>true</code></td><td>Drops the queued look-ahead and moves the render cursor. Negatives clamp to 0.</td></tr>
-    <tr><td><code>Stop()</code></td><td>—</td><td>Stops and rewinds the render cursor to frame 0.</td></tr>
-  </tbody>
-</table></div>
-<p>The callback is not invoked until <code>Play()</code> is called, so constructing a source is cheap. While paused or stopped the pump thread sleeps on a wake handle and costs no CPU.</p>
-
-<h3 id="look-ahead">Look-ahead and latency</h3>
-<p>The pump keeps a little rendered audio queued ahead of playback. That queue is what makes a parameter change cheap — nothing reloads, the new value simply reaches the output once the audio rendered with the old one has played — but it is also the delay between setting a value and hearing it. The default 0.12 s is invisible on anything scheduled, a metronome or a sequenced part. A generator being <em>played</em> — a synth or a VST instrument fed from a MIDI keyboard — hears every millisecond of it, and there it is worth turning down.</p>
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Member</th><th>Value</th><th>Notes</th></tr></thead>
-  <tbody>
-    <tr><td><code>LookAheadSeconds</code></td><td><code>double</code></td><td>Read/write, any thread, while playing. The value you read back is rounded to whole frames.</td></tr>
-    <tr><td><code>DefaultLookAheadSeconds</code></td><td><code>0.12</code></td><td>What a new source starts on.</td></tr>
-    <tr><td><code>MinLookAheadSeconds</code></td><td><code>0.005</code></td><td>The floor. Under it the feed starves before it fills, which is dropouts rather than lower latency.</td></tr>
-    <tr><td><code>MaxLookAheadSeconds</code></td><td><code>1.0</code></td><td>The ceiling. Anything outside the two is clamped, not rejected.</td></tr>
-  </tbody>
-</table></div>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var synth = new StreamingSource(RenderSynth, config);
-
-// Live from a keyboard: trade CPU for latency
-synth.LookAheadSeconds = 0.02;          // ~20 ms
-
-// Long backing pad, nobody plays it: let the pump idle
-synth.LookAheadSeconds = 0.25;
-
-double now = synth.LookAheadSeconds;    // what it actually settled on</code></pre></div>
-<p>A shorter window costs CPU: the pump tops the feed up in the same chunks, just more often, and it naps proportionally shorter on a full feed instead of sitting at a fixed poll. Going the other way is nearly free, which is why the default is where it is.</p>
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>Lowering the value does not flush what is already queued — that would click. The shorter window is in force from the next chunk the pump renders, so you hear it once the old queue has drained, within one look-ahead of the assignment.</p></div>
-<p>This is only the source's share of the delay. The device buffer (<code>BufferSize ÷ SampleRate</code>) is added on top, and the driver's own latency after that — see <a href="troubleshooting.html#latency">What latency can I expect?</a> for the whole chain.</p>
-
-<h3>Complete Example — sine generator</h3>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var config = OwnaudioNet.CreateDefaultConfig();
-float frequency = 440f;   // live-adjustable from the UI thread
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">AudioConfig config = OwnaudioNet.CreateDefaultConfig();
+float frequency = 440f;
 
 void RenderSine(Span&lt;float&gt; buffer, int frameCount, long framePosition)
 {
-    int ch = config.Channels;
+    int channels = config.Channels;
     double step = 2.0 * Math.PI * frequency / config.SampleRate;
 
     for (int f = 0; f &lt; frameCount; f++)
     {
-        // phase comes from the absolute position — a seek stays in phase
         float sample = (float)Math.Sin((framePosition + f) * step) * 0.2f;
-        for (int c = 0; c &lt; ch; c++)
-            buffer[f * ch + c] = sample;
+        for (int c = 0; c &lt; channels; c++) buffer[f * channels + c] = sample;
     }
 }
 
 var tone = new StreamingSource(RenderSine, config);
-tone.Volume = 0.8f;
-mixer.AddSource(tone);
-tone.Play();
+mixer.AddSource(tone);</code></pre></div>
 
-frequency = 880f;   // takes effect within LookAheadSeconds, no restart needed</code></pre></div>
+<p><code>buffer</code> is interleaved and has to be filled completely. <code>framePosition</code> is the position of its first frame. <code>Seek</code> and <code>Stop</code> change it, so if you calculate from it, as above, seeking works.</p>
 
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p><code>StreamingSource</code> works with <a href="#sourcewitheffects">SourceWithEffects</a> and <a href="#channel-routing">Channel Routing</a> exactly like every other source.</p></div>
+<p>Your method runs on a separate thread. It may take a lock, but it should be fast and shouldn't allocate. It is only called while the source plays.</p>
 
-<!-- InputSource -->
+<p><code>Duration</code> is infinite and the source never ends.</p>
+
+<h3 id="look-ahead">Latency</h3>
+
+<p>The source renders ahead, so a change is heard 0.12 seconds later. That is fine for a metronome but too slow for an instrument played from a keyboard. Set <code>LookAheadSeconds</code> to change it, also during playback:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var synth = new StreamingSource(RenderSine, config);
+synth.LookAheadSeconds = 0.02;</code></pre></div>
+
+<p>It can be 0.005 to 1 second. A short one uses more CPU and may cause dropouts. A new value is heard after what has already been rendered has played.</p>
+
+<p>The buffer of the device and the driver add <a href="troubleshooting.html#latency">their own latency</a>.</p>
+
 <h2 id="inputsource">InputSource</h2>
-<p>Captures audio from an input device (microphone, line-in) and routes it into the mixer.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Enable input in AudioConfig first
-var config = OwnaudioNet.CreateDefaultConfig();
+
+<p>Adds a microphone or line input to the mix. Input has to be enabled when you initialize:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">AudioConfig config = OwnaudioNet.CreateDefaultConfig();
 config.EnableInput = true;
 await OwnaudioNet.InitializeAsync(config);
 OwnaudioNet.Start();
@@ -373,147 +261,85 @@ OwnaudioNet.Start();
 var mixer = new AudioMixer(OwnaudioNet.Engine!.UnderlyingEngine);
 mixer.Start();
 
-var mic = new InputSource(OwnaudioNet.Engine!, bufferSizeInFrames: 8192);
+var mic = new InputSource(OwnaudioNet.Engine!);
 mixer.AddSource(mic);
-mic.Play();
 
-// Monitor input peak levels
-var (leftLevel, rightLevel) = mic.GetInputLevels();</code></pre></div>
+var (left, right) = mic.GetInputLevels();</code></pre></div>
 
-<!-- SourceWithEffects -->
-<h2 id="sourcewitheffects">SourceWithEffects</h2>
-<p>Wraps any <code>IAudioSource</code> to add a per-track effect chain. Effects run in the order they are added.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var source   = new FileSource("vocal.wav");
-var trackFx  = new SourceWithEffects(source);
+<h3 id="capture-channels">Input channels</h3>
 
-// Build effect chain
-trackFx.AddEffect(new CompressorEffect { Threshold = -12f, Ratio = 4f });
-trackFx.AddEffect(new ReverbEffect { RoomSize = 0.4f, Mix = 0.2f });
-trackFx.AddEffect(new EqualizerEffect());
+<p>On an interface with several inputs, <code>CaptureChannels</code> selects which ones to use. You can have several sources on different inputs:</p>
 
-// Add the wrapper to the mixer — NOT the raw source
-mixer.AddSource(trackFx);
-
-// Manage the chain
-trackFx.RemoveEffect(effect);   // returns bool
-trackFx.ClearEffects();
-int count           = trackFx.EffectCount;
-IEffectProcessor[] fx = trackFx.GetEffects();</code></pre></div>
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p>If you add effects to a source that is already in the mixer, remove the raw source and add the <code>SourceWithEffects</code> wrapper: <code>mixer.RemoveSource(source.Id); mixer.AddSource(trackFx);</code> — and copy the patch over with it (<code>trackFx.OutputRoute = source.OutputRoute;</code>, same for <code>OutputChannelMapping</code>). The wrapper is a different source as far as the mixer is concerned, so without that the track falls back to the identity route on channels 1/2.</p></div>
-
-<!-- Channel Routing -->
-<h2 id="channel-routing">Channel Routing</h2>
-<p>Route individual sources onto specific channels of a multi-channel output. There are two per-source forms — <code>OutputChannelMapping</code>, below, and the destination-indexed <a href="#output-route"><code>OutputRoute</code></a> that can fan one channel out to several outputs. Both place the source onto the channels of the <strong>mixer bus</strong>, whose width is <code>AudioConfig.EffectiveOutputChannels</code> (that is <code>OutputChannels</code> when you set it, otherwise <code>Channels</code>), and the bus channels reach the interface in order: bus 0 → physical 0, 1 → 1, and so on.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Open a 4-channel output — the 4 bus channels drive physical channels 0–3 in order
-var config = new AudioConfig
-{
-    Channels = 4
-};
-
-// Route music to channels 0+1, metronome to channels 2+3
-var music     = new FileSource("music.mp3");
-var metronome = new FileSource("click.wav");
-
-music.OutputChannelMapping     = new[] { 0, 1 };
-metronome.OutputChannelMapping = new[] { 2, 3 };
-
-// Fluent style
-music.RouteToChannels(0, 1);
-metronome.RouteToChannels(2, 3);
-
-mixer.AddSource(music);
-mixer.AddSource(metronome);</code></pre></div>
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>The <code>OutputChannelMapping</code> array length must equal the source's <code>Config.Channels</code>. Channels are zero-indexed.</p></div>
-
-<h3>Channel Conversion (Upmix / Downmix)</h3>
-<p><code>OutputChannelMapping</code> maps source channels 1-to-1 to output channels — it does not change the channel count of the source itself. To split a mono source across two channels, or sum a stereo source to mono, use the <code>targetChannels</code> parameter on <code>FileSource</code>. The decoder performs the conversion before mixing, and <code>Config.Channels</code> reflects the converted count.</p>
-
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Scenario</th><th>How</th><th>Result</th></tr></thead>
-  <tbody>
-    <tr><td>Mono file → stereo output</td><td><code>targetChannels: 2</code></td><td>L and R are identical (duplication)</td></tr>
-    <tr><td>Stereo file → mono output</td><td><code>targetChannels: 1</code></td><td>(L + R) × 0.5 — equal power sum</td></tr>
-  </tbody>
-</table></div>
-
-<div class="code-block"><div class="code-header"><span>C# — Stereo file used as mono (downmix)</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Stereo file loaded as mono — decoder sums L+R to a single channel
-var source = new FileSource("stereo.wav", targetChannels: 1);
-// source.Config.Channels == 1
-
-source.OutputChannelMapping = new[] { 0 }; // route the mono signal to output channel 0
-mixer.AddSource(source);</code></pre></div>
-
-<div class="code-block"><div class="code-header"><span>C# — Mono file spread across two output channels (upmix)</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Mono file loaded as stereo — decoder duplicates the signal to both channels
-var source = new FileSource("mono.wav", targetChannels: 2);
-// source.Config.Channels == 2
-
-source.RouteToChannels(2, 3); // spread to output channels 2+3
-mixer.AddSource(source);</code></pre></div>
-
-<h3 id="output-route">Fan-out routing with <code>OutputRoute</code></h3>
-<p><code>OutputChannelMapping</code> is <em>source-indexed</em>: it answers "where does my channel <em>i</em> go?", so one source channel can only ever reach one output. <code>OutputRoute</code> turns the question around — it is <em>destination-indexed</em>, answering "which of my channels does bus channel <em>dst</em> take?" — and because two destinations may name the same source channel, one signal can land on several outputs at once.</p>
-
-<div class="code-block"><div class="code-header"><span>C# — one mono click onto two separate outputs</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var click = new FileSource("click.wav", targetChannels: 1);
-
-// bus 0 ← nothing, bus 1 ← nothing, bus 2 ← src 0, bus 3 ← src 0
-click.OutputRoute = new OutputRoute(new[] { -1, -1, 0, 0 });
-
-// Fluent, with a per-destination gain — the drummer's cue at half level
-click.RouteTo(new[] { -1, -1, 0, 0 }, new[] { 1f, 1f, 0.5f, 0.5f });
-
-mixer.AddSource(click);</code></pre></div>
-
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Member</th><th>Type</th><th>Notes</th></tr></thead>
-  <tbody>
-    <tr><td><code>SourceForChannel</code></td><td><code>int[]</code></td><td>One entry per bus channel. <code>-1</code> means that channel gets nothing from this source.</td></tr>
-    <tr><td><code>Gains</code></td><td><code>float[]?</code></td><td>Linear gain per bus channel, or <code>null</code> for unity. Same length as the map.</td></tr>
-    <tr><td><code>OutputRoute.Identity(n)</code></td><td><code>OutputRoute</code></td><td>Straight <em>i → i</em> over the first <em>n</em> channels.</td></tr>
-  </tbody>
-</table></div>
-
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>Both forms coexist: set <code>OutputRoute</code> and it wins, leave it <code>null</code> and <code>OutputChannelMapping</code> stays in charge. Either can be changed while audio is running — the mixer picks it up on its next control tick, without reopening a stream, which is what makes live re-patching safe on ASIO. At most 16 channels are routable.</p></div>
-
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p>A route the engine cannot render is <strong>rejected</strong>, not quietly trimmed: more than 16 bus channels, a source channel the track has not got (a <code>2</code> on a stereo source), or a non-finite gain. The track keeps the routing it had and the mixer logs which source was refused and why — so if a route seems to have no effect, turn the log on and read the line.</p></div>
-
-<h3 id="decode-width">Per-source decode width</h3>
-<p>By default a source is decoded at the mixer's bus width, so an 8-channel bus meant an 8-channel decode, time-stretch and effect chain for every source — four times the work for a stereo song. <code>FileSource.DecodeChannels</code> unties the two: the source is processed at its own width and only the summation into the bus is wide.</p>
-
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var song = new FileSource("song.flac");
-song.DecodeChannels = 2;                        // stereo chain on an 8-channel bus
-song.OutputRoute    = new OutputRoute(new[] { 0, 1, -1, -1, -1, -1, -1, -1 });
-
-mixer.AddSource(song);                          // set it before adding, it is read on attach</code></pre></div>
-
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>Leave <code>DecodeChannels</code> <code>null</code> and nothing changes — the source follows the bus exactly as before. Where the signal lands is <code>OutputRoute</code>'s job, not this one.</p></div>
-
-<h3 id="capture-channels">Picking physical input channels</h3>
-<p>Every live <code>InputSource</code> feeds off a <strong>single</strong> shared capture stream, so several live inputs can run at once — on ASIO that matters, because a driver takes one client. <code>CaptureChannels</code> says which physical inputs a given source takes, and its length is the source's own width.</p>
-
-<div class="code-block"><div class="code-header"><span>C# — two live inputs on different sockets</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var vocal = new InputSource(OwnaudioNet.Engine!);
-vocal.CaptureChannels = new[] { 4 };          // mono, off physical input 5
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var vocal = new InputSource(OwnaudioNet.Engine!);
+vocal.CaptureChannels = new[] { 4 };        // mono, from input 5
 
 var guitar = new InputSource(OwnaudioNet.Engine!);
-guitar.CaptureChannels = new[] { 0, 1 };      // stereo, off inputs 1+2
+guitar.CaptureChannels = new[] { 0, 1 };    // stereo, from inputs 1 and 2
 
 mixer.AddSource(vocal);
 mixer.AddSource(guitar);
 
-// How many inputs are really there? Ask the engine, not the config.
 int available = OwnaudioNet.Engine!.ActualInputChannels;</code></pre></div>
 
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p><code>null</code> keeps the old behaviour: the first N physical inputs, repeating the last one so a mono microphone still fills a stereo track. Changing it while running re-taps the source on the next control tick — no stream is reopened.</p></div>
+<p>You can change it during playback. If it is <code>null</code>, the source takes the first inputs; a mono microphone is heard on both sides.</p>
 
-<p>Because that one stream feeds everything, losing it takes every live input silent at once. The mixer reports it through <a href="api-mixer.html#events"><code>StreamFaulted</code></a> with <code>Direction == AudioStreamDirection.Input</code>, so an unplugged interface is an event and a log line rather than a room full of dead microphones.</p>
+<p>All of them use the same input device. If it is unplugged, they all go silent and the mixer raises <a href="api-mixer.html#events"><code>StreamFaulted</code></a>.</p>
 
-<h2 id="next">Next</h2>
-<div class="card-grid">
-  <a href="api-effects.html" class="card"><div class="card-icon">🎛️</div><div class="card-title">4 · Effects &amp; VST3</div><div class="card-desc">What you can hang off a source.</div></a>
-  <a href="api-sync.html" class="card"><div class="card-icon">⏱️</div><div class="card-title">5 · Timeline &amp; Sync</div><div class="card-desc">Keeping several sources on one timeline.</div></a>
-  <a href="recipes.html#metronome" class="card"><div class="card-icon">🍳</div><div class="card-title">Generate audio</div><div class="card-desc">A working StreamingSource metronome.</div></a>
-</div>
+<h2 id="sourcewitheffects">SourceWithEffects</h2>
 
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p>Setting <code>OutputChannelMapping</code> to an array whose length does not match <code>Config.Channels</code> throws <code>ArgumentException</code>. Always set <code>targetChannels</code> first if you need a different channel count.</p></div>
+<p>Adds effects to a source. They run in the order you add them.</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var vocal = new SourceWithEffects(new FileSource("vocal.wav"));
+
+vocal.AddEffect(new CompressorEffect { Threshold = -12f, Ratio = 4f });
+vocal.AddEffect(new ReverbEffect { RoomSize = 0.4f, Mix = 0.2f });
+
+mixer.AddSource(vocal);
+
+IEffectProcessor[] effects = vocal.GetEffects();
+vocal.RemoveEffect(effects[0]);
+vocal.ClearEffects();</code></pre></div>
+
+<p>Add the wrapper to the mixer and not the source. If the source is already on the mixer, replace it:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.RemoveSource(source);
+mixer.AddSource(new SourceWithEffects(source));</code></pre></div>
+
+<h2 id="channel-routing">Channel routing</h2>
+
+<p>With an output of more than two channels you can decide where each source goes. The channels are numbered from 0. This plays the music on 1 and 2, and the click on 3 and 4:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var config = new AudioConfig { Channels = 4 };
+await OwnaudioNet.InitializeAsync(config);
+
+music.OutputChannelMapping = new[] { 0, 1 };
+metronome.RouteToChannels(2, 3);             // the same</code></pre></div>
+
+<p>The array needs one entry for each channel of the source (<code>source.Config.Channels</code>), otherwise you get an <code>ArgumentException</code>.</p>
+
+<h3 id="output-route">OutputRoute</h3>
+
+<p><code>OutputChannelMapping</code> sends each channel to one output. If you need one channel on several, use <code>OutputRoute</code>. It has an entry for each output, which is the channel of the source to play there, or −1 for none:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var click = new FileSource("click.wav") { DecodeChannels = 1 };
+
+click.OutputRoute = new OutputRoute(new[] { -1, -1, 0, 0 });
+
+// with a volume for each output
+click.RouteTo(new[] { -1, -1, 0, 0 }, new[] { 1f, 1f, 0.5f, 0.5f });</code></pre></div>
+
+<p>If you set both, <code>OutputRoute</code> is used. Both can be changed during playback, up to 16 channels.</p>
+
+<p>A route that can't work, for example because the source has no such channel, is ignored and the old one stays. The reason is in the <a href="api-core.html#logging">log</a>.</p>
+
+<h3 id="decode-width">Number of channels</h3>
+
+<p>A file is processed in as many channels as the mixer has. On an 8-channel output that is four times the work a stereo song needs. <code>DecodeChannels</code> changes it. Set it before you add the source:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var song = new FileSource("song.flac") { DecodeChannels = 2 };
+mixer.AddSource(song);</code></pre></div>
+
+<p>With 1, a stereo file is mixed down to mono. A mono file in more channels is the same in all of them.</p>
 
 </main>
 </div>

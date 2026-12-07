@@ -1,56 +1,6 @@
 # ChordDetect
 
-Chord and key recognition for OwnAudioSharp. The module takes raw audio (or a
-list of already-transcribed notes) and produces a timed chord progression, the
-song's musical key, and its tempo. It also offers a real-time detector for
-streaming note input.
-
-Namespace root: `OwnaudioNET.Features.OwnChordDetect`
-
----
-
-## Pipeline overview
-
-```
-audio file(s)
-   │  AudioDecoderFactory  →  mono PCM at the transcriber's PreferredSampleRate
-   ▼
-INoteTranscriber          (BasicPitch by default, or MT3)
-   ▼
-List<Note>                (pitch, start/end time, amplitude, program, isDrum)
-   │  drums dropped
-   ▼
-┌───────────────────────────────────────────────┐
-│ SongChordAnalyzer                              │
-│   KeyDetector      → MusicalKey                │
-│   sliding windows  → per-window ChordDetector  │
-│   merge + filter   → List<TimedChord>          │
-└───────────────────────────────────────────────┘
-   ▼
-(List<TimedChord>, MusicalKey, int bpm)
-```
-
-BPM is detected in parallel with `Ownaudio.Safe.BpmDetect` (native detector) and
-drives the analysis window, hop and minimum chord length (see
-[Beat-driven window sizing](#beat-driven-window-sizing)).
-
----
-
-## Public entry point — `ChordDetect`
-
-`ChordDetect` is a static facade ([ChordDetect.cs](ChordDetect.cs)). Most callers
-only need this class.
-
-| Method | Purpose |
-| --- | --- |
-| `DetectFromFile(string audioFile, float intervalSecond = 1.0f, Action<double>? progress = null)` | Decode, transcribe and analyze a single file. |
-| `DetectFromFiles(IReadOnlyList<string> audioFiles, float intervalSecond = 1.0f, Action<double>? progress = null)` | Mix several files into one mono stream (peak-normalized) and analyze the mix — useful for multi-track projects. |
-| `DetectRealtime(List<Note> notes, DetectionMode mode = Optimized, int buffersize = 5)` | One step of streaming detection; returns the most stable chord and a stability score. |
-
-Both offline calls also take an `INoteTranscriber` overload — see
-[Transcription backends](#transcription-backends).
-
-All offline calls return `(List<TimedChord>, MusicalKey, int bpm)`.
+Finds the chords, key and tempo of a recording.
 
 ```csharp
 var (chords, key, bpm) = ChordDetect.DetectFromFile("song.wav");
@@ -60,63 +10,62 @@ foreach (var c in chords)
     Console.WriteLine(c);   // e.g. "12.0s-14.5s: Am7 (0.83) [A, C, E, G]"
 ```
 
-Notes:
+Namespace: `OwnaudioNET.Features.OwnChordDetect`. Only the full desktop package has it.
 
-- `intervalSecond` is only a **fallback** window size. When BPM detection
-  succeeds the window is one quarter note and this argument is ignored; it takes
-  over when detection fails, and the hop is then half of it.
-- Decoding targets whatever `INoteTranscriber.PreferredSampleRate` says — 22050 Hz
-  for BasicPitch, 16000 Hz for MT3. It is no longer hard-coded.
-- When tempo detection fails (e.g. speech or non-rhythmic content) the returned
-  BPM is **120**, but the analysis itself switches to `intervalSecond` rather
-  than pretending the song runs at 120.
-- `progress` reports **0..1 over the whole run**, weighted by phase: decoding is
-  the first 5%, transcription 5–85%, tempo detection 85–95%, chord analysis the
-  rest. It matters with MT3, where a full song is minutes of work. Leave it
-  `null` and the transcription percentage goes to the log as before. The callback
-  fires on the calling thread, so marshal to your UI dispatcher yourself.
+| Method | |
+| --- | --- |
+| `DetectFromFile(audioFile, intervalSecond = 1, progress = null)` | Analyses one file. |
+| `DetectFromFiles(audioFiles, intervalSecond = 1, progress = null)` | Mixes several files to mono first. For multitrack projects. |
+| `DetectRealtime(notes, mode = Optimized, buffersize = 5)` | Takes notes you already have and returns the chord that has been most stable lately. It doesn't listen to audio. |
 
-```csharp
-var (chords, key, bpm) = ChordDetect.DetectFromFile("song.wav", mt3, 1.0f,
-    p => Console.Write($"\rAnalyzing: {p:P0}"));
+The first two also accept an `INoteTranscriber` as their second argument, see [below](#transcription-backends).
+
+- If no tempo can be found (speech, for example) `bpm` is 120. The analysis then uses windows of `intervalSecond` instead of beats. In all other cases `intervalSecond` is ignored.
+- `progress` goes from 0 to 1 over the whole run and is called on your thread. Transcription takes up most of it (5% to 85%).
+
+A chord name can also be `C/E` for an inversion, `N` for silence, or `Unknown` when there are notes but no chord fits well enough.
+
+## How it works
+
+```
+audio file
+   │  decoded to mono at the transcriber's sample rate
+   ▼
+INoteTranscriber     BasicPitch or MT3
+   ▼
+List<Note>           drums are dropped here
+   ▼
+SongChordAnalyzer    key, then one chord per window, then merged
+   ▼
+(List<TimedChord>, MusicalKey, int bpm)
 ```
 
----
+The tempo comes from the engine's own detector (`Ownaudio.Safe.BpmDetect`).
 
 ## Transcription backends
 
-Chord analysis only ever sees a `List<Note>`, so the thing that produces those notes is
-swappable behind `INoteTranscriber` (in `Features/Extensions`).
+The analysis works on a `List<Note>`. What produces the notes is up to you: anything that
+implements `INoteTranscriber` will do, and there are two to choose from.
 
 | Backend | Package | Rate | Notes |
 | --- | --- | --- | --- |
-| `BasicPitchTranscriber` | built in, `nmp.onnx` is embedded (200 KB) | 22050 | The default. Fast, pitch-only — it cannot tell instruments apart. |
-| `Mt3Transcriber` | `OwnAudioSharp.Mt3`, models supplied by you | 16000 | Transformer, labels every note with a MIDI program and marks drums. Minutes per song. |
+| `BasicPitchTranscriber` | built in, `nmp.onnx` is embedded (200 KB) | 22050 | The default. Fast. Hears pitches but can't tell instruments apart. |
+| `Mt3Transcriber` | `OwnAudioSharp.Mt3`, models supplied by you | 16000 | A transformer that labels every note with a MIDI program and marks drums. Takes minutes per song. |
 
 ```csharp
 using var mt3 = new Mt3Transcriber(Mt3ModelPaths.FromDirectory("/models/mt3"));
 var (chords, key, bpm) = ChordDetect.DetectFromFile("song.wav", mt3);
 ```
 
-MT3's four model files (~290 MB) are downloaded separately into one folder — see the
-[OwnAudioSharp.Mt3 readme](../../Mt3/README.md) for the links.
-
-Percussion is dropped before the chromagram either way — with BasicPitch there is simply
-never anything flagged as a drum, while MT3 actually finds it. That filtering is where most
-of MT3's benefit to chord detection comes from: the bass and the kick stop voting on the
-harmony.
-
-MT3 inference is entirely native. The ONNX sessions, the autoregressive decode loop with its
-KV cache, the MT3 event codec and the note state machine all live in the Rust
-`ownaudio-mt3-core` crate; the C# side just marshals samples in and notes out.
-
----
+MT3 needs four model files (about 290 MB), see the [MT3 readme](../../Mt3/README.md). It
+usually gives better chords, because it recognises percussion and the analyzer can leave it out.
+With BasicPitch nothing is ever marked as a drum.
 
 ## Data model
 
-### `Note` (in `Features/Extensions`, [AudioReaderNote.cs](../Extensions/AudioReaderNote.cs))
+### `Note`
 
-The transcription output. Immutable, sorted by start time.
+What a transcriber returns. Defined in [Note.cs](../Extensions/Transcription/Note.cs).
 
 | Field | Meaning |
 | --- | --- |
@@ -127,56 +76,38 @@ The transcription output. Immutable, sorted by start time.
 | `Program` | MIDI program; always 0 from BasicPitch, filled in by MT3 |
 | `IsDrum` | percussion flag; only MT3 ever sets it |
 
-### `TimedChord` ([Analysis/SongChordAnalyzer.cs](Analysis/SongChordAnalyzer.cs))
+### The rest
 
-A chord placed on the timeline: `StartTime`, `EndTime`, `ChordName`,
-`Confidence` (0–1), and `Notes` (the constituent note names).
+- `TimedChord`: `StartTime`, `EndTime`, `ChordName`, `Confidence` (0–1), `Notes`.
+- `ChordAnalysis`: the result for a single set of notes. On top of name and confidence it has
+  an `Explanation`, the `Alternatives`, and the `Chromagram` it was based on.
+- `MusicalKey`: `KeyName`, `IsMajor`, `Sharps`, `Flats`. `PreferredNoteNames` decides
+  between C♯ and D♭.
 
-### `ChordAnalysis` ([Analysis/ChordAnalysis.cs](Analysis/ChordAnalysis.cs))
+## Internals
 
-The richer single-window result: `ChordName`, `Confidence`, `Explanation`
-(human-readable), `NoteNames`, `IsAmbiguous`, `Alternatives`, `PitchClasses`,
-and the raw `Chromagram`.
+### Key: [KeyDetector](Core/KeyDetector.cs)
 
-### `MusicalKey` ([Core/KeyDetector.cs](Core/KeyDetector.cs))
+Krumhansl–Schmuckler: a 12-bin chromagram, weighted by duration and amplitude, is
+correlated with the 24 major and minor key profiles. The `_keyDefs` table decides
+between sharps and flats.
 
-`KeyName`, `IsMajor`, `Sharps`, `Flats`, and `PreferredNoteNames` — the last of
-which decides whether pitch classes are spelled with sharps or flats.
+### Chord dictionary: [ChordTemplates](Core/ChordTemplates.cs)
 
----
+Each chord is a 12-element template. The root weighs 1.0, the third 0.85, the fifth 0.65
+and extensions less and less, following Krumhansl and Kessler's probe-tone ratings.
 
-## Components
+The basic dictionary has major, minor, 7, maj7 and m7. The extended one adds sus, dim, aug,
+6ths, 9ths, 11ths, 13ths, altered and half-diminished chords.
 
-### `KeyDetector` — [Core/KeyDetector.cs](Core/KeyDetector.cs)
-
-Detects the key with the **Krumhansl–Schmuckler** algorithm: it builds a
-duration/amplitude-weighted 12-bin chromagram, then correlates (Pearson) it
-against the 24 rotated major/minor key profiles and returns the best match.
-Flat vs. sharp spelling comes from the `KeyDefinitions` table.
-
-### `ChordTemplates` — [Core/ChordTemplates.cs](Core/ChordTemplates.cs)
-
-Builds the chord dictionary matched against. Each chord is a 12-element template
-where tones are weighted by harmonic importance (`ToneWeights`: root 1.0, third
-0.85, fifth 0.65, extensions taper off) — grounded in Krumhansl–Kessler probe-tone
-research. Two vocabularies:
-
-- **Basic** — triads + 7ths (major, minor, dom7, maj7, m7).
-- **Extended** — adds sus2/4, dim, aug, 6/m6, 9/11/13 families, altered and
-  half-diminished chords.
-
-`GetNoteName(pitchClass, key)` performs key-aware note spelling.
-
-### `ChordDetector` — [Detectors/ChordDetector.cs](Detectors/ChordDetector.cs)
-
-The matching engine. Four `DetectionMode`s:
+### Matching: [ChordDetector](Detectors/ChordDetector.cs)
 
 | Mode | Behavior |
 | --- | --- |
-| `Basic` | triads + 7ths only |
-| `Extended` | full vocabulary |
-| `KeyAware` | full vocabulary + key-appropriate naming (used by the song analyzer) |
-| `Optimized` | adds ambiguity analysis, alternatives, and real-time stability |
+| `Basic` | basic dictionary |
+| `Extended` | extended dictionary |
+| `KeyAware` | extended, with names spelled for the key. The song analyzer uses this one. |
+| `Optimized` | extended, and reports ambiguous results and alternatives |
 
 How a window is scored:
 
@@ -186,49 +117,40 @@ How a window is scored:
    line above the voicing doesn't pass for a chord tone. The result is
    log-compressed against the loudest bin (`log(1 + 3x)`), so a root doubled in
    several octaves doesn't drown out the third, then normalized to sum 1.
-2. `RankChords` computes **cosine similarity** against every template and keeps
-   the top candidates. The ranking score is cosine adjusted by two perceptual
-   priors:
-   - a **parsimony penalty** (`ComplexityPenaltyPerTone`) per chord tone beyond a
-     triad, so a plain triad wins near-ties over spurious extended labels;
-   - a **diatonic bonus** (`DiatonicBonus`) when every tone fits the active key's
-     scale — a tie-breaker only. Minor keys use natural and harmonic minor
-     together, so the major dominant (E / E7 in A minor) counts as in key.
-   The **reported confidence is always the raw cosine similarity**, so the
-   meaning of `confidenceThreshold` is independent of the priors.
+2. `_rankChords` takes the cosine similarity with every template and then adjusts the
+   ranking:
+   - chords with four or more tones lose a little, and more the bigger they are, so a
+     plain triad wins a near-tie;
+   - chords with tones that aren't sounding lose more;
+   - a chord whose root is in the bass gains a little, and so does one that fits the key
+     (`DiatonicBonus`). Minor keys count natural and harmonic minor, so E7 belongs to A minor.
+
+   The confidence you get back is the plain cosine, without these adjustments.
 3. In `Optimized` mode, candidates within `ambiguityThreshold` of the best are
    reported as ambiguous (names joined with ` | `) plus an `Alternatives` list.
 4. **Inversions** are named with a slash (`C/E`) when one chord tone other than
-   the root holds the bottom of the texture for at least 60% of the time — the
+   the root holds the bottom of the texture for at least 60% of the time. The
    lowest sounding note is followed through the span. A bass alternating
    between root and fifth stays root position, and a bass outside the chord is
    not written. `AnalyzeChord` does this per call, `SongChordAnalyzer` once per
    merged segment.
 
-**Performance note:** the hot path is allocation-free. Templates are pre-computed
-into an immutable `TemplateEntry[]` (caching inverse magnitude, tone count,
-diatonic flag), and ranking uses a stack-allocated `Span<ScoredChord>` with no
-LINQ or per-call `sqrt`. Keep it that way when editing `RankChords` /
-`DetectChordAdvancedBase`.
+Matching doesn't allocate: the templates are prepared up front and the ranking runs on the
+stack. Please keep it that way.
 
-The wrapper classes in [Detectors/ChordDetectorTypes.cs](Detectors/ChordDetectorTypes.cs)
-(`BaseChordDetector`, `ExtendedChordDetector`, `OptimizedChordDetector`,
-`KeyAwareChordDetector`) are thin legacy-compatibility constructors that preset a
-mode.
+`BaseChordDetector`, `ExtendedChordDetector`, `OptimizedChordDetector` and
+`KeyAwareChordDetector` are old names for a `ChordDetector` with the mode preset.
 
-### `SongChordAnalyzer` — [Analysis/SongChordAnalyzer.cs](Analysis/SongChordAnalyzer.cs)
+### Whole songs: [SongChordAnalyzer](Analysis/SongChordAnalyzer.cs)
 
 Turns a full note list into a `List<TimedChord>`:
 
 1. Sort notes, detect the key, and hand it to a `KeyAware` `ChordDetector`.
 2. Slide a window (`_windowSize`, hop `_hopSize`) across the song. For each
-   window, collect overlapping notes and run **progressive pruning**
-   (`_selectNoteSet`): try all notes first, then repeatedly drop the weakest
+   window, collect the notes and prune them (`_selectNoteSet`): try all notes first, then repeatedly drop the weakest
    note (amplitude × time inside the window) until a chord is found or only 3
-   notes remain. The bass note is never dropped — it is the best root evidence
-   the window has. Every check uses the same window-clipped chromagram as the
-   candidates. This strips passing tones and ornaments that would otherwise
-   mask the chord.
+   notes remain. The bass note is never dropped, since it is the best hint at the
+   root. This gets rid of passing tones and ornaments that would hide the chord.
 3. Viterbi picks the path, then `_mergeAdjacent` fuses consecutive identical
    labels (duration-weighted confidence). A segment shorter than
    `minimumChordDuration` hands its time to the chords it touches instead of
@@ -240,9 +162,6 @@ Turns a full note list into a `List<TimedChord>`:
    reported, each for its beat cell. Either way the returned segments never
    overlap even though the windows do; adjacency and the minimum still go by
    the windows' full span.
-
-The window-note and pruning buffers (`_windowNotes`, `_workingSet`) are reused
-across windows to avoid per-window allocations.
 
 Use `AnalyzeSongInKey(notes, key)` to skip auto-detection and force a key.
 
@@ -257,13 +176,10 @@ When `bpm > 0` the beat sets all three sizes and the `windowSize` / `hopSize` /
 | Hop | eighth note (50% overlap) | 0.500 s | 0.250 s | 0.167 s |
 | Minimum chord | quarter note | 1.000 s | 0.500 s | 0.333 s |
 
-One quarter note is the shortest harmonic rhythm worth resolving — below it a
-window mostly sees passing tones, above it a chord change gets smeared across
-the window and the lattice has to pick from the union of two chords. Since the
-minimum equals the window, nothing shorter than a quarter can reach the result,
-but a single unrepeated window still survives the merge.
+A shorter window mostly sees passing tones. A longer one sees two chords at once
+whenever the harmony changes. No chord shorter than a quarter note is reported.
 
-The windows sit on **tracked beats**, not on a grid from zero.
+The windows sit on tracked beats.
 [Analysis/BeatTracker.cs](Analysis/BeatTracker.cs) builds an onset envelope
 from the note starts (amplitude × length, capped at one beat) and places the
 beats with dynamic programming (Ellis 2007): each beat may land 0.8–1.25 periods
@@ -271,17 +187,16 @@ after the previous one, with a log-squared penalty for straying from the
 nominal period. That finds the phase and follows a tempo that drifts. Beat
 windows run beat to beat, off-beat windows between them; only the beat windows
 are reported, so chord changes land on the beats. The tempo is passed to the
-analyzer unrounded — `ChordDetect` rounds only the value it returns.
+analyzer unrounded; `ChordDetect` only rounds what it returns.
 
 Without a tempo (`bpm == 0`) all three arguments are used exactly as given.
 
-### `RealTimeChordDetector` — [Detectors/RealTimeChordDetector.cs](Detectors/RealTimeChordDetector.cs)
+### Streaming: [RealTimeChordDetector](Detectors/RealTimeChordDetector.cs)
 
-A thin wrapper over an `Optimized` `ChordDetector` for streaming input. Each call
-to `ProcessNotes` pushes the detected chord into a rolling buffer of size
-`bufferSize` and returns the most frequent (most stable) chord along with a
-stability score = `occurrences / bufferSize`. Low-confidence frames are enqueued
-as `null` so they still count against the stability denominator.
+For notes that arrive bit by bit. Each call
+to `ProcessNotes` remembers the chord it found and returns the most frequent one of the
+last `bufferSize` calls, with a stability of `occurrences / bufferSize`. Calls where
+nothing was certain enough count too and lower the stability.
 
 ```csharp
 var rt = new RealTimeChordDetector(bufferSize: 5);
@@ -289,39 +204,25 @@ var (chord, stability) = rt.ProcessNotes(latestNotes);
 if (stability > 0.6f) { /* accept */ }
 ```
 
----
-
-## Tuning cheat-sheet
+## Tuning
 
 | Knob | Where | Effect |
 | --- | --- | --- |
-| `confidenceThreshold` | `ChordDetector` ctor | Minimum cosine to accept a chord; below it → `"Unknown"`. |
+| `confidenceThreshold` | `ChordDetector` ctor | Below this similarity a chord is `"Unknown"`. |
 | `ambiguityThreshold` | `ChordDetector` ctor (Optimized) | How close rivals must be to be reported as ambiguous. |
-| `ComplexityPenaltyPerTone` | `ChordDetector` const | Bias toward simpler chords. |
-| `DiatonicBonus` | `ChordDetector` const | Tie-break toward in-key chords. |
-| `minimumChordDuration` | `SongChordAnalyzer` ctor | Drops fleeting chord labels. |
-| `OnsetThreshold` / `FrameThreshold` / `MinNoteLength` | `NotesConvertOptions` in `ChordDetect` | Transcription sensitivity feeding the whole pipeline. |
-| `bufferSize` | real-time API | Stability window length. |
+| `FourthTonePenalty`, `FifthTonePenalty`, `SixthTonePenalty` | `ChordDetector` consts | How strongly simpler chords are preferred. |
+| `DiatonicBonus` | `ChordDetector` const | How strongly chords in the key are preferred. |
+| `minimumChordDuration` | `SongChordAnalyzer` ctor | Shortest chord reported. Only used without a tempo. |
+| `OnsetThreshold` / `FrameThreshold` / `MinNoteLength` | `NotesConvertOptions`, passed to `BasicPitchTranscriber` | How readily BasicPitch reports notes. |
+| `bufferSize` | `RealTimeChordDetector` ctor | How many calls the stability is based on. |
 
----
+## Adding chords
 
-## Extending the vocabulary
+Append a `(suffix, intervals)` entry to `_allChordDefs` (or `_basicChordDefs`) in
+[ChordTemplates.cs](Core/ChordTemplates.cs). List the intervals root first, then third, fifth
+and extensions, because the weights go by position.
 
-To add a chord type, append a `(suffix, intervals)` entry to
-`GetAllChordDefinitions` (or `GetBasicChordDefinitions`) in
-[Core/ChordTemplates.cs](Core/ChordTemplates.cs). Order intervals by harmonic
-importance — root first — because `CreateTemplate` weights by position. For a
-one-off custom chord at runtime use `ChordDetector.AddChordTemplate(name,
-pitchClasses)` — it takes part in matching immediately and survives later
-key changes.
-
-## Special chord labels
-
-- `"C/E"` — a chord with its inversion; the part after the slash is the bass.
-  The WCSR evaluator ignores it, the MajMin and Sevenths levels don't score the bass.
-
-- `"N"` — no notes / silence.
-- `"Unknown"` — notes present but no template cleared the confidence threshold.
+For a single chord at run time, call `ChordDetector.AddChordTemplate(name, pitchClasses)`.
 
 ---
 

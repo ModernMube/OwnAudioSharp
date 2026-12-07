@@ -5,8 +5,8 @@
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-93P1X5V4Z5"></script>
   <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-93P1X5V4Z5');</script>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AudioMixer — OwnAudioSharp</title>
-  <meta name="description" content="The OwnAudioSharp mixing bus: sources, master effects, master volume, VU metering and WAV recording.">
+  <title>Mixer - OwnAudioSharp</title>
+  <meta name="description" content="The AudioMixer class of OwnAudioSharp: sources, one-shots, fades, master effects, recording and level meters.">
   <link rel="stylesheet" href="../assets/docs.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
 </head>
@@ -14,203 +14,183 @@
 <nav class="topnav">
   <button id="sidebar-toggle" class="btn-icon" title="Menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
   <a class="topnav-logo" href="../index.html"><img src="../ownaudio-logo.svg" alt="OwnAudioSharp" height="24"></a>
-  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick Start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html" class="active">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
+  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html" class="active">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
   <div class="topnav-right"><span class="badge-version" data-version="v"></span><a href="https://github.com/ModernMube/OwnAudioSharp" target="_blank" class="btn-icon" title="GitHub"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg></a><button id="theme-toggle" class="btn-icon" title="Toggle theme"></button></div>
 </nav>
 <div id="sidebar-overlay" class="sidebar-overlay"></div>
 <div class="layout">
 <nav id="sidebar" class="sidebar">
-  <div class="sidebar-section"><span class="sidebar-label">Start here</span><ul class="sidebar-nav"><li><a href="../index.html">🏠 Overview</a></li><li><a href="quickstart.html">⚡ Quick Start</a></li><li><a href="concepts.html">🧭 Core Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">Build something</span><ul class="sidebar-nav"><li><a href="recipes.html">🍳 Recipes</a></li><li><a href="recipes.html#play-file" class="sub">Play a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sound effects &amp; assets</a></li><li><a href="recipes.html#backing-player" class="sub">Multi-track player</a></li><li><a href="recipes.html#clip-lane" class="sub">Clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play / pause / stop</a></li><li><a href="recipes.html#meters" class="sub">Position &amp; meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo &amp; pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects while playing</a></li><li><a href="recipes.html#record" class="sub">Record &amp; monitor</a></li><li><a href="recipes.html#metronome" class="sub">Generate audio</a></li><li><a href="recipes.html#render" class="sub">Render to WAV</a></li><li><a href="recipes.html#bounce-source" class="sub">One source to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Multi-channel routing</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Analyze an effect</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">The API, in order</span><ul class="sidebar-nav"><li><a href="api-core.html">1 · Engine &amp; Config</a></li><li><a href="api-core.html#lifecycle" class="sub">Start &amp; shut down</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">2 · Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Sources on the bus</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master scope</a></li><li><a href="api-mixer.html#session-load" class="sub">Callback load</a></li><li><a href="api-sources.html">3 · Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">From a stream</a></li><li><a href="api-sources.html#waveform" class="sub">Waveform data</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">4 · Effects &amp; VST3</a></li><li><a href="api-effects.html#all-effects" class="sub">The effect list</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">VST3 plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Effect analysis</a></li><li><a href="api-sync.html">5 · Timeline &amp; Sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#drift-zones" class="sub">Drift correction</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline render</a></li><li><a href="api-network.html">6 · Network Sync</a></li><li><a href="api-advanced.html">7 · Analysis &amp; Mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-midi.html">8 · MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving MIDI</a></li><li><a href="api-midi.html#sending" class="sub">Sending MIDI</a></li><li><a href="api-midi.html#midi-file" class="sub">MIDI files</a></li><li><a href="api-midi.html#midi-clock" class="sub">MIDI clock</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">When it breaks</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">🩺 Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">FAQ</a></li><li><a href="api-reference.html">📋 Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading rules</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Getting started</span><ul class="sidebar-nav"><li><a href="../index.html">Overview</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Recipes</span><ul class="sidebar-nav"><li><a href="recipes.html">All recipes</a></li><li><a href="recipes.html#play-file" class="sub">Playing a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sounds from resources</a></li><li><a href="recipes.html#backing-player" class="sub">Several tracks</a></li><li><a href="recipes.html#clip-lane" class="sub">Several clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play, pause and stop</a></li><li><a href="recipes.html#meters" class="sub">Position and level meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo and pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects during playback</a></li><li><a href="recipes.html#record" class="sub">Recording a microphone</a></li><li><a href="recipes.html#metronome" class="sub">Metronome</a></li><li><a href="recipes.html#render" class="sub">Saving the mix</a></li><li><a href="recipes.html#bounce-source" class="sub">Converting to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Separate outputs</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Spectrum of an effect</a></li><li><a href="recipes.html#devices" class="sub">Choosing a device</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">API</span><ul class="sidebar-nav"><li><a href="api-core.html">Engine</a></li><li><a href="api-core.html#lifecycle" class="sub">Lifecycle</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Adding sources</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master effect channels</a></li><li><a href="api-mixer.html#session-load" class="sub">Audio thread load</a></li><li><a href="api-sources.html">Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">Streams</a></li><li><a href="api-sources.html#waveform" class="sub">Waveforms</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">Effects and plugins</a></li><li><a href="api-effects.html#all-effects" class="sub">List of effects</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">Plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Analyzing effects</a></li><li><a href="api-sync.html">Timeline and sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline rendering</a></li><li><a href="api-network.html">Network sync</a></li><li><a href="api-advanced.html">Analysis and mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving</a></li><li><a href="api-midi.html#sending" class="sub">Sending</a></li><li><a href="api-midi.html#midi-file" class="sub">Files</a></li><li><a href="api-midi.html#midi-clock" class="sub">Clock</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Help</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">Questions</a></li><li><a href="api-reference.html">Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading</a></li></ul></div>
 </nav>
 <main class="main">
 
-<p class="section-eyebrow">Step 2 of 8</p>
-<h1 class="page-title">AudioMixer</h1>
-<p class="page-subtitle">The bus. Sources go in, one signal comes out. Namespace: <code>OwnaudioNET.Mixing</code></p>
+<h1 class="page-title">Mixer</h1>
 
-<p>The mixer sums every source you give it and pushes the result to the engine. It also owns everything that belongs to "the whole mix": master volume and pan, the master effect chain, peak levels for your meters, WAV recording of the output, and the <a href="api-sync.html#masterclock">master clock</a> that keeps tracks together.</p>
+<p class="page-subtitle"><code>AudioMixer</code> plays several sources together. Namespace: <code>OwnaudioNET.Mixing</code></p>
 
-<p>One mixer is enough for almost every application.</p>
+<p>The mixer adds up its sources and plays the result. It also has the master volume, the master effects, the level meters, the <a href="api-sync.html#masterclock">clock</a>, and it can record the output. Most applications need one.</p>
 
-<h2 id="constructor">Creating one</h2>
-<div class="code-block"><div class="code-header"><span>C# — Standard</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Wired straight at the engine: the rust session renders, a control tick mirrors state
-var mixer = new AudioMixer(OwnaudioNet.Engine!.UnderlyingEngine, bufferSizeInFrames: 512);</code></pre></div>
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
-  <tbody>
-    <tr><td><code>engine</code></td><td><code>IAudioEngine</code></td><td>—</td><td>From <code>OwnaudioNet.Engine!.UnderlyingEngine</code>.</td></tr>
-    <tr><td><code>bufferSizeInFrames</code></td><td><code>int</code></td><td><code>512</code></td><td>Internal mix chunk size. Use 1024 for 20+ tracks.</td></tr>
-  </tbody>
-</table></div>
+<h2 id="constructor">Creating a mixer</h2>
 
-<h2 id="heavy-load">Building through the engine wrapper</h2>
-<p>The constructor wires the mixer straight at the engine. <code>AudioMixer.Create()</code> wires it at the <code>AudioEngineWrapper</code> instead, so the mixer also picks up the wrapper's lifecycle and device events — a device being unplugged or swapped reaches the mixer instead of only the engine.</p>
-<div class="code-block"><div class="code-header"><span>C# — create the mixer through the wrapper</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">await OwnaudioNet.InitializeAsync(config);
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">await OwnaudioNet.InitializeAsync();
 OwnaudioNet.Start();
 
-var mixer = AudioMixer.Create(OwnaudioNet.Engine!, bufferSizeInFrames: 512);
-
-// Add sources and effects as usual
-mixer.AddSource(source1);
-mixer.AddMasterEffect(new CompressorEffect());
-await host.InitializeAudioAsync(sampleRate: 48000, maxBlockSize: 512);
-mixer.AddMasterEffect(host.GetProcessor()); // VST3
-
+var mixer = new AudioMixer(OwnaudioNet.Engine!.UnderlyingEngine);
 mixer.Start();</code></pre></div>
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
-  <tbody>
-    <tr><td><code>engineWrapper</code></td><td><code>AudioEngineWrapper</code></td><td>—</td><td>Pass <code>OwnaudioNet.Engine!</code>. The factory extracts the underlying engine and keeps the wrapper.</td></tr>
-    <tr><td><code>bufferSizeInFrames</code></td><td><code>int</code></td><td><code>512</code></td><td>Internal mix chunk size. Use 1024 for 20+ tracks.</td></tr>
-  </tbody>
-</table></div>
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p><strong>Playback headroom is not tunable from managed code.</strong> Since 4.0 the render ring lives on the Rust side, so neither <code>AudioMixer.Create()</code> nor the <code>bufferMultiplier</code> argument changes how much slack the output has. If you hear crackling under a heavy mix, raise <code>bufferSizeInFrames</code> (or the device buffer in <code>AudioConfig</code>) instead.</p></div>
+
+<p>The optional <code>bufferSizeInFrames</code> parameter (512) sets how often the meters and the clock are updated. The size of the audio buffer is <code>AudioConfig.BufferSize</code>.</p>
+
+<p><code>AudioMixer.Create(OwnaudioNet.Engine!)</code> does the same.</p>
 
 <h2 id="properties">Properties</h2>
-<div class="table-wrap"><table class="prop-table">
+
+<div class="table-wrap"><table>
   <thead><tr><th>Property</th><th>Type</th><th>Description</th></tr></thead>
   <tbody>
     <tr><td><code>MixerId</code></td><td><code>Guid</code></td><td>Unique identifier.</td></tr>
     <tr><td><code>Config</code></td><td><code>AudioConfig</code></td><td>Audio configuration in use.</td></tr>
-    <tr><td><code>IsRunning</code></td><td><code>bool</code></td><td>True between a successful <code>Start</code> and the next <code>Stop</code>/<code>Dispose</code>.</td></tr>
-    <tr><td><code>SourceCount</code></td><td><code>int</code></td><td>Number of active sources.</td></tr>
-    <tr><td><code>ActiveOneShots</code></td><td><code>int</code></td><td>One-shots still sounding. They count in <code>SourceCount</code> too until they end. See <a href="#one-shots">One-shots</a>.</td></tr>
-    <tr><td><code>MasterVolume</code></td><td><code>float</code></td><td>Master output volume (0.0 – 1.0). Settable at any time.</td></tr>
-    <tr><td><code>MasterPan</code></td><td><code>float</code></td><td>Master stereo pan (-1.0 left … 0.0 center … +1.0 right). Settable at any time.</td></tr>
-    <tr><td><code>LeftPeak</code> / <code>RightPeak</code></td><td><code>float</code></td><td>Real-time peak levels (0.0 – 1.0) for VU metering.</td></tr>
-    <tr><td><code>TotalMixedFrames</code></td><td><code>long</code></td><td>The master clock's sample position. It follows a <code>Seek</code>, so it is a playhead, not a running total.</td></tr>
-    <tr><td><code>IsRecording</code></td><td><code>bool</code></td><td>Whether WAV recording is active.</td></tr>
-    <tr><td><code>MasterClock</code></td><td><code>MasterClock</code></td><td>Timeline clock for synchronized multi-track sync.</td></tr>
-    <tr><td><code>RenderingMode</code></td><td><code>ClockMode</code></td><td>The master clock's mode. Set by the network sync helpers; <code>Offline</code> is inert since 4.0 — see <a href="api-sync.html#offline-mode">Offline rendering</a>.</td></tr>
-    <tr><td><code>MasterChannelScope</code></td><td><code>int[]</code></td><td>Bus channels the master chain, volume and pan act on. Empty (default) = the whole bus. See <a href="#master-scope">Master scope</a>.</td></tr>
-    <tr><td><code>SessionLoad</code></td><td><code>AudioStreamLoad?</code></td><td>What the device callback the mix renders in is costing. <code>null</code> while the mixer does not own the device. See <a href="#session-load">Callback load</a>.</td></tr>
+    <tr><td><code>IsRunning</code></td><td><code>bool</code></td><td>Whether it has been started.</td></tr>
+    <tr><td><code>SourceCount</code></td><td><code>int</code></td><td>Number of sources, including one-shots.</td></tr>
+    <tr><td><code>ActiveOneShots</code></td><td><code>int</code></td><td>Number of <a href="#one-shots">one-shots</a> playing.</td></tr>
+    <tr><td><code>MasterVolume</code></td><td><code>float</code></td><td>0 to 1.</td></tr>
+    <tr><td><code>MasterPan</code></td><td><code>float</code></td><td>−1 (left) to 1 (right).</td></tr>
+    <tr><td><code>LeftPeak</code> / <code>RightPeak</code></td><td><code>float</code></td><td><a href="#vu-metering">Peak levels</a>, 0 to 1.</td></tr>
+    <tr><td><code>TotalMixedFrames</code></td><td><code>long</code></td><td>Position of the clock in samples. Changes when you seek.</td></tr>
+    <tr><td><code>IsRecording</code></td><td><code>bool</code></td><td>Whether it is recording.</td></tr>
+    <tr><td><code>MasterClock</code></td><td><code>MasterClock</code></td><td>The <a href="api-sync.html#masterclock">clock</a>.</td></tr>
+    <tr><td><code>RenderingMode</code></td><td><code>ClockMode</code></td><td>Set by network sync. <a href="api-sync.html#offline-mode"><code>Offline</code> does nothing</a>.</td></tr>
+    <tr><td><code>MasterChannelScope</code></td><td><code>int[]</code></td><td>Output channels that the <a href="#master-scope">master effects apply to</a>. Empty means all.</td></tr>
+    <tr><td><code>SessionLoad</code></td><td><code>AudioStreamLoad?</code></td><td><a href="#session-load">Audio thread load</a>. <code>null</code> when the mixer isn't playing.</td></tr>
   </tbody>
 </table></div>
 
 <h2 id="lifecycle">Lifecycle</h2>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.Start();                      // begin audio processing
-mixer.Pause();                      // hold the mix where it is
-mixer.Stop();                       // stop every source, but they stay registered
-mixer.Seek(double positionInSec);   // move the master clock and every file track with it
-mixer.Dispose();                    // release all resources</code></pre></div>
 
-<h2 id="sources">Sources on the bus</h2>
-<p><code>AddSource()</code> adds <em>and starts</em> — but only onto a mixer that is already running. On a stopped mixer it merely registers the source, and <code>Start()</code> does not go back and start it: the managed source stays <code>Stopped</code>, which means it never drives the master clock and its <code>OutputLevels</code> stay at zero. Start the mixer first, or use the prepared path. When several tracks must begin on the same frame, add them <em>prepared</em> and release them together.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Add and immediately start — the mixer has to be running for the "start" half
-mixer.Start();
-mixer.AddSource(source);
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.Start();
+mixer.Pause();      // keeps the position
+mixer.Stop();       // stops the sources but doesn't remove them
+mixer.Seek(30.0);   // seconds; moves the clock and all file tracks
+mixer.Dispose();</code></pre></div>
 
-// Add without starting — launch all at once for tight sync
+<h2 id="sources">Adding sources</h2>
+
+<p>Start the mixer first; <code>AddSource</code> then also starts the source. If you do it the other way round you will hear the source, but its <code>State</code> stays <code>Stopped</code> and the clock doesn't move.</p>
+
+<p>To start several sources at the same time, add them with <code>AddSourcePrepared</code>:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.AddSource(source);             // starts now
+
 mixer.AddSourcePrepared(vocals);
 mixer.AddSourcePrepared(backing);
-mixer.StartPreparedSources(startPosition: 0.0); // atomic start
+mixer.StartPreparedSources(0.0);     // both start here
 
-// A whole song at once, then a two-bar count-in before the tracks come in
-mixer.AddSourcesPrepared(tracks);
-mixer.StartPreparedSources(0.0, preRoll: TimeSpan.FromSeconds(4));
-mixer.Start();
+mixer.RemoveSource(source);          // or its Id
+mixer.ClearSources();
 
-// Remove
-mixer.RemoveSource(source);          // by reference
-mixer.RemoveSource(sourceGuid);      // by ID
-mixer.ClearSources();                // remove + stop all (one-shots are disposed too)
-
-// Query
 IAudioSource[] all = mixer.GetSources();</code></pre></div>
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p><code>AddSource()</code> and <code>RemoveSource()</code> are hot-swap operations — safe to call while the mixer is running. They take the session lock on the caller's thread, so keep them off the audio thread and off a tight loop, but a track can come and go mid-playback without reopening the stream.</p></div>
-<p>During the <code>preRoll</code> the file and clip tracks stay silent while generators (a click, a synth) already play, so the count-in is sample-accurate. When the engine cannot take a change right now, the call throws <code>CommandQueueFullException</code> and the source is not left half-added; try again a moment later.</p>
-<p>Maximum simultaneous sources per mixer: <code>AudioConstants.MaxAudioSources</code> = <strong>30</strong></p>
+
+<p>You can add and remove sources during playback. A mixer holds up to 30 (<code>AudioConstants.MaxAudioSources</code>). When too many changes are made at once, you get a <code>CommandQueueFullException</code> and nothing is changed; try again a moment later.</p>
+
+<p>For a count-in, give <code>StartPreparedSources</code> a <code>preRoll</code>. Files stay silent for that long, while generated sources such as a metronome already play:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.AddSourcesPrepared(tracks);
+mixer.StartPreparedSources(0.0, preRoll: TimeSpan.FromSeconds(4));
+mixer.Start();</code></pre></div>
 
 <h2 id="one-shots">One-shots</h2>
-<p>A click, a notification, a game sound: something you want to hear once and then forget. <code>PlayOneShot</code> plays it and hands its lifetime to the mixer — when the sound ends (or something stops it), the mixer takes it off the bus and disposes it. Nothing to keep, nothing to dispose.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.Start();   // once, at startup — a stopped mixer has no output to play on
 
-// From an app asset, a resource or any stream — taken over and disposed
+<p><code>PlayOneShot</code> is for sounds you play once, like a click or a notification. The mixer disposes them when they end.</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.PlayOneShot("notify.mp3", volume: 0.6f);
+
+// from a stream, which is disposed too
 mixer.PlayOneShot(AssetLoader.Open(new Uri("avares://MyApp/Assets/click.wav")));
 
-// From a file, a bit quieter
-mixer.PlayOneShot("notify.mp3", volume: 0.6f);
-
-// Fired often? Decode it once, then play the array as many times as you like
-float[] click = mixer.LoadSamples(AssetLoader.Open(clickUri));
+// if you play it often, decode it once
+float[] click = mixer.LoadSamples("click.wav");
 mixer.PlayOneShot(click);
-mixer.PlayOneShot(click);   // overlapping copies are fine
 
-// The returned id cuts one short
+// to stop it early
 Guid id = mixer.PlayOneShot(click);
 mixer.RemoveSource(id);</code></pre></div>
-<p>A one-shot does not follow the transport: once it is sounding, <code>Stop</code>, <code>Pause</code> and <code>Seek</code> on the mixer leave it ringing to its end, and it never moves the song's clock. <code>ClearSources()</code> and <code>Dispose()</code> take the pending ones with them. <code>LoadSamples</code> returns interleaved samples already at the mixer's rate and channel count, so the same array also feeds a <a href="api-sources.html#samplesource"><code>SampleSource</code></a> directly.</p>
+
+<p>A one-shot isn't part of the song. <code>Stop</code>, <code>Pause</code> and <code>Seek</code> don't affect it, and it doesn't move the clock. <code>ClearSources</code> and <code>Dispose</code> do stop it.</p>
+
 <div class="table-wrap"><table>
   <thead><tr><th>Member</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>PlayOneShot(float[] samples, float volume = 1)</code></td><td>Plays interleaved samples at the mixer's format. The array is not copied on the managed side, so keep and reuse it.</td></tr>
-    <tr><td><code>PlayOneShot(Stream stream, float volume = 1, bool leaveOpen = false)</code></td><td>Decodes the whole stream and plays it. Disposes the stream unless <code>leaveOpen</code>.</td></tr>
-    <tr><td><code>PlayOneShot(string filePath, float volume = 1)</code></td><td>Same, from a file.</td></tr>
-    <tr><td><code>LoadSamples(Stream stream, bool leaveOpen = false)</code><br><code>LoadSamples(string filePath)</code></td><td>Decodes a whole sound into a <code>float[]</code> at the mixer's format, for <code>PlayOneShot</code> or a <code>SampleSource</code>.</td></tr>
+    <tr><td><code>PlayOneShot(float[] samples, float volume = 1)</code></td><td>Plays interleaved samples in the mixer's format.</td></tr>
+    <tr><td><code>PlayOneShot(Stream stream, float volume = 1, bool leaveOpen = false)</code></td><td>Decodes a stream and plays it. Disposes the stream unless <code>leaveOpen</code> is set.</td></tr>
+    <tr><td><code>PlayOneShot(string filePath, float volume = 1)</code></td><td>Decodes a file and plays it.</td></tr>
+    <tr><td><code>LoadSamples(Stream stream, bool leaveOpen = false)</code><br><code>LoadSamples(string filePath)</code></td><td>Decodes a sound into an array in the mixer's format.</td></tr>
   </tbody>
 </table></div>
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p>The mixer has to be running: on a stopped or paused mixer <code>PlayOneShot</code> throws <code>InvalidOperationException</code>. The whole sound is decoded into memory, which is right for effects and short clips; for a song, use a <a href="api-sources.html#filesource-stream"><code>FileSource</code></a>, which streams.</p></div>
+
+<div class="callout callout-warning"><p><code>PlayOneShot</code> throws an <code>InvalidOperationException</code> if the mixer isn't running. It loads the whole sound into memory, so use a <a href="api-sources.html#filesource"><code>FileSource</code></a> for music.</p></div>
 
 <h2 id="fades">Fades</h2>
-<p>Fades run on the audio thread, so they are smooth and do not touch <code>MasterVolume</code> or a source's <code>Volume</code>. <code>target</code> is 0 (silence) to 1 (unity). A track fade comes after its effects, so a reverb tail fades with it.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">await mixer.FadeMasterAsync(0f, TimeSpan.FromSeconds(2)); // returns when the fade is heard to its end
-mixer.Stop();                                              // nothing is cut off
 
-mixer.FadeMaster(1f, TimeSpan.FromMilliseconds(500));      // fade back in, fire and forget
-mixer.FadeSource(vocals, 0.3f, TimeSpan.FromSeconds(1));   // one track only
+<p>A fade goes to a level between 0 (silence) and 1 without changing <code>Volume</code> or <code>MasterVolume</code>. On a track it comes after the effects, so a reverb tail fades too.</p>
 
-bool done = mixer.IsMasterFadeDone;   // or mixer.IsSourceFadeDone(vocals)
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">await mixer.FadeMasterAsync(0f, TimeSpan.FromSeconds(2));   // waits for the end
+mixer.Stop();
+
+mixer.FadeMaster(1f, TimeSpan.FromMilliseconds(500));
+mixer.FadeSource(vocals, 0.3f, TimeSpan.FromSeconds(1));
+
+bool done = mixer.IsMasterFadeDone;   // IsSourceFadeDone(vocals) for a track
 float level = mixer.MasterFadeLevel;</code></pre></div>
 
 <h2 id="jumps">Loops and jumps</h2>
-<p><code>ArmJump</code> tells the tracks in advance where to jump: when the song reaches <code>atSongSeconds</code>, they continue from <code>toSongSeconds</code> on the exact sample, with a short crossfade and no gap. <code>ArmStop</code> fades every track out at a given point (an end marker). Times are song seconds, so they stay on the markers after a tempo change. Only one can be armed at a time; arming again replaces it and a <code>Seek</code> cancels it.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.JumpTaken += (_, e) =>
+
+<p>With <code>ArmJump</code> you plan a jump: when the song gets to <code>atSongSeconds</code>, the tracks continue from <code>toSongSeconds</code> without a gap. <code>ArmStop</code> plans a fade-out. Both are in song time, so they stay right if you change the tempo. Only one can be planned at a time, and seeking cancels it.</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.JumpTaken += (_, e) =&gt;
 {
-    if (e.Late) mixer.Seek(e.ToSongSeconds);   // it could not be done in time: seek yourself
-    else if (e.IsStop) mixer.Stop();           // the tracks are silent, stop the transport
+    if (e.Late) mixer.Seek(e.ToSongSeconds);   // it wasn't ready in time
+    else if (e.IsStop) mixer.Stop();
 };
 
 mixer.ArmJump(atSongSeconds: 64.0, toSongSeconds: 32.0);   // loop the chorus
-mixer.ArmStop(atSongSeconds: 180.0);                       // end of the song</code></pre></div>
-<div class="callout callout-info"><div class="callout-icon">💡</div><p>Arm the jump a little ahead (a second or so): a file track gets ready for its first jump in the background. Both calls return <code>false</code> when a track cannot do it itself — the target is past the file's end, say; then seek at the boundary yourself.</p></div>
+mixer.ArmStop(atSongSeconds: 180.0);                       // or the end of the song</code></pre></div>
+
+<p>Call them about a second ahead, because a file track has to prepare. If a track can't jump there, for example because the file is too short, they return <code>false</code>, and you have to seek yourself.</p>
 
 <h2 id="master-effects">Master effects</h2>
-<p>Applied to the finished mix, in the order you add them — like pedals on a board. For an effect that should only touch one track, wrap that track in a <a href="api-sources.html#sourcewitheffects">SourceWithEffects</a> instead. See <a href="api-effects.html">Effects</a> for the full list.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Add effects in chain order
-mixer.AddMasterEffect(new CompressorEffect { Ratio = 4f });
+
+<p>These apply to the whole mix, in the order you add them. For effects on one track, use <a href="api-sources.html#sourcewitheffects">SourceWithEffects</a>. The effects are listed <a href="api-effects.html">here</a>.</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.AddMasterEffect(new CompressorEffect { Ratio = 4f });
 mixer.AddMasterEffect(new ReverbEffect { RoomSize = 0.5f, Mix = 0.2f });
 mixer.AddMasterEffect(new LimiterEffect(sampleRate: 48000f));
 
-// Manage
 mixer.RemoveMasterEffect(effect);   // returns bool
 mixer.ClearMasterEffects();
 IEffectProcessor[] fx = mixer.GetMasterEffects();</code></pre></div>
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p>The effect must have <code>IsReady == true</code> before adding. For VST3 effects, call <code>await host.InitializeAudioAsync()</code> first. To dispose a removed VST3 effect, first <code>await mixer.WhenEffectReleasedAsync(effect)</code>: it returns once the audio thread no longer uses it.</p></div>
+
+<div class="callout callout-warning"><p>Call <code>InitializeAudioAsync</code> on a plugin before you add it. After you remove it, wait for <code>mixer.WhenEffectReleasedAsync(effect)</code> before you dispose it, because the audio thread may still be using it.</p></div>
 
 <h2 id="recording">Recording</h2>
-<p>Records the final mixed output — post master-effects — to a WAV file. The capture belongs to the native session, which is built with the first source, so register your sources before you call this; on an empty mixer it throws rather than opening a file that would stay silent.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.StartRecording("session.wav"); // start capturing
-// ... playback ...
-mixer.StopRecording();               // finalize and close the WAV file
 
-// Recording live input? Trim the capture delay so the take starts
-// where you hit record, not a few ms late.
-mixer.StartRecording("take.wav", compensateInputLatency: true);
+<p>Records what you hear, with the master effects, to a WAV file. Add a source before you start; without one, <code>StartRecording</code> throws an exception.</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.StartRecording("session.wav");
 // ...
-mixer.StopRecording();
-int trimmed = mixer.LastRecordingLatencyOffsetFrames; // frames dropped off the front</code></pre></div>
-<div class="callout callout-info"><div class="callout-icon">💡</div><p><code>compensateInputLatency</code> drops <a href="api-core.html#latency">InputLatencyFrames</a> worth of frames off the start, so a live take lines up with the moment you pressed record. Off by default (samples untouched); a no-op when input isn't running or the backend reports no latency.</p></div>
+mixer.StopRecording();</code></pre></div>
 
-<h3 id="wavefilewriter">Writing a WAV yourself</h3>
-<p><code>StartRecording</code> captures the master bus. When you want a file from something else — one source on its own, a generated signal, the output of your own processing — <code>WaveFileWriter</code> is the same writer the mixer uses, exposed directly. It streams straight to disk as Float32 PCM (never buffering the take in memory) and patches the RIFF sizes into the header on <code>Dispose</code>, so the file must be closed to be readable.</p>
+<p>If you record a live input, pass <code>compensateInputLatency: true</code>. It leaves out the beginning of the file by as much as the <a href="api-core.html#latency">input latency</a>, so the recording starts when you pressed the button. <code>LastRecordingLatencyOffsetFrames</code> is how much that was.</p>
 
-<div class="code-block"><div class="code-header"><span>C# — bounce a single source to WAV</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnaudioNET.Mixing;
+<h3 id="wavefilewriter">Writing other WAV files</h3>
+
+<p><code>WaveFileWriter</code> writes samples to a WAV file as 32-bit floats. This converts a file:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnaudioNET.Mixing;
 
 var source = new FileSource("song.flac");
-source.Play();   // a source that isn't playing hands back silence, not audio
+source.Play();   // otherwise you get silence
 
 using (var wav = new WaveFileWriter("bounce.wav", source.Config))
 {
@@ -223,114 +203,88 @@ using (var wav = new WaveFileWriter("bounce.wav", source.Config))
 
         wav.WriteSamples(buffer.AsSpan(0, frames * source.Config.Channels));
     }
-}   // header is finalized here — nothing plays the file before this</code></pre></div>
+}</code></pre></div>
 
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p>This pulls the source directly, so it is not attached to a mixer and runs as fast as the disk allows — good for a bounce, but per-source effects and the master chain are not in the path. For those, record the mixer instead.</p></div>
+<p>Dispose the writer, or the file can't be opened. This doesn't use a mixer, so it is faster than real time but has no effects.</p>
 
-<div class="table-wrap"><table class="prop-table">
+<div class="table-wrap"><table>
   <thead><tr><th>Member</th><th>Type</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>WaveFileWriter(path, config)</code></td><td></td><td>Creates the file and lays down the header. Sample rate and channel count come from the <code>AudioConfig</code>.</td></tr>
-    <tr><td><code>WriteSamples(span)</code></td><td><code>void</code></td><td>Appends interleaved Float32 samples.</td></tr>
+    <tr><td><code>WaveFileWriter(path, config)</code></td><td></td><td>Creates the file. Sample rate and channels come from the <code>AudioConfig</code>.</td></tr>
+    <tr><td><code>WriteSamples(span)</code></td><td><code>void</code></td><td>Appends interleaved samples.</td></tr>
     <tr><td><code>TotalFramesWritten</code></td><td><code>long</code></td><td>Frames written so far.</td></tr>
-    <tr><td><code>Duration</code></td><td><code>double</code></td><td>Current length of the file in seconds.</td></tr>
+    <tr><td><code>Duration</code></td><td><code>double</code></td><td>Length so far in seconds.</td></tr>
   </tbody>
 </table></div>
 
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p>Output is always Float32 PCM (WAV format tag 3), 32 bits per sample — not 16-bit integer. Most editors and players handle it, but a few older tools do not. The writer is not thread-safe: one writer, one thread.</p></div>
+<p>A few older programs can't read 32-bit float WAV files. Use a writer from one thread only.</p>
 
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>Wanting the <em>mix</em> rather than one source? <code>StartRecording</code> is the way, and it runs in real time — the session mixes in the device callback and the recorder drains what came out. There is no faster-than-realtime mix bounce; <code>ClockMode.Offline</code> does not provide one (see <a href="api-sync.html#offline-mode">Offline rendering</a>). The older <code>AudioRecorder</code> class still exists but is obsolete: it holds the whole take in managed memory.</p></div>
+<p><code>AudioRecorder</code> is obsolete.</p>
 
 <h2 id="master-scope">Master scope</h2>
-<p>The master effect chain, master volume and master pan run over every bus channel by default. On a multi-channel interface that is rarely what you want: a limiter meant for the main pair would also squash the click feed on channels 3/4. <code>MasterChannelScope</code> confines the whole master stage to the channels you name, and everything outside it reaches the driver exactly as mixed — a clean direct out.</p>
 
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Master chain owns the main pair only; 2–7 pass through untouched
-mixer.MasterChannelScope = new[] { 0, 1 };
+<p>By default the master effects, volume and pan apply to all output channels. On an interface with more than two, that may not be what you want. The limiter on the main outputs shouldn't touch the headphone mix on 3 and 4. <code>MasterChannelScope</code> limits them to some of the channels:</p>
 
-// SmartMasterEffect lives in OwnaudioNET.Effects.SmartMaster
-mixer.AddMasterEffect(new SmartMasterEffect());   // limits 0+1, never the cue mix
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.MasterChannelScope = new[] { 0, 1 };   // only the first two
+mixer.MasterChannelScope = Array.Empty&lt;int&gt;();   // all, the default</code></pre></div>
 
-// Back to the whole bus
-mixer.MasterChannelScope = Array.Empty&lt;int&gt;();</code></pre></div>
+<h2 id="vu-metering">Level meters</h2>
 
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>Empty is the default and means the whole bus, so nothing changes until you ask for it. The scoped channels are processed at the scope's own width, so a stereo-minded effect stays stereo on a wide bus.</p></div>
+<p><code>LeftPeak</code> and <code>RightPeak</code> are between 0 and 1. Read them from a timer, and convert them to decibels if you want:</p>
 
-<h2 id="vu-metering">VU metering</h2>
-<p><code>LeftPeak</code> and <code>RightPeak</code> are linear peaks between 0 and 1. Poll them on a timer at about 10 Hz — faster than the audio buffer interval gains you nothing but CPU — and convert to dBFS yourself.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Update at ~10Hz (100ms timer)
-_vuTimer = new Timer(_ =>
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">private void OnMeterTimer()
 {
-    // Master bus
-    float leftDb  = 20f * MathF.Log10(Math.Max(mixer.LeftPeak,  1e-6f));
-    float rightDb = 20f * MathF.Log10(Math.Max(mixer.RightPeak, 1e-6f));
-    MasterLeftDb  = Math.Max(leftDb,  -60f);
-    MasterRightDb = Math.Max(rightDb, -60f);
+    MasterLeftDb = Math.Max(20f * MathF.Log10(Math.Max(mixer.LeftPeak, 1e-6f)), -60f);
+    MasterRightDb = Math.Max(20f * MathF.Log10(Math.Max(mixer.RightPeak, 1e-6f)), -60f);
 
-    // Per-track (if source is BaseAudioSource)
-    var (l, r) = source.OutputLevels;
-    TrackLeftDb = 20f * MathF.Log10(Math.Max(l, 1e-6f));
-}, null, 0, 100);</code></pre></div>
+    var (left, right) = track.OutputLevels;   // one source
+}</code></pre></div>
 
-<h2 id="session-load">Callback load</h2>
-<p>The mixer renders inside the device callback, so nothing ever drains a ring and every underrun counter in the process legitimately reads zero. What tells you the machine is running out of time is the callback's own duration measured against the budget its frame count buys: <code>1.0</code> is where the next block starts late, and the <em>peak</em> is what predicts dropouts, not the average.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Poll on a UI timer — reading it costs a handful of atomics
-var load = mixer.SessionLoad;               // null while the mixer does not own the device
+<h2 id="session-load">Audio thread load</h2>
 
-if (load is { } l)
+<p><code>SessionLoad</code> shows how long it takes to compute a block of audio, as a fraction of the time there is. At 1 a block is late and you hear a dropout. Look at the peak, because one late block is enough.</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">if (mixer.SessionLoad is { } load)
 {
-    CpuBar = l.AverageLoad;                 // 0.35 = a third of the block period
-    if (l.HasOverrun)                       // PeakLoad >= 1.0, a block already ran over
-        Log.Warning($"late block: {l}");    // ToString gives the whole picture in one line
+    CpuBar = load.AverageLoad;
+    if (load.HasOverrun) Console.WriteLine(load);
 }
 
-mixer.ResetSessionLoad();                   // zero the tallies once playback has settled</code></pre></div>
-<div class="table-wrap"><table class="prop-table">
+mixer.ResetSessionLoad();</code></pre></div>
+
+<div class="table-wrap"><table>
   <thead><tr><th>Member of <code>AudioStreamLoad</code></th><th>Type</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>AverageLoad</code></td><td><code>float</code></td><td>Mean share of the block period spent in the callback. <code>1.0</code> = the whole budget.</td></tr>
-    <tr><td><code>PeakLoad</code></td><td><code>float</code></td><td>Worst single block. This is the dropout predictor.</td></tr>
-    <tr><td><code>HasOverrun</code></td><td><code>bool</code></td><td><code>PeakLoad >= 1.0</code> — a block has already overrun its period.</td></tr>
-    <tr><td><code>AverageBlock</code> / <code>PeakBlock</code></td><td><code>TimeSpan</code></td><td>The same two figures as wall time.</td></tr>
-    <tr><td><code>BlockCount</code></td><td><code>ulong</code></td><td>Callbacks since the last reset.</td></tr>
-    <tr><td><code>UnderrunFrames</code></td><td><code>ulong</code></td><td>Frames that came out silent because a ring ran dry. Always <code>0</code> here — the mixer has no ring.</td></tr>
+    <tr><td><code>AverageLoad</code></td><td><code>float</code></td><td>Average. 0.35 is a third of the available time.</td></tr>
+    <tr><td><code>PeakLoad</code></td><td><code>float</code></td><td>Highest since the last reset.</td></tr>
+    <tr><td><code>HasOverrun</code></td><td><code>bool</code></td><td><code>PeakLoad</code> has reached 1.</td></tr>
+    <tr><td><code>AverageBlock</code> / <code>PeakBlock</code></td><td><code>TimeSpan</code></td><td>The same as time.</td></tr>
+    <tr><td><code>BlockCount</code></td><td><code>ulong</code></td><td>Blocks since the last reset.</td></tr>
+    <tr><td><code>UnderrunFrames</code></td><td><code>ulong</code></td><td>Always 0 on a mixer.</td></tr>
   </tbody>
 </table></div>
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>A rising <code>PeakLoad</code> is a cue to lighten the mix or raise <code>AudioConfig.BufferSize</code>: a bigger block buys proportionally more time per callback. <code>AudioEngineWrapper.TotalUnderruns</code> counts the engine's own push path — <code>Send</code> and the buffered output stream — which is idle while the mixer drives the device, so it stays at zero no matter how late the blocks are.</p></div>
+
+<p>If it gets high, use fewer effects or raise <code>AudioConfig.BufferSize</code>.</p>
 
 <h2 id="events">Events</h2>
+
 <div class="table-wrap"><table>
   <thead><tr><th>Event</th><th>Args</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>PlaybackEnded</code></td><td><code>EventArgs</code></td><td>All sources reached <code>EndOfStream</code>.</td></tr>
-    <tr><td><code>SourceError</code></td><td><code>AudioErrorEventArgs</code></td><td>An error occurred in one of the sources.</td></tr>
-    <tr><td><code>JumpTaken</code></td><td><code>JumpTakenEventArgs</code></td><td>An armed jump or stop happened, or <code>Late</code>: it could not be done in time. See <a href="#jumps">Loops and jumps</a>.</td></tr>
-    <tr><td><code>StreamFaulted</code></td><td><code>AudioStreamFaultEventArgs</code></td><td>A native stream died — usually a device being unplugged. <code>Direction</code> says which side: the playback stream, or the shared capture every input source feeds off. Without this the stream just goes quiet and nothing tells you why.</td></tr>
+    <tr><td><code>PlaybackEnded</code></td><td><code>EventArgs</code></td><td>All sources have ended.</td></tr>
+    <tr><td><code>SourceError</code></td><td><code>AudioErrorEventArgs</code></td><td>A source has failed.</td></tr>
+    <tr><td><code>JumpTaken</code></td><td><code>JumpTakenEventArgs</code></td><td>A <a href="#jumps">planned jump or stop</a> happened, or was too late.</td></tr>
+    <tr><td><code>StreamFaulted</code></td><td><code>AudioStreamFaultEventArgs</code></td><td>The output or the input device has failed, usually because it was unplugged. <code>Direction</code> says which.</td></tr>
   </tbody>
 </table></div>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.PlaybackEnded += (_, _) =>
-{
-    // All tracks finished — update UI state
-};
 
-mixer.StreamFaulted += (_, e) =>
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.StreamFaulted += (_, e) =&gt;
 {
     if (e.Kind == AudioStreamFaultKind.DeviceNotAvailable)
-        Console.WriteLine($"{e.Direction} device disappeared.");
-};
-
-// Underruns are counted by the engine, not the mixer
-OwnaudioNet.Engine!.BufferUnderrun += (_, e) =>
-{
-    Console.WriteLine($"Underrun: {e.MissedFrames} frames at position {e.Position}");
+        Console.WriteLine($"{e.Direction} device disappeared");
 };</code></pre></div>
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>Underrun and dropout detection lived in the managed mix thread, which the native chain replaced. On a mixer the dropout signal is <a href="#session-load"><code>SessionLoad</code></a>, since nothing drains a ring there; <code>AudioEngineWrapper.BufferUnderrun</code> and <code>TotalUnderruns</code> cover the push path (<code>OwnaudioNet.Send</code>), and <code>StreamFaulted</code> a dead stream on either side.</p></div>
 
-<h2 id="next">Next</h2>
-<div class="card-grid">
-  <a href="api-sources.html" class="card"><div class="card-icon">🎵</div><div class="card-title">3 · Sources</div><div class="card-desc">The things you feed the bus.</div></a>
-  <a href="recipes.html#backing-player" class="card"><div class="card-icon">🍳</div><div class="card-title">Multi-track player</div><div class="card-desc">Prepared start, one clock, no drift.</div></a>
-  <a href="recipes.html#meters" class="card"><div class="card-icon">📊</div><div class="card-title">Meters &amp; playhead</div><div class="card-desc">The polling rates that look right on screen.</div></a>
-</div>
+<p>The mixer's underrun and dropout events are obsolete and never raised. Use <a href="#session-load"><code>SessionLoad</code></a>.</p>
 
 </main>
 </div>

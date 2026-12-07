@@ -121,8 +121,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const foot = document.createElement('div');
     foot.className = 'page-edit';
     foot.innerHTML =
-      '<a href="https://github.com/ModernMube/OwnAudioSharp/edit/master/documents/' +
-      currentPage + '" target="_blank" rel="noopener">✏️ Found a mistake? Edit this page on GitHub</a>';
+      '<a href="https://github.com/ModernMube/OwnAudioSharp/edit/main/docs/documents/' +
+      currentPage + '" target="_blank" rel="noopener">Edit this page on GitHub</a>';
     main.appendChild(foot);
   }
 

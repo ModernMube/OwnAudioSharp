@@ -5,8 +5,8 @@
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-93P1X5V4Z5"></script>
   <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-93P1X5V4Z5');</script>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MIDI — OwnAudioSharp</title>
-  <meta name="description" content="AOT-compatible MIDI for .NET: hardware ports, SysEx, virtual ports, Standard MIDI Files and a sample-accurate 24 PPQN clock.">
+  <title>MIDI - OwnAudioSharp</title>
+  <meta name="description" content="MIDI ports, files and clock for .NET with OwnAudioSharp.Midi.">
   <link rel="stylesheet" href="../assets/docs.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
 </head>
@@ -14,499 +14,191 @@
 <nav class="topnav">
   <button id="sidebar-toggle" class="btn-icon" title="Menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
   <a class="topnav-logo" href="../index.html"><img src="../ownaudio-logo.svg" alt="OwnAudioSharp" height="24"></a>
-  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick Start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html">API</a></li><li><a href="api-midi.html" class="active">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
+  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html">API</a></li><li><a href="api-midi.html" class="active">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
   <div class="topnav-right"><span class="badge-version" data-version="v"></span><a href="https://github.com/ModernMube/OwnAudioSharp" target="_blank" class="btn-icon" title="GitHub"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg></a><button id="theme-toggle" class="btn-icon" title="Toggle theme"></button></div>
 </nav>
 <div id="sidebar-overlay" class="sidebar-overlay"></div>
 <div class="layout">
 <nav id="sidebar" class="sidebar">
-  <div class="sidebar-section"><span class="sidebar-label">Start here</span><ul class="sidebar-nav"><li><a href="../index.html">🏠 Overview</a></li><li><a href="quickstart.html">⚡ Quick Start</a></li><li><a href="concepts.html">🧭 Core Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">Build something</span><ul class="sidebar-nav"><li><a href="recipes.html">🍳 Recipes</a></li><li><a href="recipes.html#play-file" class="sub">Play a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sound effects &amp; assets</a></li><li><a href="recipes.html#backing-player" class="sub">Multi-track player</a></li><li><a href="recipes.html#clip-lane" class="sub">Clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play / pause / stop</a></li><li><a href="recipes.html#meters" class="sub">Position &amp; meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo &amp; pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects while playing</a></li><li><a href="recipes.html#record" class="sub">Record &amp; monitor</a></li><li><a href="recipes.html#metronome" class="sub">Generate audio</a></li><li><a href="recipes.html#render" class="sub">Render to WAV</a></li><li><a href="recipes.html#bounce-source" class="sub">One source to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Multi-channel routing</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Analyze an effect</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">The API, in order</span><ul class="sidebar-nav"><li><a href="api-core.html">1 · Engine &amp; Config</a></li><li><a href="api-core.html#lifecycle" class="sub">Start &amp; shut down</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">2 · Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Sources on the bus</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master scope</a></li><li><a href="api-mixer.html#session-load" class="sub">Callback load</a></li><li><a href="api-sources.html">3 · Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">From a stream</a></li><li><a href="api-sources.html#waveform" class="sub">Waveform data</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">4 · Effects &amp; VST3</a></li><li><a href="api-effects.html#all-effects" class="sub">The effect list</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">VST3 plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Effect analysis</a></li><li><a href="api-sync.html">5 · Timeline &amp; Sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#drift-zones" class="sub">Drift correction</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline render</a></li><li><a href="api-network.html">6 · Network Sync</a></li><li><a href="api-advanced.html">7 · Analysis &amp; Mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-midi.html">8 · MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving MIDI</a></li><li><a href="api-midi.html#sending" class="sub">Sending MIDI</a></li><li><a href="api-midi.html#midi-file" class="sub">MIDI files</a></li><li><a href="api-midi.html#midi-clock" class="sub">MIDI clock</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">When it breaks</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">🩺 Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">FAQ</a></li><li><a href="api-reference.html">📋 Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading rules</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Getting started</span><ul class="sidebar-nav"><li><a href="../index.html">Overview</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Recipes</span><ul class="sidebar-nav"><li><a href="recipes.html">All recipes</a></li><li><a href="recipes.html#play-file" class="sub">Playing a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sounds from resources</a></li><li><a href="recipes.html#backing-player" class="sub">Several tracks</a></li><li><a href="recipes.html#clip-lane" class="sub">Several clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play, pause and stop</a></li><li><a href="recipes.html#meters" class="sub">Position and level meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo and pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects during playback</a></li><li><a href="recipes.html#record" class="sub">Recording a microphone</a></li><li><a href="recipes.html#metronome" class="sub">Metronome</a></li><li><a href="recipes.html#render" class="sub">Saving the mix</a></li><li><a href="recipes.html#bounce-source" class="sub">Converting to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Separate outputs</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Spectrum of an effect</a></li><li><a href="recipes.html#devices" class="sub">Choosing a device</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">API</span><ul class="sidebar-nav"><li><a href="api-core.html">Engine</a></li><li><a href="api-core.html#lifecycle" class="sub">Lifecycle</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Adding sources</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master effect channels</a></li><li><a href="api-mixer.html#session-load" class="sub">Audio thread load</a></li><li><a href="api-sources.html">Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">Streams</a></li><li><a href="api-sources.html#waveform" class="sub">Waveforms</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">Effects and plugins</a></li><li><a href="api-effects.html#all-effects" class="sub">List of effects</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">Plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Analyzing effects</a></li><li><a href="api-sync.html">Timeline and sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline rendering</a></li><li><a href="api-network.html">Network sync</a></li><li><a href="api-advanced.html">Analysis and mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving</a></li><li><a href="api-midi.html#sending" class="sub">Sending</a></li><li><a href="api-midi.html#midi-file" class="sub">Files</a></li><li><a href="api-midi.html#midi-clock" class="sub">Clock</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Help</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">Questions</a></li><li><a href="api-reference.html">Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading</a></li></ul></div>
 </nav>
 <main class="main">
 
-<p class="section-eyebrow">Step 8 of 8</p>
 <h1 class="page-title">MIDI</h1>
-<p class="page-subtitle">Notes, not audio. Hardware ports, SMF files and a clock other gear can follow. <span class="pkg-badge pkg-midi">OwnAudioSharp.Midi</span></p>
 
-<p>MIDI is its own package with no dependency on the audio engine — take it on its own if that's all you need. It is AOT-compatible and reflection-free, and the SysEx parser allocates nothing.</p>
+<p class="page-subtitle">MIDI ports, files and clock. Package: <code>OwnAudioSharp.Midi</code></p>
 
-<div class="card-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:2rem">
-  <div class="card"><div class="card-icon">🎹</div><div class="card-title">MIDI I/O</div><div class="card-desc">Real-time input/output via WinMM, CoreMIDI, or ALSA rawmidi. Full SysEx receive with zero-allocation state-machine parser.</div></div>
-  <div class="card"><div class="card-icon">🔌</div><div class="card-title">Virtual Ports</div><div class="card-desc">Create software MIDI endpoints on macOS (CoreMIDI) and Linux (ALSA Sequencer) for inter-app routing.</div></div>
-  <div class="card"><div class="card-icon">📄</div><div class="card-title">MIDI File</div><div class="card-desc">Read, edit, and write Standard MIDI Files (SMF format 0 and 1).</div></div>
-  <div class="card"><div class="card-icon">🕐</div><div class="card-title">MIDI Clock</div><div class="card-desc">Thread-based 24 PPQN clock and audio-engine-driven sample-accurate <code>AudioEngineMidiClock</code>.</div></div>
-</div>
+<div class="code-block"><div class="code-header"><span>Shell</span><button class="copy-btn">Copy</button></div><pre><code class="language-bash">dotnet add package OwnAudioSharp.Midi</code></pre></div>
 
-<h2>Namespaces</h2>
+<p>You don't need the audio engine for it. <code>OwnAudioSharp</code> already includes it.</p>
+
+<div class="table-wrap"><table>
+  <thead><tr><th></th><th>Windows</th><th>macOS</th><th>Linux</th><th>iOS</th><th>Android</th></tr></thead>
+  <tbody>
+    <tr><td>Ports</td><td>WinMM</td><td>CoreMIDI</td><td>ALSA sequencer</td><td>CoreMIDI, not tested</td><td>No</td></tr>
+    <tr><td>Virtual ports</td><td>No</td><td>Yes</td><td>Yes</td><td>Yes</td><td>No</td></tr>
+    <tr><td>Files, clock</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+  </tbody>
+</table></div>
+
 <div class="table-wrap"><table>
   <thead><tr><th>Namespace</th><th>Contents</th></tr></thead>
   <tbody>
-    <tr><td><code>OwnAudio.Midi.IO</code></td><td><code>MidiMessage</code>, <code>IMidiInputPort</code>, <code>IMidiOutputPort</code>, <code>SysExReceivedHandler</code>, <code>MidiPortFactory</code></td></tr>
-    <tr><td><code>OwnAudio.Midi.File</code></td><td><code>MidiFile</code>, <code>MidiTrack</code>, <code>MidiEvent</code>, <code>MidiFileReader</code>, <code>MidiFileWriter</code></td></tr>
+    <tr><td><code>OwnAudio.Midi.IO</code></td><td><code>MidiPortFactory</code>, <code>IMidiInputPort</code>, <code>IMidiOutputPort</code>, <code>MidiMessage</code></td></tr>
+    <tr><td><code>OwnAudio.Midi.File</code></td><td><code>MidiFileReader</code>, <code>MidiFileWriter</code>, <code>MidiFile</code>, <code>MidiTrack</code>, <code>MidiEvent</code></td></tr>
     <tr><td><code>OwnAudio.Midi.Clock</code></td><td><code>MidiClock</code>, <code>AudioEngineMidiClock</code></td></tr>
   </tbody>
 </table></div>
 
-<!-- Port Management -->
-<h2 id="port-management">Port Management</h2>
-<p>Use <code>MidiPortFactory</code> to enumerate devices and open ports. Ports are <code>IDisposable</code> — always wrap in <code>using</code>.</p>
+<h2 id="port-management">Ports</h2>
 
-<div class="code-block"><div class="code-header"><span>C# — List available ports</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnAudio.Midi.IO;
-
-IReadOnlyList&lt;string&gt; inputs  = MidiPortFactory.GetInputPortNames();
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">IReadOnlyList&lt;string&gt; inputs = MidiPortFactory.GetInputPortNames();
 IReadOnlyList&lt;string&gt; outputs = MidiPortFactory.GetOutputPortNames();
 
-foreach (var name in inputs)
-    Console.WriteLine($"[IN]  {name}");
-foreach (var name in outputs)
-    Console.WriteLine($"[OUT] {name}");</code></pre></div>
+IMidiInputPort input = MidiPortFactory.OpenInput(inputs[0]);
+IMidiOutputPort output = MidiPortFactory.OpenOutput(outputs[0]);</code></pre></div>
 
-<div class="code-block"><div class="code-header"><span>C# — Open a port</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Open by index
-using IMidiInputPort  input  = MidiPortFactory.OpenInput(inputs[0]);
+<p>The name has to be one from the list, otherwise you get an <code>ArgumentException</code>. Dispose the ports when you are done.</p>
 
-// Open by name
-using IMidiOutputPort output = MidiPortFactory.OpenOutput("IAC Driver Bus 1");</code></pre></div>
+<h2 id="receiving">Receiving</h2>
 
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p><strong>Platform port names:</strong> Windows uses WinMM names (e.g. <code>"Microsoft GS Wavetable Synth"</code>), macOS uses CoreMIDI (e.g. <code>"IAC Driver Bus 1"</code>), Linux uses ALSA rawmidi paths (e.g. <code>"hw:1,0"</code>).</p></div>
-
-<!-- Receiving MIDI -->
-<h2 id="receiving">Receiving MIDI Data</h2>
-<p>Subscribe to <code>MessageReceived</code> <strong>before</strong> calling <code>Start()</code>. The callback fires on a background thread — marshal to your UI thread if needed.</p>
-
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using IMidiInputPort input = MidiPortFactory.OpenInput("USB MIDI Interface");
-
-input.MessageReceived += OnMidiMessage;
-input.Start();
-
-Console.WriteLine("Listening... press Enter to stop.");
-Console.ReadLine();
-
-input.Stop();
-input.MessageReceived -= OnMidiMessage;
-
-void OnMidiMessage(MidiMessage msg)
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">input.MessageReceived += msg =&gt;
 {
     if (msg.IsNoteOn)
-        Console.WriteLine($"Note ON  — pitch={msg.Data1} vel={msg.Data2} ch={msg.Channel}");
-    else if (msg.IsNoteOff)
-        Console.WriteLine($"Note OFF — pitch={msg.Data1} ch={msg.Channel}");
+        Console.WriteLine($"note {msg.Data1}, velocity {msg.Data2}, channel {msg.Channel}");
     else if (msg.IsControlChange)
-        Console.WriteLine($"CC #{msg.Data1} = {msg.Data2}  ch={msg.Channel}");
+        Console.WriteLine($"CC {msg.Data1} = {msg.Data2}");
     else if (msg.IsPitchBend)
-    {
-        int bend = (msg.Data2 &lt;&lt; 7) | msg.Data1; // 0..16383, centre = 8192
-        Console.WriteLine($"Pitch Bend = {bend}  ch={msg.Channel}");
-    }
-}</code></pre></div>
+        Console.WriteLine($"bend {(msg.Data2 &lt;&lt; 7) | msg.Data1}");   // the middle is 8192
+};
 
-<h3>MidiMessage Properties</h3>
-<div class="table-wrap"><table class="prop-table">
+input.Start();</code></pre></div>
+
+<p>The event is raised on a background thread.</p>
+
+<div class="table-wrap"><table>
   <thead><tr><th>Property</th><th>Type</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>Status</code></td><td><code>byte</code></td><td>Raw status byte.</td></tr>
-    <tr><td><code>Data1</code></td><td><code>byte</code></td><td>First data byte (note number, CC number, …).</td></tr>
-    <tr><td><code>Data2</code></td><td><code>byte</code></td><td>Second data byte (velocity, CC value, …).</td></tr>
-    <tr><td><code>Timestamp</code></td><td><code>long</code></td><td>Nanoseconds since port open (platform-dependent precision).</td></tr>
-    <tr><td><code>Type</code></td><td><code>MidiMessageType</code></td><td>Enum: <code>NoteOn</code>, <code>NoteOff</code>, <code>ControlChange</code>, …</td></tr>
-    <tr><td><code>Channel</code></td><td><code>int</code></td><td>MIDI channel 0–15.</td></tr>
-    <tr><td><code>IsNoteOn</code></td><td><code>bool</code></td><td><code>true</code> if NoteOn with velocity &gt; 0.</td></tr>
-    <tr><td><code>IsNoteOff</code></td><td><code>bool</code></td><td><code>true</code> if NoteOff, or NoteOn with velocity = 0.</td></tr>
-    <tr><td><code>IsControlChange</code></td><td><code>bool</code></td><td>CC message.</td></tr>
-    <tr><td><code>IsPitchBend</code></td><td><code>bool</code></td><td>Pitch bend message.</td></tr>
-    <tr><td><code>IsProgramChange</code></td><td><code>bool</code></td><td>Program change message.</td></tr>
+    <tr><td><code>Status</code></td><td><code>byte</code></td><td>Status byte.</td></tr>
+    <tr><td><code>Data1</code></td><td><code>byte</code></td><td>Note or controller number.</td></tr>
+    <tr><td><code>Data2</code></td><td><code>byte</code></td><td>Velocity or value.</td></tr>
+    <tr><td><code>Timestamp</code></td><td><code>long</code></td><td>Microseconds. Only for comparing messages.</td></tr>
+    <tr><td><code>Type</code></td><td><code>MidiMessageType</code></td><td><code>NoteOn</code>, <code>ControlChange</code> and so on.</td></tr>
+    <tr><td><code>Channel</code></td><td><code>int</code></td><td>0 to 15.</td></tr>
+    <tr><td><code>IsNoteOn</code></td><td><code>bool</code></td><td>Note-on with a velocity above 0.</td></tr>
+    <tr><td><code>IsNoteOff</code></td><td><code>bool</code></td><td>Note-off, or note-on with velocity 0.</td></tr>
+    <tr><td><code>IsControlChange</code> / <code>IsPitchBend</code> / <code>IsProgramChange</code></td><td><code>bool</code></td><td>Other types.</td></tr>
   </tbody>
 </table></div>
 
-<!-- SysEx Receive -->
-<h2 id="sysex">Receiving SysEx Data</h2>
-<p><code>IMidiInputPort</code> exposes a dedicated <code>SysExReceived</code> event that delivers a complete <code>0xF0 … 0xF7</code> frame as a <code>ReadOnlySpan&lt;byte&gt;</code>. The span is only valid during the callback — copy it if you need to retain the data. The parser handles SysEx frames that arrive fragmented across multiple driver read calls or CoreMIDI packets.</p>
+<h2 id="sysex">SysEx</h2>
 
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnAudio.Midi.IO;
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">input.SysExReceived += data =&gt; Console.WriteLine(Convert.ToHexString(data));
 
-using IMidiInputPort input = MidiPortFactory.OpenInput("USB MIDI Interface");
+output.SendSysEx([0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7]);</code></pre></div>
 
-input.SysExReceived += OnSysEx;
-input.Start();
+<p>You get the whole message from <code>F0</code> to <code>F7</code>. <code>data</code> is a <code>ReadOnlySpan&lt;byte&gt;</code> and only valid during the call, so copy it if you need it later.</p>
 
-Console.ReadLine();
-input.Stop();
+<h2 id="sending">Sending</h2>
 
-void OnSysEx(ReadOnlySpan&lt;byte&gt; data)
-{
-    // data[0] == 0xF0,  data[^1] == 0xF7
-    Console.Write($"SysEx ({data.Length} bytes):");
-    foreach (byte b in data)
-        Console.Write($" {b:X2}");
-    Console.WriteLine();
-
-    // Copy if retention beyond this callback is needed
-    byte[] copy = data.ToArray();
-}</code></pre></div>
-
-<div class="table-wrap"><table>
-  <thead><tr><th>Platform</th><th>Implementation</th><th>Max SysEx size</th></tr></thead>
-  <tbody>
-    <tr><td>Windows (WinMM)</td><td>Four 4 KB unmanaged MIDIHDR buffers, rotated automatically</td><td>4 KB per buffer (multiple buffers chain)</td></tr>
-    <tr><td>macOS (CoreMIDI)</td><td>64 KB per-port accumulation buffer; handles cross-packet fragmentation</td><td>64 KB</td></tr>
-    <tr><td>Linux (ALSA rawmidi)</td><td>Byte-level state machine with running-status support; 64 KB accumulation buffer</td><td>64 KB</td></tr>
-  </tbody>
-</table></div>
-
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p><code>SysExReceived</code> uses the custom <code>SysExReceivedHandler</code> delegate type (<code>delegate void SysExReceivedHandler(ReadOnlySpan&lt;byte&gt; data)</code>) because <code>Action&lt;ReadOnlySpan&lt;byte&gt;&gt;</code> is not directly usable as an event type. The callback is allocation-free in the hot path.</p></div>
-
-<!-- Sending MIDI -->
-<h2 id="sending">Sending MIDI Data</h2>
-
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using IMidiOutputPort output = MidiPortFactory.OpenOutput("USB MIDI Interface");
-
-// Note On / Note Off  (status = 0x90 | channel)
-output.Send(new MidiMessage(0x90, 60, 100)); // Middle C, velocity 100
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">output.Send(new MidiMessage(0x90, 60, 100));   // note on, middle C
 await Task.Delay(500);
-output.Send(new MidiMessage(0x80, 60, 0));   // Note Off
+output.Send(new MidiMessage(0x80, 60, 0));     // note off</code></pre></div>
 
-// Control Change  (status = 0xB0 | channel)
-output.Send(new MidiMessage(0xB0, 7, 100));  // Volume (CC #7) = 100
+<p>Messages are sent immediately; the timestamp is ignored. These are the status bytes for the first channel. Add 1 for the second and so on.</p>
 
-// Program Change  (status = 0xC0 | channel)
-output.Send(new MidiMessage(0xC0, 0, 0));    // Grand Piano
-
-// Pitch Bend — 14-bit value split across LSB/MSB
-int bend = 10000; // 0..16383, centre = 8192
-output.Send(new MidiMessage(0xE0, (byte)(bend &amp; 0x7F), (byte)(bend &gt;&gt; 7)));
-
-// SysEx
-ReadOnlySpan&lt;byte&gt; sysex = [0xF0, 0x41, 0x10, 0x42, 0x12, 0xF7];
-output.SendSysEx(sysex);</code></pre></div>
-
-<h3>Common Status Bytes</h3>
 <div class="table-wrap"><table>
-  <thead><tr><th>Message</th><th>Status byte</th><th>Data1</th><th>Data2</th></tr></thead>
+  <thead><tr><th>Status</th><th>Message</th><th>Data1</th><th>Data2</th></tr></thead>
   <tbody>
-    <tr><td>Note Off</td><td><code>0x80 | ch</code></td><td>note (0–127)</td><td>velocity</td></tr>
-    <tr><td>Note On</td><td><code>0x90 | ch</code></td><td>note (0–127)</td><td>velocity</td></tr>
-    <tr><td>Aftertouch</td><td><code>0xA0 | ch</code></td><td>note</td><td>pressure</td></tr>
-    <tr><td>Control Change</td><td><code>0xB0 | ch</code></td><td>CC number</td><td>value</td></tr>
-    <tr><td>Program Change</td><td><code>0xC0 | ch</code></td><td>program</td><td>—</td></tr>
-    <tr><td>Channel Pressure</td><td><code>0xD0 | ch</code></td><td>pressure</td><td>—</td></tr>
-    <tr><td>Pitch Bend</td><td><code>0xE0 | ch</code></td><td>LSB (7-bit)</td><td>MSB (7-bit)</td></tr>
+    <tr><td><code>0x80</code></td><td>Note off</td><td>Note</td><td>Velocity</td></tr>
+    <tr><td><code>0x90</code></td><td>Note on</td><td>Note</td><td>Velocity</td></tr>
+    <tr><td><code>0xB0</code></td><td>Control change</td><td>Controller</td><td>Value</td></tr>
+    <tr><td><code>0xC0</code></td><td>Program change</td><td>Program</td><td></td></tr>
+    <tr><td><code>0xE0</code></td><td>Pitch bend</td><td>Low 7 bits</td><td>High 7 bits</td></tr>
   </tbody>
 </table></div>
 
-<!-- Virtual MIDI Ports -->
-<h2 id="virtual-ports">Virtual MIDI Ports</h2>
-<p>Virtual ports create software MIDI endpoints that other applications can connect to — useful for inter-app MIDI routing, DAW integration, and loopback testing. Use <code>MidiPortFactory.CreateVirtualInput</code> and <code>CreateVirtualOutput</code>.</p>
+<h2 id="virtual-ports">Virtual ports</h2>
 
-<div class="code-block"><div class="code-header"><span>C# — Create virtual ports</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnAudio.Midi.IO;
+<p>Other programs see a virtual port as a MIDI device. They work on macOS, iOS and Linux. On Windows you get a <code>PlatformNotSupportedException</code>.</p>
 
-// Virtual input — external apps send to "MyApp In", we receive
-using IMidiInputPort virtualIn = MidiPortFactory.CreateVirtualInput("MyApp In");
-virtualIn.MessageReceived += msg  =&gt; Console.WriteLine($"Virtual IN: {msg}");
-virtualIn.SysExReceived   += data =&gt; Console.WriteLine($"SysEx {data.Length} bytes");
-virtualIn.Start();
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">IMidiInputPort virtualIn = MidiPortFactory.CreateVirtualInput("MyApp In");
+IMidiOutputPort virtualOut = MidiPortFactory.CreateVirtualOutput("MyApp Out");</code></pre></div>
 
-// Virtual output — we send, external apps receive
-using IMidiOutputPort virtualOut = MidiPortFactory.CreateVirtualOutput("MyApp Out");
-virtualOut.Send(new MidiMessage(0x90, 60, 100));
-virtualOut.SendSysEx([0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7]); // MIDI Identity Request</code></pre></div>
+<h2 id="hotplug">Connecting and disconnecting devices</h2>
 
-<div class="table-wrap"><table>
-  <thead><tr><th>Platform</th><th>Backend</th><th>Visibility</th></tr></thead>
-  <tbody>
-    <tr><td>macOS</td><td><code>MIDIDestinationCreate</code> / <code>MIDISourceCreate</code> (CoreMIDI)</td><td>System-wide; appears in all CoreMIDI clients and DAWs</td></tr>
-    <tr><td>Linux</td><td>ALSA Sequencer (<code>snd_seq_t</code>)</td><td>Visible as sequencer clients; connect with <code>aconnect -l</code></td></tr>
-    <tr><td>Windows</td><td>—</td><td>Not supported (WinMM has no virtual port API)</td></tr>
-  </tbody>
-</table></div>
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">MidiPortFactory.PortsChanged += () =&gt; Console.WriteLine("MIDI devices changed");
+MidiPortFactory.StartMonitoring();</code></pre></div>
 
-<!-- Hot-Plug Monitoring -->
-<h2 id="hotplug">Hot-Plug Device Monitoring</h2>
-<p>Subscribe to <code>MidiPortFactory.PortsChanged</code> to be notified when MIDI devices are connected or disconnected. Call <code>StartMonitoring()</code> once before subscribing.</p>
+<p>The list of ports is checked every 1.5 seconds. The event is raised on a background thread. <code>StopMonitoring</code> ends it.</p>
 
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnAudio.Midi.IO;
+<h2 id="midi-file">Files</h2>
 
-MidiPortFactory.PortsChanged += OnPortsChanged;
-MidiPortFactory.StartMonitoring();
-
-Console.WriteLine("Monitoring device changes. Press Enter to stop.");
-Console.ReadLine();
-
-MidiPortFactory.StopMonitoring();
-MidiPortFactory.PortsChanged -= OnPortsChanged;
-
-void OnPortsChanged()
-{
-    IReadOnlyList&lt;string&gt; current = MidiPortFactory.GetInputPortNames();
-    Console.WriteLine($"Devices changed — {current.Count} input(s) available:");
-    foreach (var name in current)
-        Console.WriteLine($"  {name}");
-}</code></pre></div>
-
-<div class="table-wrap"><table>
-  <thead><tr><th>Platform</th><th>Mechanism</th><th>Overhead</th></tr></thead>
-  <tbody>
-    <tr><td>macOS</td><td>CoreMIDI client notification callback</td><td>Zero polling — event-driven</td></tr>
-    <tr><td>Linux</td><td><code>FileSystemWatcher</code> on <code>/dev/snd</code> watching <code>midi*</code> nodes</td><td>Minimal — kernel inotify</td></tr>
-    <tr><td>Windows</td><td>Not yet implemented</td><td>—</td></tr>
-  </tbody>
-</table></div>
-
-<!-- MIDI File -->
-<h2 id="midi-file">MIDI File</h2>
-<p><code>MidiFileReader</code> parses Standard MIDI Files (SMF format 0 &amp; 1). <code>MidiFile</code>, <code>MidiTrack</code>, and <code>MidiEvent</code> are immutable — edit by rebuilding the event list. Namespace: <code>OwnAudio.Midi.File</code></p>
-
-<div class="code-block"><div class="code-header"><span>C# — Reading a MIDI file</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnAudio.Midi.File;
-
-MidiFile file = MidiFileReader.Read("song.mid");
-
-Console.WriteLine($"Format: {file.Format}  Ticks/beat: {file.TicksPerBeat}");
-Console.WriteLine($"Tracks: {file.Tracks.Count}");
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">MidiFile file = MidiFileReader.Read("song.mid");   // or a Stream
+Console.WriteLine($"{file.Tracks.Count} tracks, {file.TicksPerBeat} ticks per beat");
 
 foreach (MidiTrack track in file.Tracks)
 {
-    long absoluteTick = 0;
+    long tick = 0;
 
     foreach (MidiEvent evt in track.Events)
     {
-        absoluteTick += evt.DeltaTime;
+        tick += evt.DeltaTime;
 
-        if (evt.Type == MidiEventType.Midi)
-        {
-            byte msgType = (byte)(evt.Status &amp; 0xF0);
-            int  channel = evt.Status &amp; 0x0F;
-
-            if (msgType == 0x90 &amp;&amp; evt.Data2 > 0)
-                Console.WriteLine($"t={absoluteTick,8}  NoteOn  ch={channel} note={evt.Data1} vel={evt.Data2}");
-        }
-        else if (evt.Type == MidiEventType.Meta &amp;&amp; evt.IsTempoChange)
-        {
-            double bpm = 60_000_000.0 / evt.GetTempoMicroseconds();
-            Console.WriteLine($"t={absoluteTick,8}  Tempo {bpm:F1} BPM");
-        }
+        if (evt.IsTempoChange)
+            Console.WriteLine($"{tick}: {60_000_000.0 / evt.GetTempoMicroseconds():F1} BPM");
+        else if (evt.Type == MidiEventType.Midi)
+            Console.WriteLine($"{tick}: {evt.Status:X2} {evt.Data1} {evt.Data2}");
     }
-}
+}</code></pre></div>
 
-// Convert ticks → seconds  (tempo-dependent)
-int tempoUs = 500_000; // default 120 BPM
-double TicksToSeconds(long ticks) =>
-    ticks * tempoUs / (1_000_000.0 * file.TicksPerBeat);</code></pre></div>
+<p><code>DeltaTime</code> is the number of ticks since the event before it. Meta and SysEx events have their data in <code>MetaData</code>.</p>
 
-<div class="code-block"><div class="code-header"><span>C# — Editing (transpose all notes up 2 semitones)</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">MidiFile original = MidiFileReader.Read("song.mid");
+<p>To write a file, create the events:</p>
 
-var editedEvents = new List&lt;MidiEvent&gt;();
-foreach (MidiEvent evt in original.Tracks[0].Events)
-{
-    if (evt.Type == MidiEventType.Midi)
-    {
-        byte msgType = (byte)(evt.Status &amp; 0xF0);
-        if (msgType == 0x90 || msgType == 0x80)
-        {
-            byte newNote = (byte)Math.Clamp(evt.Data1 + 2, 0, 127);
-            editedEvents.Add(new MidiEvent(evt.DeltaTime, evt.Status, newNote, evt.Data2));
-            continue;
-        }
-    }
-    editedEvents.Add(evt);
-}
-
-var editedFile = new MidiFile(
-    original.Format,
-    original.TicksPerBeat,
-    [new MidiTrack(editedEvents)]);
-
-MidiFileWriter.Write(editedFile, "song_transposed.mid");</code></pre></div>
-
-<div class="code-block"><div class="code-header"><span>C# — Writing from scratch (C major scale)</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">const ushort TicksPerBeat = 480;
-const int Bpm = 120;
-int tempoUs = 60_000_000 / Bpm;
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">int tempo = 60_000_000 / 120;
 
 var events = new List&lt;MidiEvent&gt;();
+events.Add(new MidiEvent(0, 0x51, [(byte)(tempo &gt;&gt; 16), (byte)(tempo &gt;&gt; 8), (byte)tempo]));
 
-byte[] tempoBytes = [(byte)(tempoUs &gt;&gt; 16), (byte)(tempoUs &gt;&gt; 8), (byte)tempoUs];
-events.Add(new MidiEvent(0, 0x51, tempoBytes)); // Tempo meta event
-
-events.Add(new MidiEvent(0, 0xC0, 0, 0)); // Program Change — piano
-
-int[] scale = [60, 62, 64, 65, 67, 69, 71, 72]; // C D E F G A B C
-long cursor = 0;
-long T(double beats) => (long)(beats * TicksPerBeat);
-
-for (int i = 0; i &lt; scale.Length; i++)
+foreach (byte note in new byte[] { 60, 62, 64, 65, 67, 69, 71, 72 })
 {
-    int deltaOn  = (int)(T(i)       - cursor); cursor = T(i);
-    int deltaOff = (int)(T(i + 0.9) - cursor); cursor = T(i + 0.9);
-
-    events.Add(new MidiEvent(deltaOn,  0x90, (byte)scale[i], 80));
-    events.Add(new MidiEvent(deltaOff, 0x80, (byte)scale[i],  0));
+    events.Add(new MidiEvent(0, 0x90, note, 80));
+    events.Add(new MidiEvent(480, 0x80, note, 0));
 }
 
-// End of Track is appended automatically by MidiFileWriter
-var midiFile = new MidiFile(0, TicksPerBeat, [new MidiTrack(events)]);
-MidiFileWriter.Write(midiFile, "c_major_scale.mid");</code></pre></div>
+MidiFileWriter.Write(new MidiFile(0, 480, [new MidiTrack(events)]), "scale.mid");</code></pre></div>
 
-<h3>MidiEvent Properties</h3>
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Property</th><th>Type</th><th>Description</th></tr></thead>
-  <tbody>
-    <tr><td><code>DeltaTime</code></td><td><code>int</code></td><td>Ticks since previous event.</td></tr>
-    <tr><td><code>Type</code></td><td><code>MidiEventType</code></td><td><code>Midi</code>, <code>Meta</code>, or <code>SysEx</code>.</td></tr>
-    <tr><td><code>Status</code></td><td><code>byte</code></td><td>Status byte (Midi events) or meta type (Meta events).</td></tr>
-    <tr><td><code>Data1</code></td><td><code>byte</code></td><td>First data byte.</td></tr>
-    <tr><td><code>Data2</code></td><td><code>byte</code></td><td>Second data byte.</td></tr>
-    <tr><td><code>MetaData</code></td><td><code>byte[]?</code></td><td>Raw payload for Meta and SysEx events.</td></tr>
-    <tr><td><code>IsTempoChange</code></td><td><code>bool</code></td><td><code>true</code> for Meta type 0x51 (Set Tempo).</td></tr>
-    <tr><td><code>IsEndOfTrack</code></td><td><code>bool</code></td><td><code>true</code> for Meta type 0x2F (End of Track).</td></tr>
-    <tr><td><code>GetTempoMicroseconds()</code></td><td><code>int</code></td><td>Microseconds per beat (valid on tempo-change events only).</td></tr>
-  </tbody>
-</table></div>
+<p>Events can't be changed, so to edit a file you make a new one. The <a href="https://github.com/ModernMube/OwnAudioSharp/blob/main/OwnAudio/Midi/README.md" target="_blank">README</a> has examples for that, and for recording a keyboard.</p>
 
-<!-- MIDI Clock -->
-<h2 id="midi-clock">MIDI Clock — Thread-Based</h2>
-<p><code>MidiClock</code> sends MIDI Timing Clock pulses (0xF8) at 24 PPQN. The clock thread runs at <code>ThreadPriority.Highest</code> using a spin-wait loop for microsecond accuracy. Namespace: <code>OwnAudio.Midi.Clock</code></p>
+<h2 id="midi-clock">Clock</h2>
 
-<div class="code-block"><div class="code-header"><span>C# — Internal clock (sequencer use)</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnAudio.Midi.Clock;
+<p><code>MidiClock</code> sends 24 pulses per beat to a port:</p>
 
-using var clock = new MidiClock(bpm: 120.0);
-clock.Start();
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var clock = new MidiClock(120.0, output);
 
-await Task.Delay(4000);
+clock.Start();       // also sends FA
+clock.Bpm = 128.0;   // 20 to 300
+clock.Stop();        // also sends FC
+clock.Continue();    // also sends FB
+clock.Dispose();</code></pre></div>
 
-clock.Bpm = 140.0; // change tempo while running
+<h3 id="audio-engine-clock">AudioEngineMidiClock</h3>
 
-await Task.Delay(4000);
-clock.Stop();</code></pre></div>
+<p>This one counts samples, so over a long song it stays in time with the audio. Call it for each block of audio you render:</p>
 
-<div class="code-block"><div class="code-header"><span>C# — Clock with hardware output port</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnAudio.Midi.IO;
-using OwnAudio.Midi.Clock;
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var clock = new AudioEngineMidiClock();
+clock.UpdateTempo(120.0, 48000);
 
-using IMidiOutputPort output = MidiPortFactory.OpenOutput("USB MIDI Interface");
-using var clock = new MidiClock(bpm: 120.0, outputPort: output);
-
-clock.Start();    // sends 0xFA (MIDI Start) then 0xF8 clock pulses
-// ...
-clock.Stop();     // sends 0xFC (MIDI Stop)
-clock.Continue(); // sends 0xFB (MIDI Continue) and resumes</code></pre></div>
-
-<h3>Automatic Clock Messages</h3>
-<div class="table-wrap"><table>
-  <thead><tr><th>Event</th><th>MIDI Message</th><th>Byte</th></tr></thead>
-  <tbody>
-    <tr><td><code>Start()</code></td><td>MIDI Start</td><td><code>0xFA</code></td></tr>
-    <tr><td><code>Stop()</code></td><td>MIDI Stop</td><td><code>0xFC</code></td></tr>
-    <tr><td><code>Continue()</code></td><td>MIDI Continue</td><td><code>0xFB</code></td></tr>
-    <tr><td>Every pulse (24/beat)</td><td>MIDI Timing Clock</td><td><code>0xF8</code></td></tr>
-  </tbody>
-</table></div>
-
-<!-- AudioEngineMidiClock -->
-<h2 id="audio-engine-clock">MIDI Clock — Audio-Engine-Driven</h2>
-<p><code>AudioEngineMidiClock</code> derives 24 PPQN timing pulses directly from the audio render loop instead of a dedicated OS thread. This eliminates OS scheduling jitter entirely — each 0xF8 pulse is emitted at the exact sample boundary where it belongs. Call <code>UpdateTempo()</code> whenever the BPM or sample rate changes, then call <code>ProcessAudioBlock()</code> from your audio render callback on every block.</p>
-
-<div class="code-block"><div class="code-header"><span>C# — AudioEngineMidiClock</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnAudio.Midi.Clock;
-using OwnAudio.Midi.IO;
-
-using IMidiOutputPort output = MidiPortFactory.OpenOutput("USB MIDI Interface");
-
-var audioClock = new AudioEngineMidiClock();
-audioClock.UpdateTempo(bpm: 120.0, sampleRate: 48000);
-
-// Called by your audio engine for every render block:
-void OnAudioBlock(int blockSize)
+void Render(int frames)
 {
-    // Sends 0xF8 pulses at sample-accurate positions; zero allocation
-    audioClock.ProcessAudioBlock(blockSize, output);
-}
+    clock.ProcessAudioBlock(frames, output);
+}</code></pre></div>
 
-// Change tempo at any time:
-audioClock.UpdateTempo(bpm: 140.0, sampleRate: 48000);</code></pre></div>
-
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p><strong>How it works:</strong> At 120 BPM / 48 000 Hz the clock fires every 1 000 samples (48 000 ÷ (120 × 24 ÷ 60)). A fractional accumulator tracks sub-sample remainder across blocks so tempo accuracy is maintained regardless of block size.</p></div>
-
-<h3>MidiClock vs AudioEngineMidiClock</h3>
-<div class="table-wrap"><table>
-  <thead><tr><th></th><th><code>MidiClock</code></th><th><code>AudioEngineMidiClock</code></th></tr></thead>
-  <tbody>
-    <tr><td>Driving mechanism</td><td>Dedicated OS thread (<code>Highest</code> priority)</td><td>Audio render callback</td></tr>
-    <tr><td>Jitter</td><td>OS thread scheduling (~100 µs typical)</td><td>Sample-accurate (&lt; 1 sample)</td></tr>
-    <tr><td>CPU overhead</td><td>Spin-wait loop</td><td>Fractional counter per block</td></tr>
-    <tr><td>Start / Stop messages</td><td>✅ Automatic via output port</td><td>Manual — send manually if needed</td></tr>
-    <tr><td>Best for</td><td>Standalone clock, general purpose</td><td>DAW integration, audio engine sync</td></tr>
-  </tbody>
-</table></div>
-
-<!-- Full example -->
-<h2 id="full-example">Full Example — MIDI Keyboard Recorder</h2>
-<p>Records incoming MIDI events with timestamps and saves to a Standard MIDI File.</p>
-
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnAudio.Midi.IO;
-using OwnAudio.Midi.File;
-
-var recordedEvents = new List&lt;(long absoluteTick, MidiEvent evt)&gt;();
-var startTime = DateTimeOffset.UtcNow;
-const ushort TicksPerBeat = 480;
-const int Bpm = 120;
-int tempoUs = 60_000_000 / Bpm;
-double ticksPerMs = TicksPerBeat * Bpm / 60_000.0;
-
-using IMidiInputPort input = MidiPortFactory.OpenInput(
-    MidiPortFactory.GetInputPortNames()[0]);
-
-input.MessageReceived += msg =&gt;
-{
-    long ms   = (long)(DateTimeOffset.UtcNow - startTime).TotalMilliseconds;
-    long tick = (long)(ms * ticksPerMs);
-    recordedEvents.Add((tick, new MidiEvent(0, msg.Status, msg.Data1, msg.Data2)));
-};
-
-input.Start();
-Console.WriteLine("Recording... press Enter to stop.");
-Console.ReadLine();
-input.Stop();
-
-// Convert absolute ticks to delta times
-recordedEvents.Sort((a, b) =&gt; a.absoluteTick.CompareTo(b.absoluteTick));
-var midiEvents = new List&lt;MidiEvent&gt;();
-
-byte[] tempoBytes = [(byte)(tempoUs &gt;&gt; 16), (byte)(tempoUs &gt;&gt; 8), (byte)tempoUs];
-midiEvents.Add(new MidiEvent(0, 0x51, tempoBytes));
-
-long prev = 0;
-foreach (var (tick, evt) in recordedEvents)
-{
-    int delta = (int)(tick - prev);
-    prev = tick;
-    midiEvents.Add(new MidiEvent(delta, evt.Status, evt.Data1, evt.Data2));
-}
-
-var midiFile = new MidiFile(0, TicksPerBeat, [new MidiTrack(midiEvents)]);
-MidiFileWriter.Write(midiFile, "recording.mid");
-Console.WriteLine("Saved: recording.mid");</code></pre></div>
-
-<!-- Platform support -->
-<h2 id="platform-support">Platform Support</h2>
-<div class="table-wrap"><table>
-  <thead><tr><th>Feature</th><th>Windows</th><th>macOS</th><th>Linux</th></tr></thead>
-  <tbody>
-    <tr><td>Physical I/O</td><td>WinMM (<code>winmm.dll</code>)</td><td>CoreMIDI</td><td>ALSA rawmidi (<code>libasound</code>)</td></tr>
-    <tr><td>SysEx receive</td><td>✅ MIDIHDR buffers</td><td>✅ CoreMIDI packets</td><td>✅ State-machine parser</td></tr>
-    <tr><td>Virtual ports</td><td>—</td><td>✅ CoreMIDI</td><td>✅ ALSA Sequencer</td></tr>
-    <tr><td>Hot-plug detection</td><td>—</td><td>✅ CoreMIDI notify</td><td>✅ FileSystemWatcher</td></tr>
-    <tr><td>MIDI File R/W</td><td>✅</td><td>✅</td><td>✅</td></tr>
-    <tr><td><code>MidiClock</code></td><td>✅</td><td>✅</td><td>✅</td></tr>
-    <tr><td><code>AudioEngineMidiClock</code></td><td>✅</td><td>✅</td><td>✅</td></tr>
-  </tbody>
-</table></div>
-
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>Platform selection happens at <strong>runtime</strong> via <code>RuntimeInformation.IsOSPlatform</code> — no compile-time defines are required in application code. The library is fully compatible with .NET Native AOT (<code>IsAotCompatible=true</code>, <code>IsTrimmable=true</code>). All P/Invoke uses <code>[LibraryImport]</code> (source-generated, AOT-safe); struct sizes in native calls use <code>sizeof(T)</code> rather than <code>Marshal.SizeOf&lt;T&gt;()</code> for zero-reflection hot paths.</p></div>
-
-<h2 id="next">Next</h2>
-<div class="card-grid">
-  <a href="recipes.html" class="card"><div class="card-icon">🍳</div><div class="card-title">Recipes</div><div class="card-desc">Back to the audio side, in working examples.</div></a>
-  <a href="api-reference.html" class="card"><div class="card-icon">📋</div><div class="card-title">Reference</div><div class="card-desc">Events, enums, constants, threading rules.</div></a>
-  <a href="troubleshooting.html" class="card"><div class="card-icon">🩺</div><div class="card-title">Troubleshooting</div><div class="card-desc">When a port won't open.</div></a>
-</div>
+<p>A pulse can be early or late by up to one block. It doesn't send start and stop.</p>
 
 </main>
 </div>

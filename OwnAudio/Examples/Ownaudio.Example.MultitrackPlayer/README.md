@@ -1,23 +1,21 @@
-# OwnAudio Multitrack Player
+# Multitrack player
 
-A small Avalonia multitrack player on top of OwnAudioSharp 4.x. It is a trimmed-down take on how a
-full backing-track player drives the library: one mixer, every track on the master clock, the
-transport talking to the mixer, and the master bus carrying a plugin and the Smart Master.
+An Avalonia example that plays several files in sync. It shows how to use one mixer for all tracks, and how to put a plugin and SmartMaster on the master bus.
 
-## What it does
+```bash
+dotnet run --project OwnAudio/Examples/Ownaudio.Example.MultitrackPlayer/Ownaudio.Example.MultitrackPlayer.csproj
+```
 
-- **Tracks** — load WAV, MP3 or FLAC files; each track has a volume fader, mute, solo, a stereo
-  level meter and a remove button. A track added while playing joins in at the current position.
-- **Transport** — Play, Pause, Stop and a seek slider. The song stops by itself when every track
-  has run out.
-- **Master** — master volume and meter, global tempo (the library's allowed range) and pitch
-  (±12 semitones) for every track, and a Reset button.
-- **Plugin** — one effect plugin on the master bus: VST3 on every platform, AudioUnit on macOS as
-  well. Load, bypass, open its editor, remove.
-- **Smart Master** — on/off, speaker preset, and saving or loading its settings as
-  `*.smartmaster.json`.
-- **DSP load** — the status bar shows how much of each render block the engine uses. A peak at
-  100 % means a block was late, which is a dropout.
+You need the .NET 10 SDK. The native engine is in the repository.
+
+## Features
+
+- WAV, MP3 and FLAC tracks with volume, mute, solo and a level meter. A track added during playback starts at the current position.
+- Play, pause, stop and seek. Playback stops when all tracks have ended.
+- Master volume, tempo and pitch (±12 semitones) for all tracks.
+- One VST3 plugin on the master bus, or an AudioUnit on macOS.
+- SmartMaster with speaker presets, which can be saved to `*.smartmaster.json`. Room measurement isn't included.
+- DSP load in the status bar. A peak of 100 % is a dropout.
 
 ## Layout
 
@@ -33,14 +31,11 @@ ViewModels/MainWindowViewModel.SmartMaster.cs  Smart Master
 MainWindow.axaml(.cs)                      the UI, file pickers, seek slider handling
 ```
 
-## How the audio side works
+## How it works
 
-**Startup.** `OwnaudioNet.InitializeAsync` + `OwnaudioNet.Start`, then one `AudioMixer` on
-`OwnaudioNet.Engine.UnderlyingEngine`, started right away. The UI never calls the engine directly.
+### Playing
 
-**Play from a stopped state.** Every track is registered with `AddSourcePrepared`, which also puts
-it on the mixer's master clock. The mixer is paused while `StartPreparedSources(position)` starts
-them, then `Start` releases them together, so all tracks enter on the same block.
+All tracks are added with `AddSourcePrepared`, so they start together:
 
 ```csharp
 mixer.Seek(start);
@@ -50,47 +45,27 @@ mixer.StartPreparedSources(start);
 mixer.Start();
 ```
 
-**Pause / resume.** `mixer.Pause()` plus `Pause()` on each source; everything stays on the mixer.
-Resume is `Play()` on each source and `mixer.Start()`.
+Pausing calls `Pause` on the mixer and on each source. To resume, each source gets `Play` and the mixer `Start`. Stopping also removes the sources from the mixer, but the files stay open for the next time.
 
-**Stop.** The sources stop, `mixer.Seek(0)`, and they come off the mixer with `RemoveSource`.
-They stay loaded on their tracks for the next Play.
+### Position
 
-**Seek.** Always `mixer.Seek(seconds)`. It moves the master clock together with every native
-track. Moving one source or the clock by hand does not work: in native mode the clock follows the
-tracks and is overwritten on the next tick.
+To seek, always call `mixer.Seek`. If you only move a source or the clock, it doesn't last, because the mixer sets the clock from the tracks.
 
-**Position.** `mixer.MasterClock.CurrentTimestamp`, in project time, so a tempo change is already
-in it. The duration shown is the longest file divided by the tempo.
+The position shown is `mixer.MasterClock.CurrentTimestamp`. The duration is that of the longest file divided by the tempo.
 
-**Tempo and pitch.** `SetTempoSmooth` / `SetPitchSmooth` on each `FileSource`. They glide over
-without flushing buffers, so they can follow the slider on every step.
+### Tempo, mute and solo
 
-**Solo and mute.** One solo anywhere sets `SoloActive` on every track, and each track works out its
-own level (`Level`) from volume, mute and solo in one place.
+Tempo and pitch are set on each `FileSource` with `SetTempoSmooth` and `SetPitchSmooth`, at every step of the slider. Mute and solo only change the volume; `TrackViewModel.Level` calculates it.
 
-**End of song and device loss.** `AudioMixer.PlaybackEnded` stops the transport when every source
-ran out; `AudioMixer.StreamFaulted` stops it when the output device goes away.
+### Plugin and SmartMaster
 
-**Master chain.** The plugin is loaded with `VST3PluginHost.CreateAsync`, checked with `IsEffect`,
-prepared with `InitializeAudioAsync`, and its processor goes on with `AddMasterEffect`. The on/off
-switch is a bypass (`Enabled`), not a removal, so the chain latency never changes under the mix.
-The Smart Master is created the first time it is switched on and always stays last in the chain.
+Turning the plugin off sets `Enabled` and doesn't remove it, so the latency stays the same. SmartMaster is created when you first turn it on and is always the last effect.
 
-**Shutdown.** The mixer is disposed first (it disposes the master effects it holds), then the
-engine, then the plugin host, and the track sources last.
+### Shutting down
 
-## Build and run
+First the mixer is disposed, which also disposes the master effects, then the engine, the plugin host and the sources.
 
-```bash
-dotnet run --project OwnAudio/Examples/Ownaudio.Example.MultitrackPlayer/Ownaudio.Example.MultitrackPlayer.csproj
-```
-
-Requires the .NET 10 SDK. The native engine comes prebuilt from `OwnAudioEngine/OwnAudioRust/runtimes`.
-
-## Not included
-
-Room measurement and microphone monitoring for the Smart Master are left out of this example.
+If the output device is unplugged, `AudioMixer.StreamFaulted` stops playback.
 
 ---
 

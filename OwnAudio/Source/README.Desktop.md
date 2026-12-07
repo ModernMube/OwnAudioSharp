@@ -1,97 +1,57 @@
 # OwnAudioSharp
 
-**Complete cross-platform audio library for .NET desktop applications**
+Audio playback, recording, mixing and effects for .NET 10 on Windows, macOS and Linux. The API is C#; decoding, mixing, effects and device I/O run in a Rust engine that comes with the package.
 
-OwnAudioSharp is a professional-grade audio engine providing high-performance audio playback, recording, and processing for Windows, Linux, and macOS with zero external dependencies. This is the full edition: everything the library offers, including MIDI, the analysis features (chord detection, note transcription, matchering) and the Avalonia waveform display. For a lean playback/recording-only build see `OwnAudioSharp.Basic`; for Android and iOS see `OwnAudioSharp.Mobile`.
-
-## Key Features
-
-- **Native Rust Audio Engine**: Built on a purpose-built native Rust core for professional-grade, low-latency audio. Device I/O, mixing, and the full effect chain run entirely in native code with a real-time-safe hot path — no PortAudio or MiniAudio dependency.
-- **Multi-format Support**: Native pure-Rust decoder (Symphonia) with built-in support for WAV, MP3, FLAC, OGG/Vorbis, AAC/M4A, ALAC/M4A, and AIFF — no external codecs, no FFmpeg, no system dependencies.
-- **Real-time Processing**: Zero-allocation design with lock-free buffers and native mixing for professional-grade performance
-- **Advanced Audio Features**:
-  - **Network Synchronization**: Multi-device audio sync across local network (< 5ms accuracy on LAN)
-  - **Master Clock**: Sample-accurate timeline synchronization for multi-track playback
-  - **Clips on One Track**: `GroupSource` lays several files out on one timeline — a DAW lane sharing one tempo, effect chain and fader, with effect tails ringing across the cuts
-  - **SmartMaster Effect**: Intelligent audio mastering with auto-calibration
-  - Audio matchering and mastering
-  - Real-time chord detection
-  - Built-in effects and DSP routines
-  - **Effect Analysis**: tap any effect chain for the signal on both sides of it while it plays, with a ready-made before/after spectrum analyzer
-  - **Channel Routing**: place each source on chosen outputs of a multi-channel interface, including fan-out (one signal onto several outputs) and a master chain scoped to the main pair
-  - **WAV Writing**: record the mix while it plays, bounce it offline, or stream any source to disk yourself with `WaveFileWriter`
-
-## Quick Start
+This is the full desktop package. If you don't need the analysis features, MIDI or the Avalonia waveform control, [`OwnAudioSharp.Basic`](https://www.nuget.org/packages/OwnAudioSharp.Basic) is less than half the size. For phones and tablets there is [`OwnAudioSharp.Mobile`](https://www.nuget.org/packages/OwnAudioSharp.Mobile).
 
 ```csharp
 using OwnaudioNET;
+using OwnaudioNET.Mixing;
+using OwnaudioNET.Sources;
 
-// Initialize the audio engine
-OwnaudioNet.Initialize();
+await OwnaudioNet.InitializeAsync();
 OwnaudioNet.Start();
 
-// Create the audio mixer using the underlying engine
-var mixer = new AudioMixer(OwnaudioNet.Engine.UnderlyingEngine);
+var mixer = new AudioMixer(OwnaudioNet.Engine!.UnderlyingEngine);
+
+// Two stems that have to start together
+mixer.AddSourcePrepared(new FileSource("vocals.wav"));
+mixer.AddSourcePrepared(new FileSource("backing.mp3"));
+
 mixer.Start();
+mixer.StartPreparedSources();
 
-// Play an audio file
-var music = new FileSource("music.mp3");
-mixer.AddSource(music);
+Console.ReadKey();
 
-// Synchronized Multi-track Playback (Master Clock)
-var vocals = new FileSource("vocals.wav");
-var backing = new FileSource("backing.mp3");
-
-// AddSource attaches each source to the Master Clock for sample-accurate sync
-mixer.AddSource(vocals);
-mixer.AddSource(backing);
-
-// Start sources individually
-vocals.Play();
-backing.Play();
-
-// Network Synchronization - Multi-Device Audio
-// Server mode (control device)
-await OwnaudioNet.StartNetworkSyncServerAsync(port: 9876);
-
-// Client mode (follower devices)
-await OwnaudioNet.StartNetworkSyncClientAsync(
-    serverAddress: "192.168.1.100",  // Or null for auto-discovery
-    allowOfflinePlayback: true);
-
-// All clients automatically follow server commands
-// Perfect for multi-room audio, DJ setups, installations
+mixer.Dispose();
+await OwnaudioNet.ShutdownAsync();
 ```
 
-## Audio Decoding
+## Features
 
-Decoding is handled by the native Rust engine using a pure-Rust Symphonia backend — no managed decoder and no external runtime is required for the common formats:
+- Up to 30 sources on one clock, each with its own volume, pan, tempo (0.8–1.2×) and pitch
+- `GroupSource`: several files laid out on one track
+- Effects per source or on the master: EQ, compressor, limiter, reverb, delay, modulation, distortion
+- VST3 plugins with their editor window, plus AudioUnits on macOS
+- SmartMaster, a master chain that can measure the room with a microphone
+- WAV recording of the mix, live inputs, routing to the outputs of a multichannel interface
+- Before/after spectrum of an effect chain
+- Synchronised playback between machines on a LAN
+- MIDI ports, files and clock, through the `OwnAudioSharp.Midi` dependency
+- Chord and key detection, note transcription, matchering
+- `WaveDisplayControl`, a waveform control for Avalonia
 
-**Natively supported (built-in):** WAV, MP3, FLAC, OGG/Vorbis, AAC/M4A, ALAC/M4A, AIFF
+## Formats and platforms
 
-There is no second decoder behind this one. Versions before 4.0 could fall back to a system FFmpeg for other formats; that path was removed along with the managed engines, so a format outside the list above will not open.
+Plays MP3, FLAC, WAV, OGG/Vorbis, AAC, ALAC, MP4/M4A and AIFF. The decoder is part of the engine. FFmpeg is no longer used, so files in any other format won't open.
 
-## Platform Support
+Native binaries are included for Windows, macOS and Linux, x64 and arm64.
 
-- **Windows**: Windows 10/11 (x64, ARM64)
-- **Linux**: Ubuntu, Debian, Fedora, etc. (x64, ARM64)
-- **macOS**: macOS 10.13+ (x64, ARM64)
+## Links
 
-## Architecture
+[Quick start](https://modernmube.github.io/OwnAudioSharp/documents/quickstart.html) · [Recipes](https://modernmube.github.io/OwnAudioSharp/documents/recipes.html) · [Source](https://github.com/ModernMube/OwnAudioSharp) · [Issues](https://github.com/ModernMube/OwnAudioSharp/issues)
 
-OwnAudioSharp uses a two-layer architecture:
-
-1. **Native Rust Engine Layer**: Device I/O, multi-track mixing, resampling, and the full effect chain run in a native Rust core. Audio data stays in native memory on a real-time-safe, allocation-free hot path.
-2. **Managed API Layer**: High-level thread-safe wrappers that drive the native engine through a lock-free FFI boundary. The managed side only issues control commands, so the UI thread is never blocked and no managed code runs in the audio path.
-
-## Documentation
-
-- GitHub: https://github.com/ModernMube/OwnAudioSharp
-- Documentation: https://modernmube.github.io/OwnAudioSharp/
-
-## License
-
-MIT License - Copyright (c) 2025 ModernMube
+MIT License, Copyright (c) 2025 ModernMube
 
 ---
 

@@ -1,100 +1,51 @@
 # OwnAudioSharp.Mobile
 
-**Cross-platform audio library for .NET mobile applications**
+OwnAudioSharp for Android and iOS: playback, recording, mixing, effects, matchering and MIDI from C#, on the same Rust engine as the desktop package.
 
-OwnAudioSharp.Mobile is a professional-grade audio engine providing high-performance audio playback, recording, and processing for Android and iOS with zero external dependencies. It carries the same feature set as the full `OwnAudioSharp` package, including matchering, minus the ONNX-based analysis features — there is no chord detection and no note transcription on mobile. The package is not tied to any UI framework and ships no visual controls, so it works the same under MAUI, Avalonia, Uno or native Android/iOS UI; to draw a waveform, take the data from `FileSource.GetPeaks` and render it with your own UI stack. For Windows, Linux and macOS use `OwnAudioSharp` or the minimal `OwnAudioSharp.Basic`.
-
-## Key Features
-
-- **Native Rust Audio Engine**: Built on a purpose-built native Rust core for high-performance, low-latency audio on Android and iOS. Device I/O, mixing, and the full effect chain run entirely in native code with a real-time-safe hot path — no PortAudio or MiniAudio dependency.
-- **Multi-format Support**: Native pure-Rust decoder (Symphonia) with built-in support for WAV, MP3, FLAC, OGG/Vorbis, AAC/M4A, ALAC/M4A, and AIFF
-- **Real-time Processing**: Zero-allocation design with lock-free buffers and native mixing for professional-grade performance
-- **Advanced Audio Features**:
-  - **Network Synchronization**: Multi-device audio sync across WiFi (< 20ms accuracy)
-  - **Master Clock**: Sample-accurate timeline synchronization for multi-track playback
-  - **Clips on One Track**: `GroupSource` lays several files out on one timeline — a DAW lane sharing one tempo, effect chain and fader, with effect tails ringing across the cuts
-  - Audio matchering and mastering
-  - Built-in effects and DSP routines
-  - **AudioUnit plugins on iOS / iPadOS 15+**: Apple's built-in units and third-party AUv3 extensions, found with `AudioPluginBrowser.ScanAsync` and loaded with `VST3PluginHost.CreateAsync` into any effect chain. The plugin host framework (`ownvst3.xcframework`) is embedded into the app automatically. iOS has no plugin editor windows, so `OpenEditor` is not available there. There is no plugin hosting on Android.
-  - **Channel Routing**: place each source on chosen outputs of a multi-channel interface, including fan-out (one signal onto several outputs) and a master chain scoped to the main pair
-  - **WAV Writing**: record the mix while it plays, bounce it offline, or stream any source to disk yourself with `WaveFileWriter`
-- **MIDI included**: the `OwnAudio.Midi` API (ports, Standard MIDI Files, clock) comes in this package — do not add `OwnAudioSharp.Midi` next to it. On iOS the MIDI exports live in the same static library as the audio engine (one Rust runtime in the app, CoreMIDI linked by the package); on Android MIDI files and the clock work, the hardware ports are a stub.
-
-## Quick Start
+It isn't tied to a UI framework. MAUI, Avalonia, Uno and native Android or iOS apps all use it the same way. There is no waveform control for that reason; get the data with `FileSource.GetPeaks` and draw it yourself. Chord detection and note transcription are desktop only.
 
 ```csharp
 using OwnaudioNET;
+using OwnaudioNET.Mixing;
+using OwnaudioNET.Sources;
 
-// Initialize the audio engine
-OwnaudioNet.Initialize();
+await OwnaudioNet.InitializeAsync();
 OwnaudioNet.Start();
 
-// Create the audio mixer using the underlying engine
-var mixer = new AudioMixer(OwnaudioNet.Engine.UnderlyingEngine);
+var mixer = new AudioMixer(OwnaudioNet.Engine!.UnderlyingEngine);
 mixer.Start();
 
-// Play an audio file
-var music = new FileSource("music.mp3");
-mixer.AddSource(music);
-
-// Synchronized Multi-track Playback (Master Clock)
-var vocals = new FileSource("vocals.wav");
-var backing = new FileSource("backing.mp3");
-
-// AddSource attaches each source to the Master Clock for sample-accurate sync
-mixer.AddSource(vocals);
-mixer.AddSource(backing);
-
-// Start sources individually
-vocals.Play();
-backing.Play();
-
-// Network Synchronization - Multi-Device Audio
-// Perfect for: Party mode, car audio sync, wireless speakers
-// Server mode (main phone/tablet)
-await OwnaudioNet.StartNetworkSyncServerAsync(port: 9876);
-
-// Client mode (other devices on WiFi)
-await OwnaudioNet.StartNetworkSyncClientAsync(
-    serverAddress: null,  // Auto-discovery on WiFi
-    allowOfflinePlayback: true);
-
-// All devices play in perfect sync over WiFi
-// Automatic reconnection if WiFi drops
+// App assets come as streams. FileSource takes those as well as paths.
+var song = new FileSource(stream);
+mixer.AddSource(song);
 ```
 
-## Platform Support
+## Requirements
 
-- **Android**: Android 7.0 (API 24)+ — `arm64-v8a`, `armeabi-v7a`, `x86_64`, running on AAudio
-- **iOS**: iOS 12.2+ — device arm64, simulator arm64 and x64, engine linked statically
+| | Minimum | Architectures |
+|---|---|---|
+| Android | 8.0 (API 26), because the engine links AAudio | arm64-v8a, armeabi-v7a, x86_64 |
+| iOS | 12.2 | device arm64, simulator arm64 and x64 |
 
-The native engine ships inside this package for every one of those targets, and the SDK puts it
-into your APK or app bundle automatically. There is no build flag to set and no native
-dependency to install. Add `RECORD_AUDIO` to your Android manifest if you capture audio;
-playback needs no permission.
+The native libraries are in the package and the SDK puts them into your app. On Android you need the `RECORD_AUDIO` permission to record, none to play. Background playback and lock screen controls are up to your app; the library doesn't touch them.
 
-## Mobile-Specific Features
+## Plugins
 
-- Optimized for mobile battery life
-- Background audio playback support
-- Integration with platform media controls
-- Low-latency audio processing
+On iOS and iPadOS 15 or later you can host AudioUnits, both Apple's own and third-party AUv3 extensions. `AudioPluginBrowser.ScanAsync` lists them and `VST3PluginHost.CreateAsync` loads one. Plugin editors can't be opened on iOS, and Android has no plugin hosting.
 
-## Architecture
+## MIDI
 
-OwnAudioSharp.Mobile uses a two-layer architecture:
+The `OwnAudio.Midi` API is compiled into this package, so **don't add `OwnAudioSharp.Midi` as well**. On Android only MIDI files and the clock work. Hardware ports are not implemented there.
 
-1. **Native Rust Engine Layer**: Device I/O, multi-track mixing, resampling, and the full effect chain run in a native Rust core. Audio data stays in native memory on a real-time-safe, allocation-free hot path.
-2. **Managed API Layer**: High-level thread-safe wrappers that drive the native engine through a lock-free FFI boundary, issuing only control commands so the UI thread is never blocked.
+## Formats
 
-## Documentation
+MP3, FLAC, WAV, OGG/Vorbis, AAC, ALAC, MP4/M4A and AIFF, decoded by the engine.
 
-- GitHub: https://github.com/ModernMube/OwnAudioSharp
-- Documentation: https://modernmube.github.io/OwnAudioSharp/
+## Links
 
-## License
+[Documentation](https://modernmube.github.io/OwnAudioSharp/) · [Android sample](https://github.com/ModernMube/OwnAudioSharp/tree/main/OwnAudio/Examples/Ownaudio.Example.Android) · [iOS sample](https://github.com/ModernMube/OwnAudioSharp/tree/main/OwnAudio/Examples/Ownaudio.Example.iOS) · [Source](https://github.com/ModernMube/OwnAudioSharp)
 
-MIT License - Copyright (c) 2025 ModernMube
+MIT License, Copyright (c) 2025 ModernMube
 
 ---
 

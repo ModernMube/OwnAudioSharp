@@ -5,8 +5,8 @@
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-93P1X5V4Z5"></script>
   <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-93P1X5V4Z5');</script>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Quick Start — OwnAudioSharp</title>
-  <meta name="description" content="From an empty folder to a playing audio file in three steps — install OwnAudioSharp, paste 15 lines of C#, run.">
+  <title>Quick start - OwnAudioSharp</title>
+  <meta name="description" content="Play an audio file with OwnAudioSharp in a .NET console application.">
   <link rel="stylesheet" href="../assets/docs.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
 </head>
@@ -14,135 +14,100 @@
 <nav class="topnav">
   <button id="sidebar-toggle" class="btn-icon" title="Menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
   <a class="topnav-logo" href="../index.html"><img src="../ownaudio-logo.svg" alt="OwnAudioSharp" height="24"></a>
-  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html" class="active">Quick Start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
+  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html" class="active">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
   <div class="topnav-right"><span class="badge-version" data-version="v"></span><a href="https://github.com/ModernMube/OwnAudioSharp" target="_blank" class="btn-icon" title="GitHub"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg></a><button id="theme-toggle" class="btn-icon" title="Toggle theme"></button></div>
 </nav>
 <div id="sidebar-overlay" class="sidebar-overlay"></div>
 <div class="layout">
 <nav id="sidebar" class="sidebar">
-  <div class="sidebar-section"><span class="sidebar-label">Start here</span><ul class="sidebar-nav"><li><a href="../index.html">🏠 Overview</a></li><li><a href="quickstart.html">⚡ Quick Start</a></li><li><a href="concepts.html">🧭 Core Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">Build something</span><ul class="sidebar-nav"><li><a href="recipes.html">🍳 Recipes</a></li><li><a href="recipes.html#play-file" class="sub">Play a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sound effects &amp; assets</a></li><li><a href="recipes.html#backing-player" class="sub">Multi-track player</a></li><li><a href="recipes.html#clip-lane" class="sub">Clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play / pause / stop</a></li><li><a href="recipes.html#meters" class="sub">Position &amp; meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo &amp; pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects while playing</a></li><li><a href="recipes.html#record" class="sub">Record &amp; monitor</a></li><li><a href="recipes.html#metronome" class="sub">Generate audio</a></li><li><a href="recipes.html#render" class="sub">Render to WAV</a></li><li><a href="recipes.html#bounce-source" class="sub">One source to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Multi-channel routing</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Analyze an effect</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">The API, in order</span><ul class="sidebar-nav"><li><a href="api-core.html">1 · Engine &amp; Config</a></li><li><a href="api-core.html#lifecycle" class="sub">Start &amp; shut down</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">2 · Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Sources on the bus</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master scope</a></li><li><a href="api-mixer.html#session-load" class="sub">Callback load</a></li><li><a href="api-sources.html">3 · Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">From a stream</a></li><li><a href="api-sources.html#waveform" class="sub">Waveform data</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">4 · Effects &amp; VST3</a></li><li><a href="api-effects.html#all-effects" class="sub">The effect list</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">VST3 plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Effect analysis</a></li><li><a href="api-sync.html">5 · Timeline &amp; Sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#drift-zones" class="sub">Drift correction</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline render</a></li><li><a href="api-network.html">6 · Network Sync</a></li><li><a href="api-advanced.html">7 · Analysis &amp; Mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-midi.html">8 · MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving MIDI</a></li><li><a href="api-midi.html#sending" class="sub">Sending MIDI</a></li><li><a href="api-midi.html#midi-file" class="sub">MIDI files</a></li><li><a href="api-midi.html#midi-clock" class="sub">MIDI clock</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">When it breaks</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">🩺 Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">FAQ</a></li><li><a href="api-reference.html">📋 Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading rules</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Getting started</span><ul class="sidebar-nav"><li><a href="../index.html">Overview</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Recipes</span><ul class="sidebar-nav"><li><a href="recipes.html">All recipes</a></li><li><a href="recipes.html#play-file" class="sub">Playing a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sounds from resources</a></li><li><a href="recipes.html#backing-player" class="sub">Several tracks</a></li><li><a href="recipes.html#clip-lane" class="sub">Several clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play, pause and stop</a></li><li><a href="recipes.html#meters" class="sub">Position and level meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo and pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects during playback</a></li><li><a href="recipes.html#record" class="sub">Recording a microphone</a></li><li><a href="recipes.html#metronome" class="sub">Metronome</a></li><li><a href="recipes.html#render" class="sub">Saving the mix</a></li><li><a href="recipes.html#bounce-source" class="sub">Converting to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Separate outputs</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Spectrum of an effect</a></li><li><a href="recipes.html#devices" class="sub">Choosing a device</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">API</span><ul class="sidebar-nav"><li><a href="api-core.html">Engine</a></li><li><a href="api-core.html#lifecycle" class="sub">Lifecycle</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Adding sources</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master effect channels</a></li><li><a href="api-mixer.html#session-load" class="sub">Audio thread load</a></li><li><a href="api-sources.html">Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">Streams</a></li><li><a href="api-sources.html#waveform" class="sub">Waveforms</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">Effects and plugins</a></li><li><a href="api-effects.html#all-effects" class="sub">List of effects</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">Plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Analyzing effects</a></li><li><a href="api-sync.html">Timeline and sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline rendering</a></li><li><a href="api-network.html">Network sync</a></li><li><a href="api-advanced.html">Analysis and mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving</a></li><li><a href="api-midi.html#sending" class="sub">Sending</a></li><li><a href="api-midi.html#midi-file" class="sub">Files</a></li><li><a href="api-midi.html#midi-clock" class="sub">Clock</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Help</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">Questions</a></li><li><a href="api-reference.html">Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading</a></li></ul></div>
 </nav>
 <main class="main">
 
-<h1 class="page-title">Quick Start</h1>
-<p class="page-subtitle">From an empty folder to a playing audio file. Three steps, about three minutes.</p>
+<h1 class="page-title">Quick start</h1>
 
-<h2 id="step-1">1 · Create a project and add the package</h2>
-<p>You need <strong>.NET 10.0 or later</strong>. Everything else — including the audio decoder — comes in the package.</p>
+<p class="page-subtitle">Playing an audio file in a console application.</p>
+
+<h2 id="step-1">Create a project</h2>
+
+<p>You need .NET 10.</p>
 
 <div class="code-block"><div class="code-header"><span>Shell</span><button class="copy-btn">Copy</button></div><pre><code class="language-bash">dotnet new console -o MyPlayer
 cd MyPlayer
 dotnet add package OwnAudioSharp</code></pre></div>
 
-<div class="callout callout-success"><div class="callout-icon">🎵</div><p><strong>No codecs to install.</strong> MP3, FLAC, WAV, AAC, ALAC, MP4/M4A, OGG/Vorbis and AIFF all decode natively on every platform. No FFmpeg, no system dependencies.</p></div>
+<h2 id="step-2">Write the code</h2>
 
-<h2 id="step-2">2 · Paste this into Program.cs</h2>
-<p>Drop an audio file next to the project and point the path at it.</p>
+<p>Replace <code>Program.cs</code> with this:</p>
 
-<div class="code-block"><div class="code-header"><span>C# — Program.cs</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnaudioNET;
+<div class="code-block"><div class="code-header"><span>Program.cs</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnaudioNET;
 using OwnaudioNET.Mixing;
 using OwnaudioNET.Sources;
 
-// Open the sound card — 48 kHz, stereo, 512-frame buffer
 await OwnaudioNet.InitializeAsync();
 OwnaudioNet.Start();
 
-// The bus every source gets summed into
 var mixer = new AudioMixer(OwnaudioNet.Engine!.UnderlyingEngine);
 mixer.Start();
 
-// Adding a source also starts it, so this is already playing
 var track = new FileSource("song.mp3");
 mixer.AddSource(track);
 
 Console.WriteLine("Playing. Press Enter to stop.");
 Console.ReadLine();
 
-// Give the device back
-track.Dispose();
 mixer.Dispose();
+track.Dispose();
 await OwnaudioNet.ShutdownAsync();</code></pre></div>
 
-<h2 id="step-3">3 · Run it</h2>
+<p>The file can be MP3, FLAC, WAV, AAC, ALAC, M4A, OGG Vorbis or AIFF.</p>
+
+<h2 id="step-3">Run it</h2>
+
 <div class="code-block"><div class="code-header"><span>Shell</span><button class="copy-btn">Copy</button></div><pre><code class="language-bash">dotnet run</code></pre></div>
 
-<div class="callout callout-info"><div class="callout-icon">🔇</div><p>Silence? Nine times out of ten it's the file path or the wrong output device. <a href="troubleshooting.html#no-sound">Walk down the chain →</a></p></div>
+<p>If you don't hear anything, see <a href="troubleshooting.html#no-sound">Troubleshooting</a>.</p>
 
-<h2 id="what-happened">What just happened</h2>
-<p>Four lines did all the work, and they map exactly onto the four things you will keep using.</p>
+<h2 id="what-happened">How it works</h2>
 
-<div class="table-wrap"><table>
-  <thead><tr><th>Line</th><th>What it is</th></tr></thead>
-  <tbody>
-    <tr><td><code>InitializeAsync()</code></td><td>Opens the audio device and starts the native engine. One per app. <a href="api-core.html">Engine &amp; Config →</a></td></tr>
-    <tr><td><code>new AudioMixer(…)</code></td><td>The bus. Sums sources, holds master volume, effects, meters and the clock. <a href="api-mixer.html">Mixer →</a></td></tr>
-    <tr><td><code>new FileSource(…)</code></td><td>One thing that makes sound. Files, microphones, buffers and your own generators are all sources. <a href="api-sources.html">Sources →</a></td></tr>
-    <tr><td><code>AddSource(track)</code></td><td>Puts it on the bus and starts it — the starting half needs the mixer to be running already, which is why <code>mixer.Start()</code> comes first above. Safe to call while other audio is playing.</td></tr>
-  </tbody>
-</table></div>
+<p><code>InitializeAsync</code> opens the sound card. The <a href="api-mixer.html">mixer</a> plays <a href="api-sources.html">sources</a>, and a <code>FileSource</code> is a source that plays a file. Because the mixer is already running, <code>AddSource</code> starts it.</p>
+
+<p><a href="concepts.html">Concepts</a> explains this in more detail.</p>
 
 <h2 id="add-an-effect">Add an effect</h2>
-<p>Effects go in two places: on the whole mix, or on one track. Here's the whole mix.</p>
+
+<p>To the whole mix:</p>
 
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">using OwnaudioNET.Effects;
 
-mixer.AddMasterEffect(new ReverbEffect { RoomSize = 0.7f, Mix = 0.3f });
-mixer.AddMasterEffect(new LimiterEffect(sampleRate: 48000f));   // runs after the reverb</code></pre></div>
+mixer.AddMasterEffect(new ReverbEffect { RoomSize = 0.7f, Mix = 0.3f });</code></pre></div>
 
-<p>And here's one track, wrapped in its own chain:</p>
+<p>To one track:</p>
 
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var chain = new SourceWithEffects(new FileSource("guitar.wav"));
-chain.AddEffect(new CompressorEffect { Ratio = 4f, AttackTime = 10f });
-chain.AddEffect(new ReverbEffect { RoomSize = 0.6f, Mix = 0.25f });
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var guitar = new SourceWithEffects(new FileSource("guitar.wav"));
+guitar.AddEffect(new ReverbEffect { RoomSize = 0.6f, Mix = 0.25f });
 
-mixer.AddSource(chain);   // add the wrapper, not the source inside it</code></pre></div>
+mixer.AddSource(guitar);</code></pre></div>
 
-<h2 id="ui-apps">If you're building a UI app</h2>
-<p>One rule, and it covers WPF, WinForms, Avalonia and MAUI alike: <strong>use the async methods</strong>. Opening and closing a device blocks, and on Linux it can block for seconds.</p>
+<h2 id="ui-apps">Applications with a window</h2>
 
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Startup — off the UI thread
-var config = OwnaudioNet.CreateDefaultConfig();
-config.EnableInput = false;
+<p>Use <code>InitializeAsync</code> and <code>ShutdownAsync</code>, because opening and closing a device can take a while. <code>Play</code>, <code>Seek</code>, <code>AddSource</code> and the like can be called from the UI thread. There is an <a href="recipes.html#engine-service">example</a> with a class that manages the engine.</p>
 
-await OwnaudioNet.InitializeAsync(config);
-OwnaudioNet.Start();
+<h2 id="packages">Packages</h2>
 
-_mixer = new AudioMixer(OwnaudioNet.Engine!.UnderlyingEngine, bufferSizeInFrames: 1024);
-_mixer.Start();
-
-// Shutdown
-_mixer?.Stop();
-_mixer?.Dispose();
-await OwnaudioNet.ShutdownAsync();</code></pre></div>
-
-<div class="callout callout-info"><div class="callout-icon">💡</div><p>Everything else — <code>Play</code>, <code>Seek</code>, <code>Volume</code>, <code>AddSource</code> — is non-blocking and safe straight from a button click or a slider. <a href="recipes.html#engine-service">A ready-made engine service →</a></p></div>
-
-<h2 id="packages">Which package</h2>
 <div class="table-wrap"><table>
-  <thead><tr><th>Package</th><th>Platforms</th><th>What's in it</th></tr></thead>
+  <thead><tr><th>Package</th><th>Platforms</th><th>Contents</th></tr></thead>
   <tbody>
-    <tr><td><code>OwnAudioSharp</code></td><td>Windows · macOS · Linux</td><td>Everything: mixing, effects, VST3, network sync, recording, MIDI, mastering, analysis, waveform display</td></tr>
-    <tr><td><code>OwnAudioSharp.Mobile</code></td><td>Android · iOS</td><td>The same, minus the ONNX-based analysis and the waveform display — no UI framework dependency</td></tr>
-    <tr><td><code>OwnAudioSharp.Basic</code></td><td>Windows · macOS · Linux</td><td>Audio in and out only — no analysis, no ONNX, no UI dependency</td></tr>
-    <tr><td><code>OwnAudioSharp.Midi</code></td><td>Windows · macOS · Linux</td><td>Standalone AOT-compatible MIDI library</td></tr>
+    <tr><td><code>OwnAudioSharp</code></td><td>Windows, macOS, Linux</td><td>Everything except MT3.</td></tr>
+    <tr><td><code>OwnAudioSharp.Basic</code></td><td>Windows, macOS, Linux</td><td>Without MIDI, chord detection, transcription, matchering and the waveform control.</td></tr>
+    <tr><td><code>OwnAudioSharp.Mobile</code></td><td>Android, iOS</td><td>Without chord detection, transcription and the waveform control.</td></tr>
+    <tr><td><code>OwnAudioSharp.Midi</code></td><td>All</td><td>Only MIDI.</td></tr>
+    <tr><td><code>OwnAudioSharp.Mt3</code></td><td>Windows, Linux, macOS arm64</td><td><a href="api-advanced.html#mt3">MT3 transcription</a>, in addition to <code>OwnAudioSharp</code>.</td></tr>
   </tbody>
 </table></div>
-
-<div class="code-block"><div class="code-header"><span>Shell</span><button class="copy-btn">Copy</button></div><pre><code class="language-bash">dotnet add package OwnAudioSharp          # Desktop — everything
-dotnet add package OwnAudioSharp.Mobile   # Android / iOS
-dotnet add package OwnAudioSharp.Basic    # Desktop — minimal engine
-dotnet add package OwnAudioSharp.Midi     # MIDI only</code></pre></div>
-
-<h2 id="next-steps">Next steps</h2>
-<div class="card-grid">
-  <a href="concepts.html" class="card"><div class="card-icon">🧭</div><div class="card-title">Core Concepts</div><div class="card-desc">The five pieces the whole API is built from.</div></a>
-  <a href="recipes.html" class="card"><div class="card-icon">🍳</div><div class="card-title">Recipes</div><div class="card-desc">Multi-track sync, meters, recording, VST3 — complete and copyable.</div></a>
-  <a href="api-core.html" class="card"><div class="card-icon">🔧</div><div class="card-title">The API</div><div class="card-desc">Every type and parameter, in the order you'll meet them.</div></a>
-  <a href="troubleshooting.html" class="card"><div class="card-icon">🩺</div><div class="card-title">Troubleshooting</div><div class="card-desc">When it doesn't do what you expected.</div></a>
-</div>
 
 </main>
 </div>

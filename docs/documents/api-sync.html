@@ -5,8 +5,8 @@
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-93P1X5V4Z5"></script>
   <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-93P1X5V4Z5');</script>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Timeline &amp; Synchronization — OwnAudioSharp</title>
-  <meta name="description" content="MasterClock, sample-accurate multi-track sync, drift correction zones and offline rendering.">
+  <title>Timeline and sync - OwnAudioSharp</title>
+  <meta name="description" content="The master clock of OwnAudioSharp and how tracks follow it.">
   <link rel="stylesheet" href="../assets/docs.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
 </head>
@@ -14,151 +14,107 @@
 <nav class="topnav">
   <button id="sidebar-toggle" class="btn-icon" title="Menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
   <a class="topnav-logo" href="../index.html"><img src="../ownaudio-logo.svg" alt="OwnAudioSharp" height="24"></a>
-  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick Start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html" class="active">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
+  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html" class="active">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
   <div class="topnav-right"><span class="badge-version" data-version="v"></span><a href="https://github.com/ModernMube/OwnAudioSharp" target="_blank" class="btn-icon" title="GitHub"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg></a><button id="theme-toggle" class="btn-icon" title="Toggle theme"></button></div>
 </nav>
 <div id="sidebar-overlay" class="sidebar-overlay"></div>
 <div class="layout">
 <nav id="sidebar" class="sidebar">
-  <div class="sidebar-section"><span class="sidebar-label">Start here</span><ul class="sidebar-nav"><li><a href="../index.html">🏠 Overview</a></li><li><a href="quickstart.html">⚡ Quick Start</a></li><li><a href="concepts.html">🧭 Core Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">Build something</span><ul class="sidebar-nav"><li><a href="recipes.html">🍳 Recipes</a></li><li><a href="recipes.html#play-file" class="sub">Play a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sound effects &amp; assets</a></li><li><a href="recipes.html#backing-player" class="sub">Multi-track player</a></li><li><a href="recipes.html#clip-lane" class="sub">Clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play / pause / stop</a></li><li><a href="recipes.html#meters" class="sub">Position &amp; meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo &amp; pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects while playing</a></li><li><a href="recipes.html#record" class="sub">Record &amp; monitor</a></li><li><a href="recipes.html#metronome" class="sub">Generate audio</a></li><li><a href="recipes.html#render" class="sub">Render to WAV</a></li><li><a href="recipes.html#bounce-source" class="sub">One source to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Multi-channel routing</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Analyze an effect</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">The API, in order</span><ul class="sidebar-nav"><li><a href="api-core.html">1 · Engine &amp; Config</a></li><li><a href="api-core.html#lifecycle" class="sub">Start &amp; shut down</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">2 · Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Sources on the bus</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master scope</a></li><li><a href="api-mixer.html#session-load" class="sub">Callback load</a></li><li><a href="api-sources.html">3 · Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">From a stream</a></li><li><a href="api-sources.html#waveform" class="sub">Waveform data</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">4 · Effects &amp; VST3</a></li><li><a href="api-effects.html#all-effects" class="sub">The effect list</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">VST3 plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Effect analysis</a></li><li><a href="api-sync.html">5 · Timeline &amp; Sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#drift-zones" class="sub">Drift correction</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline render</a></li><li><a href="api-network.html">6 · Network Sync</a></li><li><a href="api-advanced.html">7 · Analysis &amp; Mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-midi.html">8 · MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving MIDI</a></li><li><a href="api-midi.html#sending" class="sub">Sending MIDI</a></li><li><a href="api-midi.html#midi-file" class="sub">MIDI files</a></li><li><a href="api-midi.html#midi-clock" class="sub">MIDI clock</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">When it breaks</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">🩺 Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">FAQ</a></li><li><a href="api-reference.html">📋 Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading rules</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Getting started</span><ul class="sidebar-nav"><li><a href="../index.html">Overview</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Recipes</span><ul class="sidebar-nav"><li><a href="recipes.html">All recipes</a></li><li><a href="recipes.html#play-file" class="sub">Playing a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sounds from resources</a></li><li><a href="recipes.html#backing-player" class="sub">Several tracks</a></li><li><a href="recipes.html#clip-lane" class="sub">Several clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play, pause and stop</a></li><li><a href="recipes.html#meters" class="sub">Position and level meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo and pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects during playback</a></li><li><a href="recipes.html#record" class="sub">Recording a microphone</a></li><li><a href="recipes.html#metronome" class="sub">Metronome</a></li><li><a href="recipes.html#render" class="sub">Saving the mix</a></li><li><a href="recipes.html#bounce-source" class="sub">Converting to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Separate outputs</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Spectrum of an effect</a></li><li><a href="recipes.html#devices" class="sub">Choosing a device</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">API</span><ul class="sidebar-nav"><li><a href="api-core.html">Engine</a></li><li><a href="api-core.html#lifecycle" class="sub">Lifecycle</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Adding sources</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master effect channels</a></li><li><a href="api-mixer.html#session-load" class="sub">Audio thread load</a></li><li><a href="api-sources.html">Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">Streams</a></li><li><a href="api-sources.html#waveform" class="sub">Waveforms</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">Effects and plugins</a></li><li><a href="api-effects.html#all-effects" class="sub">List of effects</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">Plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Analyzing effects</a></li><li><a href="api-sync.html">Timeline and sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline rendering</a></li><li><a href="api-network.html">Network sync</a></li><li><a href="api-advanced.html">Analysis and mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving</a></li><li><a href="api-midi.html#sending" class="sub">Sending</a></li><li><a href="api-midi.html#midi-file" class="sub">Files</a></li><li><a href="api-midi.html#midi-clock" class="sub">Clock</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Help</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">Questions</a></li><li><a href="api-reference.html">Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading</a></li></ul></div>
 </nav>
 <main class="main">
 
-<p class="section-eyebrow">Step 5 of 8</p>
-<h1 class="page-title">Timeline &amp; Synchronization</h1>
-<p class="page-subtitle">Why two files started together drift apart, and what to do about it. Namespace: <code>OwnaudioNET.Synchronization</code></p>
+<h1 class="page-title">Timeline and sync</h1>
 
-<p>Start two files at "the same time" and they will separate — different decoders, different buffer boundaries, different rounding. Over a few minutes it becomes an audible flam. The master clock is the cure: one shared timeline that every attached source is continuously nudged back onto.</p>
+<p class="page-subtitle">The mixer's clock, and how tracks follow it. Namespace: <code>OwnaudioNET.Synchronization</code></p>
+
+<p>All tracks of a mixer are rendered together, so they don't drift apart. To start them at the same time, use <a href="api-mixer.html#sources"><code>AddSourcePrepared</code></a>.</p>
 
 <h2 id="masterclock">MasterClock</h2>
-<p>Every <code>AudioMixer</code> owns one, and it is the single answer to "where are we". You read it for your playhead, and seek it to move everything at once.</p>
 
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p><strong>Playing file tracks are what move it.</strong> The mixer's control tick takes the furthest-along <code>FileSource</code> or <code>GroupSource</code> whose managed state is <code>Playing</code> and puts the clock there. A source that was registered but never started does not count — and a mixer carrying only <code>StreamingSource</code> or <code>InputSource</code> tracks (a click-only session, a live monitor) has no file or group track to read, so its clock sits wherever you last seeked it. Drive your own timeline in that case.</p></div>
+<p>Every mixer has a clock. Read it to find out where the song is.</p>
 
-<h3>Properties</h3>
-<div class="table-wrap"><table class="prop-table">
+<div class="table-wrap"><table>
   <thead><tr><th>Property</th><th>Type</th><th>Description</th></tr></thead>
   <tbody>
-    <tr><td><code>CurrentTimestamp</code></td><td><code>double</code></td><td>Current position in seconds.</td></tr>
-    <tr><td><code>CurrentSamplePosition</code></td><td><code>long</code></td><td>Current position in samples (lock-free read).</td></tr>
+    <tr><td><code>CurrentTimestamp</code></td><td><code>double</code></td><td>Position in seconds.</td></tr>
+    <tr><td><code>CurrentSamplePosition</code></td><td><code>long</code></td><td>Position in samples.</td></tr>
     <tr><td><code>SampleRate</code></td><td><code>int</code></td><td>Sample rate in Hz.</td></tr>
-    <tr><td><code>Channels</code></td><td><code>int</code></td><td>Channel count.</td></tr>
-    <tr><td><code>Mode</code></td><td><code>ClockMode</code></td><td><code>Realtime</code>, <code>Offline</code>, <code>NetworkServer</code>, <code>NetworkClient</code>. The network helpers set it; <code>Offline</code> is inert — see <a href="#offline-mode">below</a>.</td></tr>
-    <tr><td><code>IsNetworkControlled</code></td><td><code>bool</code></td><td>Kept for compatibility. The network sync no longer sets it — a client runs on its own clock.</td></tr>
+    <tr><td><code>Channels</code></td><td><code>int</code></td><td>Number of channels.</td></tr>
+    <tr><td><code>Mode</code></td><td><code>ClockMode</code></td><td><code>Realtime</code>, <code>NetworkServer</code> or <code>NetworkClient</code>. <a href="#offline-mode"><code>Offline</code></a> does nothing.</td></tr>
+    <tr><td><code>IsNetworkControlled</code></td><td><code>bool</code></td><td>No longer used.</td></tr>
   </tbody>
 </table></div>
 
-<h3>Methods</h3>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Seek the timeline
-mixer.MasterClock.SeekTo(double timestamp);   // position in seconds
-mixer.MasterClock.Reset();                    // seek to 0.0
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">MasterClock clock = mixer.MasterClock;
 
-// Advance manually. Nothing inside the library calls this — it is for a clock
-// you own and drive yourself, outside a mixer.
-mixer.MasterClock.Advance(int frameCount);
+double position = clock.CurrentTimestamp;
+long samples = clock.TimestampToSamplePosition(5.0);
+double seconds = clock.SamplePositionToTimestamp(240000);
 
-// Convert between units
-long   samples = mixer.MasterClock.TimestampToSamplePosition(5.0);  // 5 seconds → samples
-double seconds = mixer.MasterClock.SamplePositionToTimestamp(240000L);</code></pre></div>
+mixer.Seek(30.0);   // moves the clock and the tracks</code></pre></div>
+
+<p>The clock shows the position of the <code>FileSource</code> or <code>GroupSource</code> that is furthest along. If none is playing, it stands still. So in a session with only a metronome or a microphone you have to count the time yourself.</p>
 
 <h2 id="attach">Attaching sources</h2>
-<p><code>FileSource</code> implements both <code>IMasterClockSource</code> and <code>ISynchronizable</code>; a <code>GroupSource</code> is an <code>IMasterClockSource</code> as well, with the same start offset, seek and drift correction. You rarely call <code>AttachToClock</code> yourself: <code>AudioMixer.AddSource</code> and <code>AddSourcePrepared</code> attach every <code>IMasterClockSource</code> they register to the mixer's clock. What still matters is the order — a source has to be attached <em>before</em> <code>Play()</code>, because attaching afterwards will not undo drift that already happened. Register first, start second.</p>
 
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var mixer   = new AudioMixer(OwnaudioNet.Engine!.UnderlyingEngine, 1024);
-var vocals  = new FileSource("vocals.wav",  targetSampleRate: 48000, targetChannels: 2);
-var backing = new FileSource("backing.mp3", targetSampleRate: 48000, targetChannels: 2);
+<p>When you add a <code>FileSource</code> or a <code>GroupSource</code> to a mixer, it is attached to the clock. Set <code>StartOffset</code> before that if it should start later:</p>
 
-// 1. Optional: timeline offsets (backing starts 2.5 seconds into the session).
-//    Set this before the source is attached — attachment seeks it to clock minus offset.
-backing.StartOffset = 2.5;
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var vocals = new FileSource("vocals.wav");
+var backing = new FileSource("backing.mp3") { StartOffset = 2.5 };
 
-// 2. Register — each source is attached to mixer.MasterClock right here
-mixer.AddSource(vocals);
-mixer.AddSource(backing);
+mixer.AddSourcePrepared(vocals);
+mixer.AddSourcePrepared(backing);
+mixer.StartPreparedSources(0.0);</code></pre></div>
 
-// 3. Seek and play
-mixer.MasterClock.SeekTo(0.0);
-vocals.Seek(0);
-backing.Seek(0);
-vocals.Play();
-backing.Play();
+<p><code>AttachToClock</code> and <code>DetachFromClock</code> do the same by hand, which you only need without a mixer.</p>
 
-mixer.Start();</code></pre></div>
+<h2 id="isynchronizable">ISynchronizable</h2>
 
-<div class="callout callout-info"><div class="callout-icon">💡</div><p>If the mixer is <em>already</em> running when you add a source, <code>AddSource</code> starts it for you as well — the explicit <code>Play()</code> calls above are only needed because <code>mixer.Start()</code> comes last.</p></div>
+<p>The position of a source in samples:</p>
 
-<h3>Attaching by hand</h3>
-<p>Call <code>AttachToClock</code> directly only when the source is not going through a mixer — you drive it yourself with <code>ReadSamplesAtTime</code>, or you want it riding a clock it was not registered against. It is idempotent: it detaches first, then seeks the source to the clock's position minus its <code>StartOffset</code>.</p>
-
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">vocals.AttachToClock(mixer.MasterClock);
-bool onClock = vocals.IsAttachedToClock;   // true</code></pre></div>
-
-<h3>Detach on Stop</h3>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">vocals.Stop();
-vocals.DetachFromClock();   // allows independent playback or reuse
-
-mixer.RemoveSource(vocals.Id);
-mixer.MasterClock.SeekTo(0.0);</code></pre></div>
-
-<h2 id="isynchronizable">ISynchronizable Interface</h2>
-<p>Sources that support sample-accurate position tracking implement <code>ISynchronizable</code>. Use this for precise position display or external sync.</p>
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">if (source is ISynchronizable sync)
 {
-    long   samplePos = sync.SamplePosition;
-    double posInSec  = samplePos / (double)OwnaudioNet.Engine!.Config.SampleRate;
-
-    // Force hard resync (jumps buffer to match clock position)
-    sync.ResyncTo(targetSamplePosition);
+    long position = sync.SamplePosition;
+    sync.ResyncTo(position + 48000);
 }</code></pre></div>
 
-<h2 id="position-tracking">Accurate Position Display</h2>
-<p>Interpolate between timer ticks for smooth UI updates at 30+ FPS without polling the audio thread too often:</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">private double _lastEnginePos;
-private double _lastEnginePosAt;
+<h2 id="position-tracking">Showing the position</h2>
+
+<p>The clock is updated in steps. For a smooth playhead, add the time since the last one:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">private double _lastPosition;
+private double _lastPositionAt;
 private readonly Stopwatch _watch = Stopwatch.StartNew();
 
-// Update at 30 Hz (33ms timer)
 private void OnPositionTimer()
 {
-    double enginePos = mixer.MasterClock.CurrentTimestamp;
-    double nowSec    = _watch.Elapsed.TotalSeconds;
+    double position = mixer.MasterClock.CurrentTimestamp;
+    double now = _watch.Elapsed.TotalSeconds;
 
-    if (enginePos != _lastEnginePos)
+    if (position != _lastPosition)
     {
-        _lastEnginePos   = enginePos;
-        _lastEnginePosAt = nowSec;
+        _lastPosition = position;
+        _lastPositionAt = now;
     }
 
-    // Interpolate between engine updates
-    double displayPos = _lastEnginePos + (nowSec - _lastEnginePosAt);
-    CurrentPositionSeconds = displayPos;
+    CurrentPositionSeconds = _lastPosition + (now - _lastPositionAt);
 }</code></pre></div>
 
 <h2 id="drift-zones">Drift correction</h2>
-<p>Local playback does not need drift correction any more. Since 4.0 every track is rendered by the same native session inside one device callback, off one sample counter — they cannot separate, so there is nothing to pull back.</p>
-<p>Between machines it is the <a href="api-network.html">network sync</a> that keeps them together, and it does not touch the clock or seek single tracks: the client trims the tempo of all its timeline tracks by a few tenths of a percent, and seeks the whole mixer only when it is more than 80 ms off. See <a href="api-network.html#how">how it stays together</a>.</p>
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p><code>FileSource.SyncTolerance</code>, <code>SoftSyncTolerance</code> and <code>SoftSyncMaxTempoAdjustment</code> are still there so old code compiles (marked <code>[Obsolete]</code>), but nothing reads them: the per-source three-zone correction compared a wall-clock position that a tempo nudge could never move, and was replaced by the network sync's own controller.</p></div>
 
-<div class="callout callout-warning"><div class="callout-icon">⚠️</div><p><code>FileSource.SyncDiagnostics</code> (<code>[Obsolete]</code>) still returns a <code>SyncDiagnosticsSnapshot</code>, but in 4.x it only reports the thresholds back: <code>AdaptiveScale</code> is always <code>1.0</code>, <code>RedZoneHitsInWindow</code> always <code>0</code>, so <code>IsRelaxed</code> is never true. There is no adaptive tolerance machinery behind it any more — don't build a load indicator on it. For "is the machine keeping up", read <a href="api-mixer.html#session-load"><code>mixer.SessionLoad</code></a> instead.</p></div>
+<p>There is none within a mixer, because it isn't needed. Between computers, <a href="api-network.html">network sync</a> does it.</p>
+
+<p><code>FileSource.SyncTolerance</code>, <code>SoftSyncTolerance</code>, <code>SoftSyncMaxTempoAdjustment</code> and <code>SyncDiagnostics</code> are obsolete and do nothing. To find out whether the computer is fast enough, use <a href="api-mixer.html#session-load"><code>mixer.SessionLoad</code></a>.</p>
 
 <h2 id="offline-mode">Offline rendering</h2>
-<p>There isn't any — not since 4.0, and this is the section people arrive at expecting one.</p>
-<p><code>ClockMode.Offline</code> is still in the enum, but nothing reads it: the managed mix thread it used to steer is gone, and the rust session always renders against the device clock. Setting <code>mixer.RenderingMode = ClockMode.Offline</code> compiles, changes no behaviour, and does not make a bounce faster or more deterministic.</p>
-<p>What you actually have is two options:</p>
-<ul>
-  <li><strong>The whole mix</strong> — <a href="api-mixer.html#recording"><code>mixer.StartRecording</code></a>, which captures the master output as it plays. Real time: a four-minute song takes four minutes, master chain printed in.</li>
-  <li><strong>One source, faster than real time</strong> — pull it yourself into a <a href="api-mixer.html#wavefilewriter"><code>WaveFileWriter</code></a>. No mixer, no device, so it runs as fast as the disk allows — but also without the master chain.</li>
-</ul>
 
-<h2 id="next">Next</h2>
-<div class="card-grid">
-  <a href="api-network.html" class="card"><div class="card-icon">🌐</div><div class="card-title">6 · Network Sync</div><div class="card-desc">The same timeline, across several machines.</div></a>
-  <a href="recipes.html#render" class="card"><div class="card-icon">🍳</div><div class="card-title">Render to WAV</div><div class="card-desc">A complete bounce, and the faster single-source route.</div></a>
-  <a href="troubleshooting.html#drift" class="card"><div class="card-icon">🩺</div><div class="card-title">Still drifting?</div><div class="card-desc">What adaptive tolerance is telling you.</div></a>
-</div>
+<p>Version 4 can't render a mix faster than real time. <code>ClockMode.Offline</code> still exists but does nothing.</p>
+
+<p>To save the mix, <a href="api-mixer.html#recording">record it</a> while it plays. To convert a single file faster than that, without effects, use <a href="api-mixer.html#wavefilewriter"><code>WaveFileWriter</code></a>.</p>
 
 </main>
 </div>

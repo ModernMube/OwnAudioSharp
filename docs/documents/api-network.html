@@ -5,8 +5,8 @@
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-93P1X5V4Z5"></script>
   <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','G-93P1X5V4Z5');</script>
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Network Sync — OwnAudioSharp</title>
-  <meta name="description" content="Sample-accurate playback across multiple devices on a LAN, server and client modes.">
+  <title>Network sync - OwnAudioSharp</title>
+  <meta name="description" content="Playing the same song on several computers with OwnAudioSharp.">
   <link rel="stylesheet" href="../assets/docs.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css">
 </head>
@@ -14,40 +14,30 @@
 <nav class="topnav">
   <button id="sidebar-toggle" class="btn-icon" title="Menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
   <a class="topnav-logo" href="../index.html"><img src="../ownaudio-logo.svg" alt="OwnAudioSharp" height="24"></a>
-  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick Start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html" class="active">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
+  <ul class="topnav-links"><li><a href="../index.html">Home</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="recipes.html">Recipes</a></li><li><a href="api-core.html" class="active">API</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-reference.html">Reference</a></li></ul>
   <div class="topnav-right"><span class="badge-version" data-version="v"></span><a href="https://github.com/ModernMube/OwnAudioSharp" target="_blank" class="btn-icon" title="GitHub"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg></a><button id="theme-toggle" class="btn-icon" title="Toggle theme"></button></div>
 </nav>
 <div id="sidebar-overlay" class="sidebar-overlay"></div>
 <div class="layout">
 <nav id="sidebar" class="sidebar">
-  <div class="sidebar-section"><span class="sidebar-label">Start here</span><ul class="sidebar-nav"><li><a href="../index.html">🏠 Overview</a></li><li><a href="quickstart.html">⚡ Quick Start</a></li><li><a href="concepts.html">🧭 Core Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">Build something</span><ul class="sidebar-nav"><li><a href="recipes.html">🍳 Recipes</a></li><li><a href="recipes.html#play-file" class="sub">Play a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sound effects &amp; assets</a></li><li><a href="recipes.html#backing-player" class="sub">Multi-track player</a></li><li><a href="recipes.html#clip-lane" class="sub">Clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play / pause / stop</a></li><li><a href="recipes.html#meters" class="sub">Position &amp; meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo &amp; pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects while playing</a></li><li><a href="recipes.html#record" class="sub">Record &amp; monitor</a></li><li><a href="recipes.html#metronome" class="sub">Generate audio</a></li><li><a href="recipes.html#render" class="sub">Render to WAV</a></li><li><a href="recipes.html#bounce-source" class="sub">One source to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Multi-channel routing</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Analyze an effect</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">The API, in order</span><ul class="sidebar-nav"><li><a href="api-core.html">1 · Engine &amp; Config</a></li><li><a href="api-core.html#lifecycle" class="sub">Start &amp; shut down</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">2 · Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Sources on the bus</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master scope</a></li><li><a href="api-mixer.html#session-load" class="sub">Callback load</a></li><li><a href="api-sources.html">3 · Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">From a stream</a></li><li><a href="api-sources.html#waveform" class="sub">Waveform data</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">4 · Effects &amp; VST3</a></li><li><a href="api-effects.html#all-effects" class="sub">The effect list</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">VST3 plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Effect analysis</a></li><li><a href="api-sync.html">5 · Timeline &amp; Sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#drift-zones" class="sub">Drift correction</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline render</a></li><li><a href="api-network.html">6 · Network Sync</a></li><li><a href="api-advanced.html">7 · Analysis &amp; Mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-midi.html">8 · MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving MIDI</a></li><li><a href="api-midi.html#sending" class="sub">Sending MIDI</a></li><li><a href="api-midi.html#midi-file" class="sub">MIDI files</a></li><li><a href="api-midi.html#midi-clock" class="sub">MIDI clock</a></li></ul></div>
-  <div class="sidebar-section"><span class="sidebar-label">When it breaks</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">🩺 Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">FAQ</a></li><li><a href="api-reference.html">📋 Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading rules</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Getting started</span><ul class="sidebar-nav"><li><a href="../index.html">Overview</a></li><li><a href="quickstart.html">Quick start</a></li><li><a href="concepts.html">Concepts</a></li><li><a href="concepts.html#glossary" class="sub">Glossary</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Recipes</span><ul class="sidebar-nav"><li><a href="recipes.html">All recipes</a></li><li><a href="recipes.html#play-file" class="sub">Playing a file</a></li><li><a href="recipes.html#sound-effects" class="sub">Sounds from resources</a></li><li><a href="recipes.html#backing-player" class="sub">Several tracks</a></li><li><a href="recipes.html#clip-lane" class="sub">Several clips on one track</a></li><li><a href="recipes.html#transport" class="sub">Play, pause and stop</a></li><li><a href="recipes.html#meters" class="sub">Position and level meters</a></li><li><a href="recipes.html#tempo-pitch" class="sub">Tempo and pitch</a></li><li><a href="recipes.html#fx-live" class="sub">Effects during playback</a></li><li><a href="recipes.html#record" class="sub">Recording a microphone</a></li><li><a href="recipes.html#metronome" class="sub">Metronome</a></li><li><a href="recipes.html#render" class="sub">Saving the mix</a></li><li><a href="recipes.html#bounce-source" class="sub">Converting to WAV</a></li><li><a href="recipes.html#multichannel-routing" class="sub">Separate outputs</a></li><li><a href="recipes.html#fx-analyzer" class="sub">Spectrum of an effect</a></li><li><a href="recipes.html#devices" class="sub">Choosing a device</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">API</span><ul class="sidebar-nav"><li><a href="api-core.html">Engine</a></li><li><a href="api-core.html#lifecycle" class="sub">Lifecycle</a></li><li><a href="api-core.html#audioconfig" class="sub">AudioConfig</a></li><li><a href="api-core.html#devices" class="sub">Devices</a></li><li><a href="api-core.html#logging" class="sub">Logging</a></li><li><a href="api-mixer.html">Mixer</a></li><li><a href="api-mixer.html#sources" class="sub">Adding sources</a></li><li><a href="api-mixer.html#one-shots" class="sub">One-shots</a></li><li><a href="api-mixer.html#master-effects" class="sub">Master effects</a></li><li><a href="api-mixer.html#recording" class="sub">Recording</a></li><li><a href="api-mixer.html#master-scope" class="sub">Master effect channels</a></li><li><a href="api-mixer.html#session-load" class="sub">Audio thread load</a></li><li><a href="api-sources.html">Sources</a></li><li><a href="api-sources.html#filesource" class="sub">FileSource</a></li><li><a href="api-sources.html#filesource-stream" class="sub">Streams</a></li><li><a href="api-sources.html#waveform" class="sub">Waveforms</a></li><li><a href="api-sources.html#samplesource" class="sub">SampleSource</a></li><li><a href="api-sources.html#groupsource" class="sub">GroupSource</a></li><li><a href="api-sources.html#streamingsource" class="sub">StreamingSource</a></li><li><a href="api-sources.html#inputsource" class="sub">InputSource</a></li><li><a href="api-sources.html#channel-routing" class="sub">Channel routing</a></li><li><a href="api-effects.html">Effects and plugins</a></li><li><a href="api-effects.html#all-effects" class="sub">List of effects</a></li><li><a href="api-effects.html#smartmaster" class="sub">SmartMaster</a></li><li><a href="api-effects.html#vst3" class="sub">Plugins</a></li><li><a href="api-effects.html#analysis" class="sub">Analyzing effects</a></li><li><a href="api-sync.html">Timeline and sync</a></li><li><a href="api-sync.html#masterclock" class="sub">MasterClock</a></li><li><a href="api-sync.html#offline-mode" class="sub">Offline rendering</a></li><li><a href="api-network.html">Network sync</a></li><li><a href="api-advanced.html">Analysis and mastering</a></li><li><a href="api-advanced.html#chord-detection" class="sub">Chord detection</a></li><li><a href="api-advanced.html#mt3" class="sub">MT3 transcription</a></li><li><a href="api-advanced.html#matchering" class="sub">Matchering</a></li><li><a href="api-midi.html">MIDI</a></li><li><a href="api-midi.html#receiving" class="sub">Receiving</a></li><li><a href="api-midi.html#sending" class="sub">Sending</a></li><li><a href="api-midi.html#midi-file" class="sub">Files</a></li><li><a href="api-midi.html#midi-clock" class="sub">Clock</a></li></ul></div>
+  <div class="sidebar-section"><span class="sidebar-label">Help</span><ul class="sidebar-nav"><li><a href="troubleshooting.html">Troubleshooting</a></li><li><a href="troubleshooting.html#faq" class="sub">Questions</a></li><li><a href="api-reference.html">Reference</a></li><li><a href="api-reference.html#architecture" class="sub">Architecture</a></li><li><a href="api-reference.html#events" class="sub">Events</a></li><li><a href="api-reference.html#enumerations" class="sub">Enumerations</a></li><li><a href="api-reference.html#threading" class="sub">Threading</a></li></ul></div>
 </nav>
 <main class="main">
 
-<p class="section-eyebrow">Step 6 of 8</p>
-<h1 class="page-title">Network Synchronization</h1>
-<p class="page-subtitle">One timeline, several machines, under 5 ms apart. Namespace: <code>OwnaudioNET</code></p>
+<h1 class="page-title">Network sync</h1>
 
-<p>One device is the server, the others are clients. Every client plays its <em>own</em> copy of the audio on its own clock, like a standalone player, and follows the server's transport: when the server plays, the client goes in where the server is; when it stops, the client stops where it stands; when it jumps, the client jumps after it. What the network adds is a tiny tempo trim (at most ±0.5%) that keeps the two <em>heard</em> positions together, and — rarely — one seek when they get more than 80 ms apart.</p>
+<p class="page-subtitle">Playing the same song on several computers. Namespace: <code>OwnaudioNET</code></p>
 
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>The network never writes the client's clock. Losing the server is just a trim of 1.0 — nothing jumps, and with <code>allowOfflinePlayback</code> the music simply plays on. Create and start the <code>AudioMixer</code> <em>before</em> starting the server or client; the timeline tracks it follows are the mixer's <code>FileSource</code> and <code>GroupSource</code> sources.</p></div>
+<p>One computer is the server and the others are clients. Each of them has its own copy of the files. No audio is sent over the network, only the position. When the server plays, stops or seeks, the clients do the same.</p>
 
-<h2 id="how">How it stays together</h2>
-<ul>
-  <li><strong>Heard position, not rendered.</strong> Both sides compare the song position coming out of the speaker — the rendered position minus the device buffer and driver latency — so two machines with different buffer sizes don't sit a constant 20 ms apart.</li>
-  <li><strong>Clock offset, NTP style.</strong> The client pings twice a second; only the three fastest of the last 20 round trips count, since a slow trip was queued somewhere and queueing is never symmetric. All timestamps are monotonic, never the wall clock.</li>
-  <li><strong>Smoothed positions.</strong> The server sends its position 20 times a second while playing (once a second stopped, at once on a jump). A line through the last 1.5 s of readings hides the device-block steps on both sides.</li>
-  <li><strong>Trim, then seek.</strong> Nothing happens inside 3 ms. Above that the tempo is trimmed in proportion (a gap closes in about 4 s); only two readings in a row over 80 ms cause a seek, followed by 1.5 s of rest.</li>
-</ul>
+<h2 id="server">Server</h2>
 
-<h2 id="server">Server Mode</h2>
-<p>The server answers the clients' pings, sends them its heard position, and announces itself once a second on each network card's broadcast address (port + 1) so clients can find it. Control playback on the server as usual — the clients follow.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Prerequisites: Initialize + Start + Create AudioMixer
-await OwnaudioNet.InitializeAsync();
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">await OwnaudioNet.InitializeAsync();
 OwnaudioNet.Start();
+
 var mixer = new AudioMixer(OwnaudioNet.Engine!.UnderlyingEngine);
 mixer.Start();
 
@@ -56,87 +46,73 @@ mixer.AddSource(track);
 
 await OwnaudioNet.StartNetworkSyncServerAsync(port: 9876);
 
-// From this point, control playback normally — clients follow play, pause, stop and seek:
-track.Play();
-mixer.Seek(42.0);
+mixer.Seek(42.0);   // the clients follow</code></pre></div>
 
-OwnaudioNet.StopNetworkSync();</code></pre></div>
+<p>Create and start the mixer first, also on the client. A server can have up to 64 clients.</p>
 
-<h2 id="client">Client Mode</h2>
-<p>The client loads the same song on its side and leaves the transport to the server. It does not need to call <code>Play()</code>.</p>
+<h2 id="client">Client</h2>
+
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">await OwnaudioNet.InitializeAsync();
 OwnaudioNet.Start();
+
 var mixer = new AudioMixer(OwnaudioNet.Engine!.UnderlyingEngine);
 mixer.Start();
 
-var clientTrack = new FileSource("backing.mp3");
-mixer.AddSource(clientTrack);
+mixer.AddSource(new FileSource("backing.mp3"));
 
 await OwnaudioNet.StartNetworkSyncClientAsync(
-    serverAddress: null,             // null = find the server by its announcement, or "192.168.1.100"
+    serverAddress: null,
     port: 9876,
-    allowOfflinePlayback: true);     // keep playing if the server is lost</code></pre></div>
+    allowOfflinePlayback: true);</code></pre></div>
 
-<div class="callout callout-info"><div class="callout-icon">ℹ️</div><p>The trim needs the Rust-native chain (the default): it rides on the native tracks' tempo, on top of whatever <code>Tempo</code> you set. <code>source.Tempo</code> itself never shows it.</p></div>
+<p>With <code>null</code> as the address, it looks for a server on the local network. You don't have to start playback; the client waits for the server.</p>
 
-<h2 id="stop">Stop Network Sync</h2>
+<h2 id="stop">Stopping</h2>
+
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">OwnaudioNet.StopNetworkSync();</code></pre></div>
 
-<h2 id="events">Events &amp; commands</h2>
-<p>Transport needs no messages. Anything else the clients should do — a tempo change, a song change — the server sends with <code>BroadcastCommand</code>; each command is sent three times and arrives once.</p>
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">// Client
-OwnaudioNet.NetworkSyncConnectionChanged += (_, e) =>
-    Console.WriteLine($"Network sync state: {e.OldState} → {e.NewState}");
+<h2 id="api-params">Parameters</h2>
 
-OwnaudioNet.NetworkSyncCommandReceived += (_, e) =>
+<div class="table-wrap"><table>
+  <thead><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
+  <tbody>
+    <tr><td><code>port</code></td><td><code>int</code></td><td><code>9876</code></td><td>UDP port of the server. Port + 1 is used for finding the server.</td></tr>
+    <tr><td><code>serverAddress</code></td><td><code>string?</code></td><td><code>null</code></td><td>Name or IP address of the server.</td></tr>
+    <tr><td><code>allowOfflinePlayback</code></td><td><code>bool</code></td><td><code>true</code></td><td>Whether the client plays on when it loses the server. With <code>false</code> it pauses.</td></tr>
+    <tr><td><code>useLocalTimeOnly</code></td><td><code>bool</code></td><td><code>true</code></td><td>No longer used.</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="events">Events and commands</h2>
+
+<p>Only playback is synchronized. For anything else, like another song or tempo, send a command from the server:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var tempo = NetworkSyncProtocol.CreateTempoCommand(0, 1.05f, useSmooth: false);
+OwnaudioNet.BroadcastCommand(ref tempo);</code></pre></div>
+
+<p>On the client:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">OwnaudioNet.NetworkSyncCommandReceived += (_, e) =&gt;
 {
     if (e.Command.Type == NetworkSyncProtocol.CommandType.Tempo)
-        clientTrack.Tempo = e.Command.TempoValue;   // raised on a sync thread
+        clientTrack.Tempo = e.Command.TempoValue;
 };
 
-// Server
-var tempo = NetworkSyncProtocol.CreateTempoCommand(0, 1.05f, useSmooth: false);
-OwnaudioNet.BroadcastCommand(ref tempo);
+OwnaudioNet.NetworkSyncConnectionChanged += (_, e) =&gt;
+    Console.WriteLine($"{e.OldState} -&gt; {e.NewState}");</code></pre></div>
 
-// Either side
-var status = OwnaudioNet.GetNetworkSyncStatus();
-Console.WriteLine($"{status.ConnectionState}, one-way {status.AverageLatency:F1} ms, off by {status.SyncDrift:F1} ms");</code></pre></div>
-<p>A following client also writes one <code>[NetSync]</code> log line a minute — average and worst gap, the share within 5 ms, trims, seeks, jitter and round trip.</p>
+<p>The events are raised on a background thread.</p>
 
-<h2 id="use-cases">Use Cases</h2>
-<div class="card-grid">
-  <div class="card"><div class="card-icon">🎤</div><div class="card-title">Live Performance</div><div class="card-desc">Backing track server controls the click track; musicians' tablets follow automatically.</div></div>
-  <div class="card"><div class="card-icon">🔊</div><div class="card-title">Multi-Room Audio</div><div class="card-desc">One server controls multiple zone players across a venue.</div></div>
-  <div class="card"><div class="card-icon">🎧</div><div class="card-title">DJ Setup</div><div class="card-desc">Sync two machines for seamless handoffs or redundant playback.</div></div>
-  <div class="card"><div class="card-icon">🏛️</div><div class="card-title">Installation Art</div><div class="card-desc">Synchronized audio-visual installations with multiple playback nodes.</div></div>
-</div>
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var status = OwnaudioNet.GetNetworkSyncStatus();
+Console.WriteLine($"{status.ConnectionState}, latency {status.AverageLatency:F1} ms, drift {status.SyncDrift:F1} ms");</code></pre></div>
 
-<h2 id="api-params">API Parameters</h2>
-<h3>StartNetworkSyncServerAsync</h3>
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
-  <tbody>
-    <tr><td><code>port</code></td><td><code>int</code></td><td><code>9876</code></td><td>UDP port the clients ping; announcements go to port + 1.</td></tr>
-    <tr><td><code>useLocalTimeOnly</code></td><td><code>bool</code></td><td><code>true</code></td><td>Kept for compatibility, no effect — the sync never needs the internet.</td></tr>
-  </tbody>
-</table></div>
+<h2 id="how">How it works</h2>
 
-<h3>StartNetworkSyncClientAsync</h3>
-<div class="table-wrap"><table class="prop-table">
-  <thead><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
-  <tbody>
-    <tr><td><code>serverAddress</code></td><td><code>string?</code></td><td><code>null</code></td><td>Server host or IP address. <code>null</code> = find it by its announcements.</td></tr>
-    <tr><td><code>port</code></td><td><code>int</code></td><td><code>9876</code></td><td>The server's UDP port. The client itself binds a free port.</td></tr>
-    <tr><td><code>allowOfflinePlayback</code></td><td><code>bool</code></td><td><code>true</code></td><td>Keep playing when the server is lost; <code>false</code> pauses.</td></tr>
-  </tbody>
-</table></div>
+<p>Both sides compare the position you hear, so the latency of the sound card doesn't matter. The client measures the delay of the network twice a second and uses the fastest of the last 20 measurements. The server sends its position 20 times a second while it plays.</p>
 
-<h2 id="next">Next</h2>
-<div class="card-grid">
-  <a href="api-advanced.html" class="card"><div class="card-icon">🧠</div><div class="card-title">7 · Analysis &amp; Mastering</div><div class="card-desc">Chords, transcription, reference mastering.</div></a>
-  <a href="api-sync.html" class="card"><div class="card-icon">⏱️</div><div class="card-title">5 · Timeline &amp; Sync</div><div class="card-desc">The local clock this is built on.</div></a>
-  <a href="troubleshooting.html" class="card"><div class="card-icon">🩺</div><div class="card-title">Troubleshooting</div><div class="card-desc">When clients won't find the server.</div></a>
-</div>
+<p>If the client is more than 3 ms off, it changes its tempo by up to 0.5 % until it has caught up, usually in a few seconds. This doesn't show in <code>source.Tempo</code>. If it is more than 80 ms off, it seeks.</p>
+
+<p>Once a minute the client writes a line starting with <code>[NetSync]</code> to the log, with the average and the largest difference.</p>
 
 </main>
 </div>
