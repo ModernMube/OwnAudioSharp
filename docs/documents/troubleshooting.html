@@ -76,7 +76,11 @@ Console.WriteLine(mixer.SessionLoad);</code></pre></div>
 
 <h2 id="device-lost">The device was unplugged</h2>
 
-<p>Playback stops and the mixer raises <code>StreamFaulted</code>. The engine doesn't switch to another device by itself, so you have to <a href="recipes.html#devices">restart it</a>.</p>
+<p>The mixer raises <code>StreamFaulted</code> and playback goes on with the system's default device after a second or two. When the device you chose in <code>OutputDeviceId</code> is plugged in again, the engine goes back to it.</p>
+
+<p>If it shouldn't play on another device, set <code>FallbackToDefaultOnDisconnect</code> to <code>false</code> in the <a href="api-core.html#audioconfig">AudioConfig</a>. Then it is silent until the device is back. Meanwhile the <code>Status</code> of <code>OwnaudioNet.Engine.UnderlyingEngine</code> is <code>DeviceDisconnected</code>.</p>
+
+<p>On ASIO, or if you have to choose the device yourself, <a href="recipes.html#devices">restart the engine</a>.</p>
 
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.StreamFaulted += (_, e) =&gt;
 {

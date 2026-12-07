@@ -65,7 +65,7 @@ Turning the plugin off sets `Enabled` and doesn't remove it, so the latency stay
 
 First the mixer is disposed, which also disposes the master effects, then the engine, the plugin host and the sources.
 
-If the output device is unplugged, `AudioMixer.StreamFaulted` stops playback.
+If the output device is unplugged, `AudioMixer.StreamFaulted` stops playback. After that it plays on the default device.
 
 ---
 

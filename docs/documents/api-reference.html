@@ -53,13 +53,16 @@
     <tr><td><code>SourceError</code></td><td><code>AudioMixer</code></td><td><code>AudioErrorEventArgs</code></td><td>One of its sources has failed.</td></tr>
     <tr><td><code>JumpTaken</code></td><td><code>AudioMixer</code></td><td><code>JumpTakenEventArgs</code></td><td>A <a href="api-mixer.html#jumps">planned jump or stop</a> happened or was too late.</td></tr>
     <tr><td><code>StreamFaulted</code></td><td><code>AudioMixer</code></td><td><code>AudioStreamFaultEventArgs</code></td><td>A device has failed.</td></tr>
+    <tr><td><code>PositionChanged</code></td><td>Sources</td><td><code>EventArgs</code></td><td>The position has changed, at most 20 times a second.</td></tr>
+    <tr><td><code>DeviceStateChanged</code></td><td><code>OwnaudioNet.Engine</code></td><td><code>AudioDeviceStateChangedEventArgs</code></td><td>A device was plugged in or removed.</td></tr>
+    <tr><td><code>OutputDeviceChanged</code> / <code>InputDeviceChanged</code></td><td><code>OwnaudioNet.Engine</code></td><td><code>AudioDeviceChangedEventArgs</code></td><td>The device in use has changed.</td></tr>
     <tr><td><code>BufferUnderrun</code></td><td><code>OwnaudioNet.Engine</code></td><td><code>BufferUnderrunEventArgs</code></td><td>Samples from <code>Send</code> arrived too late.</td></tr>
     <tr><td><code>NetworkSyncConnectionChanged</code></td><td><code>OwnaudioNet</code></td><td><code>ConnectionStateChangedEventArgs</code></td><td>The connection was made or lost.</td></tr>
     <tr><td><code>NetworkSyncCommandReceived</code></td><td><code>OwnaudioNet</code></td><td><code>CommandReceivedEventArgs</code></td><td>The client received a <a href="api-network.html#events">command</a>.</td></tr>
   </tbody>
 </table></div>
 
-<p>The device events of the engine (<code>OutputDeviceChanged</code>, <code>InputDeviceChanged</code>, <code>DeviceStateChanged</code>) are never raised. Neither are <code>PositionChanged</code> during mixer playback and <code>TrackDropout</code>.</p>
+<p><code>TrackDropout</code> is never raised.</p>
 
 <h3 id="event-args">Event arguments</h3>
 
@@ -69,6 +72,8 @@
     <tr><td><code>AudioStateChangedEventArgs</code></td><td><code>OldState</code>, <code>NewState</code>, <code>Timestamp</code></td></tr>
     <tr><td><code>AudioErrorEventArgs</code></td><td><code>Message</code>, <code>Exception</code>, <code>Timestamp</code></td></tr>
     <tr><td><code>BufferUnderrunEventArgs</code></td><td><code>MissedFrames</code>, <code>Position</code>, <code>Timestamp</code></td></tr>
+    <tr><td><code>AudioDeviceStateChangedEventArgs</code></td><td><code>DeviceId</code>, <code>NewState</code>, <code>DeviceInfo</code></td></tr>
+    <tr><td><code>AudioDeviceChangedEventArgs</code></td><td><code>OldDeviceId</code>, <code>NewDeviceId</code>, <code>NewDeviceInfo</code></td></tr>
     <tr><td><code>AudioStreamFaultEventArgs</code></td><td><code>Kind</code> (<code>DeviceNotAvailable</code> or <code>BackendSpecific</code>), <code>Direction</code> (<code>Output</code> or <code>Input</code>), <code>ErrorCount</code>, <code>EventTimestamp</code></td></tr>
   </tbody>
 </table></div>
@@ -79,9 +84,9 @@
   <thead><tr><th>Type</th><th>Values</th></tr></thead>
   <tbody>
     <tr><td><code>AudioState</code></td><td><code>Stopped</code>, <code>Playing</code>, <code>Paused</code>, <code>EndOfStream</code>, <code>Error</code></td></tr>
-    <tr><td><code>EngineStatus</code></td><td><code>Idle</code>, <code>Running</code>, <code>Error</code>. <code>DeviceDisconnected</code> isn't used.</td></tr>
+    <tr><td><code>EngineStatus</code></td><td><code>Idle</code>, <code>Running</code>, <code>DeviceDisconnected</code>, <code>Error</code></td></tr>
     <tr><td><code>ClockMode</code></td><td><code>Realtime</code>, <code>NetworkServer</code>, <code>NetworkClient</code>. <code>Offline</code> isn't used.</td></tr>
-    <tr><td><code>EngineHostType</code></td><td><code>None</code> (the system's default), <code>WASAPI</code>, <code>ASIO</code>, <code>COREAUDIO</code>, <code>ALSA</code>, <code>AAUDIO</code>. The others are treated as <code>None</code>.</td></tr>
+    <tr><td><code>EngineHostType</code></td><td><code>None</code> (the system's default), <code>WASAPI</code>, <code>ASIO</code>, <code>COREAUDIO</code>, <code>ALSA</code>, <code>AAUDIO</code>. The others are obsolete and treated as <code>None</code>.</td></tr>
   </tbody>
 </table></div>
 

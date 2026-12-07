@@ -76,10 +76,11 @@ source.Dispose();</code></pre></div>
   <tbody>
     <tr><td><code>StateChanged</code></td><td><code>AudioStateChangedEventArgs</code></td><td><code>State</code> has changed.</td></tr>
     <tr><td><code>Error</code></td><td><code>AudioErrorEventArgs</code></td><td>Playback has failed.</td></tr>
+    <tr><td><code>PositionChanged</code></td><td><code>EventArgs</code></td><td><code>Position</code> has changed, at most 20 times a second.</td></tr>
   </tbody>
 </table></div>
 
-<p>There is no event for the position. Read <code>Position</code> from a timer.</p>
+<p><code>PositionChanged</code> is raised while the source plays on a mixer, and not on the UI thread. Reading <code>Position</code> from a timer works too.</p>
 
 <h2 id="filesource">FileSource</h2>
 
@@ -99,7 +100,7 @@ source.StateChanged += (_, e) =&gt;
 
 mixer.AddSource(source);</code></pre></div>
 
-<p>On a mixer, the file is converted to the mixer's sample rate. The <code>targetSampleRate</code> (48000) and <code>targetChannels</code> (2) parameters of the constructor set the format of <code>Config</code> and <code>ReadSamples</code>.</p>
+<p>On a mixer, the file is converted to the mixer's sample rate. The <code>targetSampleRate</code> (48000) and <code>targetChannels</code> (2) parameters of the constructor set the format of <code>Config</code> and <code>ReadSamples</code>. <code>targetChannels: 1</code> also plays the file in mono.</p>
 
 <div class="table-wrap"><table>
   <thead><tr><th>Property</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
@@ -283,7 +284,7 @@ int available = OwnaudioNet.Engine!.ActualInputChannels;</code></pre></div>
 
 <p>You can change it during playback. If it is <code>null</code>, the source takes the first inputs; a mono microphone is heard on both sides.</p>
 
-<p>All of them use the same input device. If it is unplugged, they all go silent and the mixer raises <a href="api-mixer.html#events"><code>StreamFaulted</code></a>.</p>
+<p>All of them use the same input device. If it is unplugged, the mixer raises <a href="api-mixer.html#events"><code>StreamFaulted</code></a> and they <a href="troubleshooting.html#device-lost">go on with the default input</a>.</p>
 
 <h2 id="sourcewitheffects">SourceWithEffects</h2>
 
@@ -339,7 +340,7 @@ click.RouteTo(new[] { -1, -1, 0, 0 }, new[] { 1f, 1f, 0.5f, 0.5f });</code></pre
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var song = new FileSource("song.flac") { DecodeChannels = 2 };
 mixer.AddSource(song);</code></pre></div>
 
-<p>With 1, a stereo file is mixed down to mono. A mono file in more channels is the same in all of them.</p>
+<p>With 1, a stereo file is mixed down to mono and played on the first two outputs, unless you route it elsewhere. A mono file in more channels is the same in all of them.</p>
 
 </main>
 </div>

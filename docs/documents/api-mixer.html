@@ -41,7 +41,7 @@ OwnaudioNet.Start();
 var mixer = new AudioMixer(OwnaudioNet.Engine!.UnderlyingEngine);
 mixer.Start();</code></pre></div>
 
-<p>The optional <code>bufferSizeInFrames</code> parameter (512) sets how often the meters and the clock are updated. The size of the audio buffer is <code>AudioConfig.BufferSize</code>.</p>
+<p>The optional <code>bufferSizeInFrames</code> parameter isn't used any more. The size of the audio buffer is <code>AudioConfig.BufferSize</code>.</p>
 
 <p><code>AudioMixer.Create(OwnaudioNet.Engine!)</code> does the same.</p>
 
@@ -77,7 +77,7 @@ mixer.Dispose();</code></pre></div>
 
 <h2 id="sources">Adding sources</h2>
 
-<p>Start the mixer first; <code>AddSource</code> then also starts the source. If you do it the other way round you will hear the source, but its <code>State</code> stays <code>Stopped</code> and the clock doesn't move.</p>
+<p>On a running mixer <code>AddSource</code> also starts the source. Sources added before <code>Start</code> start with the mixer, except for an <code>InputSource</code> or a <code>StreamingSource</code>, which needs its own <code>Play</code>.</p>
 
 <p>To start several sources at the same time, add them with <code>AddSourcePrepared</code>:</p>
 
@@ -274,7 +274,7 @@ mixer.ResetSessionLoad();</code></pre></div>
     <tr><td><code>PlaybackEnded</code></td><td><code>EventArgs</code></td><td>All sources have ended.</td></tr>
     <tr><td><code>SourceError</code></td><td><code>AudioErrorEventArgs</code></td><td>A source has failed.</td></tr>
     <tr><td><code>JumpTaken</code></td><td><code>JumpTakenEventArgs</code></td><td>A <a href="#jumps">planned jump or stop</a> happened, or was too late.</td></tr>
-    <tr><td><code>StreamFaulted</code></td><td><code>AudioStreamFaultEventArgs</code></td><td>The output or the input device has failed, usually because it was unplugged. <code>Direction</code> says which.</td></tr>
+    <tr><td><code>StreamFaulted</code></td><td><code>AudioStreamFaultEventArgs</code></td><td>The output or the input device has failed, usually because it was unplugged. <code>Direction</code> says which. The engine then tries to <a href="troubleshooting.html#device-lost">switch to another device</a>.</td></tr>
   </tbody>
 </table></div>
 

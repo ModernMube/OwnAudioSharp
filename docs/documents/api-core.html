@@ -151,7 +151,17 @@ List&lt;AudioDeviceInfo&gt; inputs = await OwnaudioNet.GetInputDevicesAsync();
 var device = outputs.First(d =&gt; d.Name.Contains("Focusrite"));
 config.OutputDeviceId = device.DeviceId;</code></pre></div>
 
-<p><code>GetOutputDevices</code> and <code>GetInputDevices</code> are the synchronous versions. The engine doesn't watch for new devices, so list them again when the user opens your settings.</p>
+<p><code>GetOutputDevices</code> and <code>GetInputDevices</code> are the synchronous versions.</p>
+
+<p>If a device is unplugged while it plays, the engine <a href="troubleshooting.html#device-lost">switches to the system default</a>. To hear about devices that come and go, subscribe to the engine's events:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">OwnaudioNet.Engine!.DeviceStateChanged += (_, e) =&gt;
+    Console.WriteLine($"{e.DeviceInfo.Name}: {e.NewState}");   // Active or NotPresent
+
+OwnaudioNet.Engine!.OutputDeviceChanged += (_, e) =&gt;
+    Console.WriteLine($"now playing on {e.NewDeviceInfo.Name}");</code></pre></div>
+
+<p><code>InputDeviceChanged</code> is the same for recording. The engine checks the list once a second while one of these has a handler, only for the directions that are enabled, and not on ASIO. <code>PauseDeviceMonitoring</code> and <code>ResumeDeviceMonitoring</code> turn the check off and on. The handlers don't run on the UI thread.</p>
 
 <h4>AudioDeviceInfo</h4>
 
@@ -253,7 +263,8 @@ AudioMixer? active = OwnaudioNet.GetRegisteredAudioMixer();</code></pre></div>
     <tr><td><code>EnableInput</code></td><td><code>bool</code></td><td><code>false</code></td><td>Enable audio input (recording / microphone).</td></tr>
     <tr><td><code>OutputDeviceId</code></td><td><code>string?</code></td><td><code>null</code></td><td>Output device ID from <code>AudioDeviceInfo.DeviceId</code>. <code>null</code> = system default.</td></tr>
     <tr><td><code>InputDeviceId</code></td><td><code>string?</code></td><td><code>null</code></td><td>Input device ID. <code>null</code> = system default.</td></tr>
-    <tr><td><code>HostType</code></td><td><code>EngineHostType</code></td><td><code>None</code></td><td><code>WASAPI</code>, <code>ASIO</code>, <code>COREAUDIO</code>, <code>ALSA</code> or <code>AAUDIO</code>. <code>None</code>, and the other values in the enum, use the system's default.</td></tr>
+    <tr><td><code>HostType</code></td><td><code>EngineHostType</code></td><td><code>None</code></td><td><code>WASAPI</code>, <code>ASIO</code>, <code>COREAUDIO</code>, <code>ALSA</code> or <code>AAUDIO</code>. <code>None</code> uses the system's default. So do the other values in the enum, which are obsolete.</td></tr>
+    <tr><td><code>FallbackToDefaultOnDisconnect</code></td><td><code>bool</code></td><td><code>true</code></td><td>What to do when the <a href="troubleshooting.html#device-lost">device is unplugged</a>. <code>false</code> waits for it to come back.</td></tr>
   </tbody>
 </table></div>
 
