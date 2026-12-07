@@ -21,7 +21,7 @@
     <PackageProjectUrl>https://github.com/ModernMube/OwnAudioSharp</PackageProjectUrl>
     <RepositoryUrl>https://github.com/ModernMube/OwnAudioSharp</RepositoryUrl>
     <PackageTags>audio;android;ios;mobile</PackageTags>
-    <Version>4.0.13</Version>
+    <Version>4.0.14-preview.1</Version>
   </PropertyGroup>
 
   <PropertyGroup>
