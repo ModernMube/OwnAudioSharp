@@ -99,7 +99,7 @@ public sealed partial class AudioMixer
         if (track is null)
             return;
 
-        OutputRoute? _current = _resolve<BaseAudioSource>(source)?.OutputRoute;
+        OutputRoute? _current = WantedRoute(_resolve<BaseAudioSource>(source));
 
         if (_current is null && !_rustAppliedRoutes.ContainsKey(key))
             return;
@@ -113,6 +113,20 @@ public sealed partial class AudioMixer
             track.SetOutputRoute(_current.SourceForChannel, _current.Gains ?? ReadOnlySpan<float>.Empty);
 
         _rustAppliedRoutes[key] = _current is null ? null : new OutputRoute(_current.SourceForChannel, _current.Gains);
+    }
+
+    private static readonly OutputRoute _monoRoute = new OutputRoute(new int[] { 0, 0 });
+
+    /// <summary>
+    /// The source's own route, or the front pair for a mono file nobody routed — a track that
+    /// narrow would only reach the left side by itself.
+    /// </summary>
+    internal OutputRoute? WantedRoute(BaseAudioSource? source)
+    {
+        if (source is null || source.OutputRoute is not null || source.OutputChannelMapping is not null)
+            return source?.OutputRoute;
+
+        return source is FileSource { DecodeChannels: 1 } && _config.Channels > 1 ? _monoRoute : null;
     }
 
     /// <summary>

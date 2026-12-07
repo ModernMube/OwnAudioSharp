@@ -279,6 +279,7 @@ public partial class FileSource : BaseAudioSource, ISynchronizable, IMasterClock
         _rustNative = OwnaudioNET.Engine.RustNativeChain.Enabled;
 
         _decoder = AudioDecoderFactory.Create(filePath, targetSampleRate, targetChannels);
+        if (targetChannels == 1) DecodeChannels = 1;
         _streamInfo = _decoder.StreamInfo;
 
         _config = new AudioConfig

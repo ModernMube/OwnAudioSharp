@@ -1239,10 +1239,12 @@ impl Track {
                             continue;
                         };
                         // Pan follows the SOURCE channel, so a routed left/right channel keeps
-                        // its weight wherever on the bus it lands.
-                        let ch_pan = if src == 0 {
+                        // its weight wherever on the bus it lands. A mono track has no right
+                        // of its own, there the sides of the destination pairs count.
+                        let side = if src_ch == 1 { dst % 2 } else { src };
+                        let ch_pan = if side == 0 {
                             pan_l
-                        } else if src == 1 {
+                        } else if side == 1 {
                             pan_r
                         } else {
                             1.0
@@ -1689,6 +1691,27 @@ mod tests {
                 "no route, no reach past the source"
             );
         }
+    }
+
+    #[test]
+    fn mono_track_fanned_out_to_a_pair_pans_across_it() {
+        let mut track = Track::new(35, 48_000.0, 2, 64);
+        track.set_source(Some(Box::new(ConstSource(0.5))));
+        track.shared.set_state(TrackState::Playing);
+        track.shared.set_source_channels(1);
+        track.shared.set_output_route(&[0, 0], None);
+
+        let mut out = vec![0.0f32; 8];
+        track.process_additive(&mut out, 2);
+        assert!(out.iter().all(|&s| s == 0.5), "centred mono, got {out:?}");
+
+        track.shared.set_pan(1.0);
+        for _ in 0..2000 {
+            out.fill(0.0);
+            track.process_additive(&mut out, 2);
+        }
+        let (l, r) = (out[6], out[7]);
+        assert!(l.abs() < 1e-3 && r > 0.5, "hard right, got {l} / {r}");
     }
 
     #[test]

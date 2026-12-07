@@ -36,9 +36,29 @@ public sealed partial class AudioMixer
         _pauseEvent.Set();
 
         _startRustOutput();
+        _followNativeStart();
         _startRustSyncTick();
 
         Log.Info($"[Mixer] Started ({(_rustNative ? "rust-native" : "managed")}), {_sources.Count} sources");
+    }
+
+    /// <summary>
+    /// The native start sets every track of the session going, so the sources have to say
+    /// Playing too — the clock only follows those that do. A live input or a stream stays as
+    /// its owner left it, nothing is heard of those before their own Play().
+    /// </summary>
+    private void _followNativeStart()
+    {
+        if (_rustOutputStream is null) return;
+
+        foreach (var source in _sources.Values)
+        {
+            if (source.State is not (AudioState.Stopped or AudioState.Paused) || !FollowsTransport(source)) continue;
+            if (_resolve<BaseAudioSource>(source) is not (FileSource or GroupSource or SampleSource)) continue;
+
+            try { source.Play(); }
+            catch (Exception ex) { Log.Error($"[Mixer] Source '{source.Id}' failed to start with the mixer", ex); }
+        }
     }
 
     /// <summary>

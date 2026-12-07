@@ -118,7 +118,8 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     /// which is what it always was. Set it to the file's own width and a stereo song on an 8
     /// channel bus costs a stereo chain instead of an eight channel one — where it lands on the
     /// bus is <see cref="BaseAudioSource.OutputRoute"/>'s business, not this. Read when the
-    /// source is attached, so set it before adding it to a mixer.
+    /// source is attached, so set it before adding it to a mixer. A source opened with
+    /// targetChannels 1 starts out at 1, and plays mono in the middle of the front pair.
     /// </summary>
     public int? DecodeChannels { get; set; }
 

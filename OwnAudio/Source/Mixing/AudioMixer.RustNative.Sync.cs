@@ -50,6 +50,9 @@ public sealed partial class AudioMixer
             }
 
             _owner.SetOutputLevels(_owner.State == AudioState.Playing ? _track.Peaks : (0f, 0f));
+
+            try { _owner.TickPosition(); }
+            catch (Exception ex) { _logRustApplyError("PositionChanged handler", _owner.Id, ex); }
         }
     }
 

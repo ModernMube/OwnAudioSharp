@@ -37,6 +37,7 @@ public partial class FileSource
         int targetChannels = 2)
         : this(_createDecoderFromStream(stream, AudioFormat.Unknown, leaveOpen, targetSampleRate, targetChannels), bufferSizeInFrames)
     {
+        if (targetChannels == 1) DecodeChannels = 1;
     }
 
     /// <summary>
@@ -55,6 +56,7 @@ public partial class FileSource
         int targetChannels = 2)
         : this(_createDecoderFromStream(stream, format, true, targetSampleRate, targetChannels), bufferSizeInFrames)
     {
+        if (targetChannels == 1) DecodeChannels = 1;
     }
 
     /// <summary>

@@ -23,12 +23,6 @@ public sealed partial class AudioMixer : IDisposable
     private readonly IAudioEngine _engine;
 
     /// <summary>
-    /// Optional wrapper in front of _engine, set when the mixer was built through Create.
-    /// Only used for lifecycle and stats, audio goes to the engine either way.
-    /// </summary>
-    private readonly AudioEngineWrapper? _engineWrapper;
-
-    /// <summary>
     /// All registered sources by id. Add/remove happen only on the main thread.
     /// </summary>
     private readonly ConcurrentDictionary<Guid, IAudioSource> _sources;
@@ -79,16 +73,6 @@ public sealed partial class AudioMixer : IDisposable
     /// Immutable sample rate / channels / buffer size, pinned at ctor.
     /// </summary>
     private readonly AudioConfig _config;
-
-    /// <summary>
-    /// Frames per mix cycle; sizes the pre-allocated mix and source buffers.
-    /// </summary>
-    private readonly int _bufferSizeInFrames;
-
-    /// <summary>
-    /// Idle sleep (ms) between mix cycles when nothing plays — quarter buffer, keeps CPU low.
-    /// </summary>
-    private readonly int _mixIntervalMs;
 
     /// <summary>
     /// Master out volume, 0..1. volatile for immediate cross-thread visibility.
@@ -255,36 +239,22 @@ public sealed partial class AudioMixer : IDisposable
     public event EventHandler<AudioStreamFaultEventArgs>? StreamFaulted;
 
     /// <summary>
-    /// Builds a mixer that routes through an AudioEngineWrapper instead of straight at the engine,
-    /// so it picks up the wrapper's lifecycle and device events. Playback headroom lives in the
-    /// engine's native render ring either way.
+    /// Builds a mixer on the engine behind a wrapper.
     /// </summary>
     /// <param name="engineWrapper"></param>
-    /// <param name="bufferSizeInFrames"></param>
+    /// <param name="bufferSizeInFrames">unused, see the constructor</param>
     public static AudioMixer Create(AudioEngineWrapper engineWrapper, int bufferSizeInFrames = 512)
     {
         ArgumentNullException.ThrowIfNull(engineWrapper);
-        return new AudioMixer(engineWrapper.UnderlyingEngine, bufferSizeInFrames, engineWrapper);
+        return new AudioMixer(engineWrapper.UnderlyingEngine, bufferSizeInFrames);
     }
 
     /// <summary>
-    /// Wrapper overload — chains to the main ctor then keeps the wrapper. Only Create uses it.
+    /// Wired straight to an engine. Rendering starts with the rust session on the first Start.
     /// </summary>
     /// <param name="engine"></param>
-    /// <param name="bufferSizeInFrames"></param>
-    /// <param name="wrapper"></param>
-    private AudioMixer(IAudioEngine engine, int bufferSizeInFrames, AudioEngineWrapper wrapper)
-        : this(engine, bufferSizeInFrames)
-    {
-        _engineWrapper = wrapper;
-    }
-
-    /// <summary>
-    /// Main ctor: wired straight to an engine. Allocates the buffers and builds the master
-    /// clock. Rendering starts with the rust session on the first Start.
-    /// </summary>
-    /// <param name="engine"></param>
-    /// <param name="bufferSizeInFrames"></param>
+    /// <param name="bufferSizeInFrames">Unused since the mix runs in the device callback, kept for source
+    /// compatibility. The block size is the engine's, set AudioConfig.BufferSize.</param>
     public AudioMixer(IAudioEngine engine, int bufferSizeInFrames = 512)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
@@ -303,7 +273,6 @@ public sealed partial class AudioMixer : IDisposable
             Channels = channels,
             BufferSize = _engine.FramesPerBuffer
         };
-        _bufferSizeInFrames = bufferSizeInFrames;
 
         _sources = new ConcurrentDictionary<Guid, IAudioSource>();
 
@@ -318,9 +287,6 @@ public sealed partial class AudioMixer : IDisposable
         _leftPeak = 0.0f;
         _rightPeak = 0.0f;
 
-        double quarterBufferTimeMs = (_bufferSizeInFrames / 4.0) / _config.SampleRate * 1000.0;
-        _mixIntervalMs = Math.Max(1, (int)Math.Round(quarterBufferTimeMs));
-
         _pauseEvent = new ManualResetEventSlim(false);
         _isRunning = false;
         _isRecording = false;
@@ -333,7 +299,7 @@ public sealed partial class AudioMixer : IDisposable
     /// </summary>
     public override string ToString()
     {
-        return $"AudioMixer: {_config.SampleRate}Hz {_config.Channels}ch, Buffer: {_bufferSizeInFrames} frames, " +
+        return $"AudioMixer: {_config.SampleRate}Hz {_config.Channels}ch, Buffer: {_config.BufferSize} frames, " +
                $"Sources: {SourceCount}, Running: {_isRunning}, Recording: {_isRecording}, " +
                $"Master Volume: {_masterVolume:F2}, Peaks: L={_leftPeak:F2} R={_rightPeak:F2}";
     }

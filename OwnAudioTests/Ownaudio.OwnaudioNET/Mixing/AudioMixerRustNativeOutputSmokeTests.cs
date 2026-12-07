@@ -311,6 +311,121 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
         }
     }
 
+    private static IAudioEngine? _openEngine()
+    {
+        if (!AudioEngineFactory.IsNativeEngineAvailable()) return null;
+
+        try { return AudioEngineFactory.CreateEngine(new AudioConfig { SampleRate = SampleRate, Channels = Channels, BufferSize = 512 }); }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// Start sets the native tracks going, so a source added before it has to say Playing without
+    /// a Play() of its own — and keep the clock moving, also after a stop.
+    /// </summary>
+    [Fact]
+    public void SourceAddedBeforeStart_PlaysWithTheMixer()
+    {
+        using IAudioEngine? engine = _openEngine();
+        if (engine is null) return;
+
+        using var mixer = new AudioMixer(engine);
+        using var source = new FileSource(_wavPath) { Loop = true };
+        int _moved = 0;
+        source.PositionChanged += (s, e) => Interlocked.Increment(ref _moved);
+        mixer.AddSource(source);
+
+        for (int round = 0; round < 2; round++)
+        {
+            mixer.Start();
+            source.State.Should().Be(global::OwnaudioNET.Core.AudioState.Playing);
+
+            Thread.Sleep(250);
+            mixer.MasterClock.CurrentTimestamp.Should().BeGreaterThan(0.05);
+
+            mixer.Stop();
+            mixer.MasterClock.SeekTo(0.0);
+        }
+
+        _moved.Should().BeGreaterThan(0);
+    }
+
+    /// <summary>
+    /// A file with signal on the left only, opened with targetChannels 1: both sides have to get it.
+    /// </summary>
+    [Fact]
+    public void MonoTarget_IsHeardOnBothSides()
+    {
+        using IAudioEngine? engine = _openEngine();
+        if (engine is null) return;
+
+        float[] _left = new float[SampleRate * Channels];
+        for (int i = 0; i < _left.Length; i += Channels) _left[i] = 0.2f * MathF.Sin(i * 0.02f);
+
+        string _path = Path.Combine(Path.GetTempPath(), $"ownaudio_mono_{Guid.NewGuid():N}.wav");
+        global::OwnaudioNET.Recording.WaveFile.Create(_path, _left, SampleRate, Channels, 16);
+
+        try
+        {
+            using var mixer = new AudioMixer(engine);
+            using var source = new FileSource(_path, targetChannels: 1) { Loop = true };
+            mixer.AddSource(source);
+            mixer.Start();
+
+            SpinWait.SpinUntil(() => mixer.RightPeak > 0.05f, 2000).Should().BeTrue("the right side is folded in");
+            mixer.LeftPeak.Should().BeApproximately(mixer.RightPeak, 0.05f);
+        }
+        finally
+        {
+            File.Delete(_path);
+        }
+    }
+
+    /// <summary>
+    /// A lost output: the session reopens on what there is and the tracks go on from where they were.
+    /// </summary>
+    [Fact]
+    public void LostOutput_IsReopened_AndPlaybackGoesOn()
+    {
+        using IAudioEngine? engine = _openEngine();
+        if (engine is not RustAudioEngine rust) return;
+
+        engine.Start();
+        using var mixer = new AudioMixer(engine);
+        using var source = new FileSource(_wavPath) { Loop = true };
+        mixer.AddSource(source);
+        mixer.Start();
+        Thread.Sleep(150);
+
+        rust.DeviceLost(output: true);
+        engine.Status.Should().Be(EngineStatus.DeviceDisconnected);
+
+        SpinWait.SpinUntil(() => engine.Status == EngineStatus.Running, 8000).Should().BeTrue("the device never really left");
+
+        ulong _frames = source.RustTrack!.RenderedFrames;
+        Thread.Sleep(200);
+        source.RustTrack.RenderedFrames.Should().BeGreaterThan(_frames);
+    }
+
+    /// <summary>
+    /// With monitoring paused nothing is reopened until it is resumed.
+    /// </summary>
+    [Fact]
+    public void PausedMonitoring_HoldsTheReopenBack()
+    {
+        using IAudioEngine? engine = _openEngine();
+        if (engine is not RustAudioEngine rust) return;
+
+        engine.Start();
+        engine.PauseDeviceMonitoring();
+        rust.DeviceLost(output: true);
+        Thread.Sleep(1500);
+        engine.Status.Should().Be(EngineStatus.DeviceDisconnected);
+
+        engine.ResumeDeviceMonitoring();
+        SpinWait.SpinUntil(() => engine.Status == EngineStatus.Running, 8000).Should().BeTrue();
+    }
+
     /// <summary>
     /// Regression for the "start the mixer, then add sources" ordering (as the MultitrackPlayer does):
     /// the mixer is started with no sources — so at <see cref="AudioMixer.Start"/> time there is no

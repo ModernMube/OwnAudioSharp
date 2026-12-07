@@ -26,7 +26,8 @@ public partial class BaseAudioSource
     internal void SetOutputLevels((float left, float right) levels) => _outputLevels = levels;
 
     /// <summary>
-    /// Fires when the position moved noticeably. Throttled.
+    /// Fires when the position moved noticeably. Throttled. On a mixer it comes off the control
+    /// tick, so a UI handler has to post itself over.
     /// </summary>
     public event EventHandler? PositionChanged;
 
@@ -60,6 +61,14 @@ public partial class BaseAudioSource
             float _level = _leftSum / sampleCount;
             _outputLevels = (_level, _level);
         }
+    }
+
+    /// <summary>
+    /// The mixer's tick calls this, nothing reads samples through us on the native chain.
+    /// </summary>
+    internal void TickPosition()
+    {
+        if (PositionChanged is not null) UpdatePositionChanged();
     }
 
     /// <summary>

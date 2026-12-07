@@ -78,6 +78,28 @@ public sealed class AudioMixerRustNativeFacadeTests : IDisposable
     }
 
     /// <summary>
+    /// targetChannels 1 reaches the native decode, and the mono track gets both sides of the bus.
+    /// </summary>
+    [Fact]
+    public void MonoTarget_DecodesMono_OnTheFrontPair()
+    {
+        using var mixer = new AudioMixer(_engine, MixerBufferFrames);
+        var mono = new FileSource(_wavPath, targetChannels: 1);
+        var stereo = new FileSource(_wavPath2);
+        mixer.AddSource(mono);
+        mixer.AddSource(stereo);
+
+        mono.DecodeChannels.Should().Be(1);
+        mixer.WantedRoute(mono)!.SourceForChannel.Should().Equal(0, 0);
+
+        stereo.DecodeChannels.Should().BeNull();
+        mixer.WantedRoute(stereo).Should().BeNull();
+
+        mono.RouteTo(new[] { -1, 0 });
+        mixer.WantedRoute(mono)!.SourceForChannel.Should().Equal(-1, 0);
+    }
+
+    /// <summary>
     /// Multiple sources share one session, each with its own track.
     /// </summary>
     [Fact]
