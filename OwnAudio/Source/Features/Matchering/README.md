@@ -20,7 +20,7 @@ analyzer.ProcessWithEnhancedPreset("mix.wav", "club.wav", PlaybackSystem.ClubPA)
 
 The output is a 24-bit WAV.
 
-`BatchProcessWithEnhancedPreset` runs one preset over a list of files and carries on if one of them fails. Its `baseSampleFile` argument is ignored. `AudioAnalyzer.GetAvailablePresets()` lists the presets.
+`BatchProcessWithEnhancedPreset` runs one preset over a list of files and carries on if one of them fails. `baseSampleFile` is the recording the preset is applied to; pass an empty string for the built-in one. `AudioAnalyzer.GetAvailablePresets()` lists the presets.
 
 ## Settings for a live chain
 

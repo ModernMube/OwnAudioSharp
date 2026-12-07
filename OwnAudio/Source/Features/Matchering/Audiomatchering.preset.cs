@@ -25,14 +25,24 @@ namespace OwnaudioNET.Features.Matchering
         public void ProcessWithEnhancedPreset(string sourceFile, string outputFile,
             PlaybackSystem system, string? tempDirectory = null, bool eqOnlyMode = false)
         {
+            _processWithPreset(sourceFile, null, outputFile, system, tempDirectory, eqOnlyMode);
+        }
+
+        /// <summary>
+        /// Same with a base sample of the caller's own. Null takes the embedded one, unpacked
+        /// next to the other temp files.
+        /// </summary>
+        private void _processWithPreset(string sourceFile, string? ownBaseSample, string outputFile,
+            PlaybackSystem system, string? tempDirectory, bool eqOnlyMode)
+        {
             if (string.IsNullOrEmpty(tempDirectory))
                 tempDirectory = Path.GetTempPath();
 
             long stamp = DateTime.Now.Ticks;
             string processedBaseSample = Path.Combine(tempDirectory, $"processed_base_{system}_{stamp}.wav");
-            string baseSampleFile = Path.Combine(tempDirectory, $"base_sample_{system}_{stamp}.wav");
+            string baseSampleFile = ownBaseSample ?? Path.Combine(tempDirectory, $"base_sample_{system}_{stamp}.wav");
 
-            _loadBaseSample(baseSampleFile);
+            if (ownBaseSample is null) _loadBaseSample(baseSampleFile);
 
             try
             {
@@ -49,7 +59,7 @@ namespace OwnaudioNET.Features.Matchering
                 try
                 {
                     if (File.Exists(processedBaseSample)) File.Delete(processedBaseSample);
-                    if (File.Exists(baseSampleFile)) File.Delete(baseSampleFile);
+                    if (ownBaseSample is null && File.Exists(baseSampleFile)) File.Delete(baseSampleFile);
                 }
                 catch (Exception ex)
                 {
@@ -236,10 +246,15 @@ namespace OwnaudioNET.Features.Matchering
         /// <summary>
         /// Same preset run over a bunch of files.
         /// </summary>
+        /// <param name="baseSampleFile">What the preset gets baked into, the embedded sample if empty.</param>
         /// <param name="fileNameSuffix">Appended to each output name, defaults to the system name.</param>
         public void BatchProcessWithEnhancedPreset(string[] sourceFiles, string baseSampleFile,
             string outputDirectory, PlaybackSystem system, string? fileNameSuffix = null)
         {
+            string? ownBaseSample = string.IsNullOrEmpty(baseSampleFile) ? null : baseSampleFile;
+            if (ownBaseSample is not null && !File.Exists(ownBaseSample))
+                throw new FileNotFoundException("Base sample not found.", ownBaseSample);
+
             Directory.CreateDirectory(outputDirectory);
 
             string suffix = fileNameSuffix ?? $"_{system.ToString().ToLower()}";
@@ -261,7 +276,7 @@ namespace OwnaudioNET.Features.Matchering
 
                     try
                     {
-                        ProcessWithEnhancedPreset(sourceFiles[i], outputFile, system, tempDirectory);
+                        _processWithPreset(sourceFiles[i], ownBaseSample, outputFile, system, tempDirectory, false);
                         Log.Info($"Completed: {Path.GetFileName(outputFile)}");
                     }
                     catch (Exception ex)
