@@ -3,7 +3,7 @@ using System;
 namespace Ownaudio.Core
 {
     /// <summary>
-    /// Host API (driver) pick. PortAudio backend only — MiniAudio ignores it.
+    /// Host API (driver) pick. One that isn't there on this platform makes Initialize fail.
     /// </summary>
     public enum EngineHostType
     {
@@ -28,13 +28,15 @@ namespace Ownaudio.Core
         ALSA,
 
         /// <summary>
-        /// Windows kernel streaming. Below MME/DirectSound, so less latency.
+        /// Windows kernel streaming. No backend, falls to the platform default.
         /// </summary>
+        [Obsolete("The Rust engine has no WDM-KS backend and opens the platform default instead.")]
         WDMKS,
 
         /// <summary>
-        /// The pro audio server on Linux and macOS.
+        /// The pro audio server on Linux and macOS. No backend, falls to the platform default.
         /// </summary>
+        [Obsolete("The Rust engine has no JACK backend and opens the platform default instead.")]
         JACK,
 
         /// <summary>
@@ -48,13 +50,15 @@ namespace Ownaudio.Core
         AAUDIO,
 
         /// <summary>
-        /// Older Android and embedded stuff.
+        /// Older Android. No backend, falls to the platform default.
         /// </summary>
+        [Obsolete("The Rust engine has no OpenSL backend and opens the platform default instead.")]
         OPENSL,
 
         /// <summary>
-        /// Browsers, via Web Audio.
+        /// Browsers, via Web Audio. No backend, falls to the platform default.
         /// </summary>
+        [Obsolete("The Rust engine has no Web Audio backend and opens the platform default instead.")]
         WEBAUDIO
     }
 }

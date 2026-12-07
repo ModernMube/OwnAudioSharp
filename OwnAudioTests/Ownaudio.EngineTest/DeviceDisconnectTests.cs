@@ -2,23 +2,15 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Ownaudio.Core;
 using Ownaudio.Core.Common;
 using System;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace Ownaudio.EngineTest
 {
     /// <summary>
-    /// The engine's device and status surface as the rust backend actually implements it.
-    ///
-    /// Hot-plug is NOT implemented since 4.0: Status only walks Idle/Running/Error, the four
-    /// device events are declared for IAudioEngine and never raised, and Pause/ResumeDeviceMonitoring
-    /// are no-ops. The tests here pin that down, so adding hot-plug back trips them on purpose.
-    ///
-    /// The real device-fault path lives one layer up now: the native output stream latches a
-    /// fault, AudioMixer.PollRustStreamFaultOnce picks it up and raises StreamFaulted with
-    /// AudioStreamFaultKind.DeviceNotAvailable. That needs a live session, so it belongs with
-    /// the mixer tests rather than here.
+    /// The engine's device and status surface on a healthy device: the watcher must stay out of
+    /// the way. What happens once a device is really gone is in the main suite, DeviceRecoveryTests
+    /// for the decisions and the mixer's output smoke tests for the reopen.
     /// </summary>
     [TestClass]
     public class DeviceDisconnectTests
@@ -228,18 +220,17 @@ namespace Ownaudio.EngineTest
 
         [TestMethod]
         [TestCategory("DeviceDisconnect")]
-        public void EngineStatus_StaysRunning_NoDisconnectStateOnRustEngine()
+        public void EngineStatus_StaysRunning_OnAHealthyDevice()
         {
             using var engine = EngineTestSupport.CreateOrSkip(AudioConfig.Default);
             engine.Start();
 
             try
             {
-                //The status machine only walks Idle/Running/Error, nothing ever sets DeviceDisconnected
                 for (int i = 0; i < 5; i++)
                 {
                     Assert.AreEqual(EngineStatus.Running, engine.Status,
-                        "The rust engine has no disconnect state, a healthy run must stay Running.");
+                        "A healthy run must stay Running.");
                     Thread.Sleep(20);
                 }
 
@@ -254,7 +245,7 @@ namespace Ownaudio.EngineTest
 
         [TestMethod]
         [TestCategory("DeviceDisconnect")]
-        public void DeviceEvents_NeverFire_OnRustEngine()
+        public void DeviceEvents_StayQuiet_WhileNothingChanges()
         {
             using var engine = EngineTestSupport.CreateOrSkip(AudioConfig.Default);
 
@@ -268,16 +259,10 @@ namespace Ownaudio.EngineTest
             engine.Start();
             engine.GetOutputDevices();
             engine.GetInputDevices();
-            engine.PauseDeviceMonitoring();
-            Thread.Sleep(100);
-            engine.ResumeDeviceMonitoring();
+            Thread.Sleep(2500);
             engine.Stop();
 
-            //Pins what the rust backend actually does: the four hot-plug events are declared for
-            //IAudioEngine and never raised, there is no device monitoring behind them. The day
-            //hot-plug lands this fails on purpose and the docs need a pass too.
-            Assert.IsNull(_fired,
-                $"'{_fired}' fired, but the rust engine declares the device events without ever raising them.");
+            Assert.IsNull(_fired, $"'{_fired}' fired though no device came or went.");
         }
 
         [TestMethod]
@@ -301,119 +286,7 @@ namespace Ownaudio.EngineTest
             finally { engine.ResumeDeviceMonitoring(); engine.Stop(); }
 
             Assert.IsNull(_caught,
-                $"Pause/ResumeDeviceMonitoring are no-ops on the rust engine and must not touch the transport. Error: {_caught?.Message}");
-        }
-
-        [TestMethod]
-        [TestCategory("DeviceDisconnect")]
-        public void DeviceStateChanged_Event_FiresOnDisconnect_Simulated()
-        {
-            // Arrange
-            using var engine = AudioEngineFactory.Create(AudioConfig.Default);
-            engine.Start();
-
-            bool disconnectEventFired = false;
-            AudioDeviceState? receivedState = null;
-            string? receivedDeviceName = null;
-
-            engine.DeviceStateChanged += (sender, args) =>
-            {
-                disconnectEventFired = true;
-                receivedState = args.NewState;
-                receivedDeviceName = args.DeviceInfo.Name;
-            };
-
-            // Act: manually fire the event the way HandleDeviceRemoved would
-            var simulatedDeviceInfo = new AudioDeviceInfo(
-                deviceId: "sim-001",
-                name: "Simulated USB Interface",
-                engineName: "MiniAudio.CoreAudio",
-                isInput: false,
-                isOutput: true,
-                isDefault: false,
-                state: AudioDeviceState.Unplugged);
-
-            Type engineType = engine.GetType();
-            FieldInfo? eventField = engineType.GetField("DeviceStateChanged",
-                BindingFlags.NonPublic | BindingFlags.Instance);
-
-            var eventDelegate = (MulticastDelegate?)eventField?.GetValue(engine);
-
-            if (eventDelegate != null)
-            {
-                var eventArgs = new AudioDeviceStateChangedEventArgs("sim-001", AudioDeviceState.Unplugged, simulatedDeviceInfo);
-                foreach (var handler in eventDelegate.GetInvocationList())
-                    handler.DynamicInvoke(engine, eventArgs);
-            }
-            else
-            {
-                Console.WriteLine("Note: Could not invoke DeviceStateChanged via reflection on sealed type. " +
-                                  "Subscription was verified in the dedicated event test.");
-                engine.Stop();
-                return;
-            }
-
-            // Assert
-            Assert.IsTrue(disconnectEventFired, "DeviceStateChanged event should have fired.");
-            Assert.AreEqual(AudioDeviceState.Unplugged, receivedState);
-            Assert.AreEqual("Simulated USB Interface", receivedDeviceName);
-
-            engine.Stop();
-        }
-
-        [TestMethod]
-        [TestCategory("DeviceDisconnect")]
-        public void DeviceReconnected_Event_FiresOnReconnect_Simulated()
-        {
-            // Arrange
-            using var engine = AudioEngineFactory.Create(AudioConfig.Default);
-            engine.Start();
-
-            bool reconnectFired = false;
-            string? reconnectedName = null;
-            bool? isOutputDevice = null;
-
-            engine.DeviceReconnected += (sender, args) =>
-            {
-                reconnectFired = true;
-                reconnectedName = args.DeviceName;
-                isOutputDevice = args.IsOutputDevice;
-            };
-
-            // Act: raise via reflection
-            Type engineType = engine.GetType();
-            FieldInfo? eventField = engineType.GetField("DeviceReconnected",
-                BindingFlags.NonPublic | BindingFlags.Instance);
-
-            var simulatedDeviceInfo = new AudioDeviceInfo(
-                deviceId: "sim-001",
-                name: "Simulated USB Interface",
-                engineName: "MiniAudio.CoreAudio",
-                isInput: false,
-                isOutput: true,
-                isDefault: false,
-                state: AudioDeviceState.Active);
-
-            var eventDelegate = (MulticastDelegate?)eventField?.GetValue(engine);
-            if (eventDelegate != null)
-            {
-                var eventArgs = new AudioDeviceReconnectedEventArgs(
-                    "sim-001", "Simulated USB Interface", true, simulatedDeviceInfo);
-
-                foreach (var handler in eventDelegate.GetInvocationList())
-                    handler.DynamicInvoke(engine, eventArgs);
-
-                // Assert
-                Assert.IsTrue(reconnectFired, "DeviceReconnected event should have fired.");
-                Assert.AreEqual("Simulated USB Interface", reconnectedName);
-                Assert.IsTrue(isOutputDevice == true);
-            }
-            else
-            {
-                Console.WriteLine("Note: Could not invoke DeviceReconnected via reflection. Subscription tested separately.");
-            }
-
-            engine.Stop();
+                $"Pause/ResumeDeviceMonitoring must not touch the transport. Error: {_caught?.Message}");
         }
 
         [TestMethod]

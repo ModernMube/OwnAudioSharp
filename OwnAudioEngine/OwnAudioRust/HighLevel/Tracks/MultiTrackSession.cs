@@ -190,6 +190,17 @@ public sealed partial class MultiTrackSession : IDisposable
         return stream;
     }
 
+    /// <summary>
+    /// Closes the output and keeps everything else: the tracks stand where they stood, and
+    /// OpenOutput picks them up again, on another device if need be.
+    /// </summary>
+    public void CloseOutput()
+    {
+        _throwIfDisposed();
+        _outputStream?.Dispose();
+        _outputStream = null;
+    }
+
     #endregion
 
     #region IDisposable

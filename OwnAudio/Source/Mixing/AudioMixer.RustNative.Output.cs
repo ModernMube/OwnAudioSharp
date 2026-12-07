@@ -90,6 +90,7 @@ public sealed partial class AudioMixer
                 _advanceMasterClockFromTracks();
                 PollRustPlaybackEndedOnce();
                 PollRustStreamFaultOnce();
+                _recoverRustStreams();
                 _pollResumeGate();
                 _pollJump();
 
@@ -194,6 +195,68 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
+    /// Moves the session's streams when the engine says so: onto the default device after ours
+    /// went away, and back once it returns. The tracks never notice, they live in the mixer.
+    /// </summary>
+    private void _recoverRustStreams()
+    {
+        if (_engine is not RustAudioEngine _rustEngine) return;
+
+        if (_rustReleasedEngine is not null && _rustEngine.TakeReopen(output: true))
+            _rustEngine.DeviceReopened(output: true, _reopenRustOutput());
+
+        if (_rustCapture is not null && _rustEngine.TakeReopen(output: false))
+            _rustEngine.DeviceReopened(output: false, _reopenRustCapture(_rustEngine));
+    }
+
+    private bool _reopenRustOutput()
+    {
+        lock (_rustSessionLock)
+        {
+            if (_rustSession is null) return false;
+
+            try
+            {
+                _rustOutputStream = null;
+                _rustSession.CloseOutput();
+                _openRustOutput();
+                return _rustOutputStream is not null;
+            }
+            catch (Exception ex)
+            {
+                Log.Warning($"[Mixer] Session output would not reopen: {ex.Message}");
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A fresh bridge under the same tracks. Dropping the applied maps makes the next tick tap
+    /// it. The old one only goes when there is a new one, an input source can't do without.
+    /// </summary>
+    private bool _reopenRustCapture(RustAudioEngine rustEngine)
+    {
+        lock (_rustSessionLock)
+        {
+            if (_rustSession is null || rustEngine.NativeEngine is not { } _nativeEngine) return false;
+
+            CaptureBridge? _old = _rustCapture;
+            if (!_openRustCapture(rustEngine, _nativeEngine)) return false;
+
+            if (_old is not null) _rustSession.CloseCapture(_old);
+            _rustAppliedCaptureMaps.Clear();
+
+            foreach (IAudioSource source in _sources.Values)
+            {
+                InputSource? _ins = _resolve<InputSource>(source);
+                if (_ins?.RustTrack is { } _track) _ins.AttachRustCapture(_track, _rustCapture!);
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Fires StreamFaulted once per fresh fault on one direction. The count is monotonic,
     /// so comparing it catches a repeat of the same kind too. Off the session lock, so a
     /// handler may call back in.
@@ -212,6 +275,9 @@ public sealed partial class AudioMixer
 
         if (kind == AudioStreamErrorKind.None)
             return;
+
+        if (kind == AudioStreamErrorKind.DeviceNotAvailable)
+            (_engine as RustAudioEngine)?.DeviceLost(direction == AudioStreamDirection.Output);
 
         AudioStreamFaultKind _fault = kind == AudioStreamErrorKind.DeviceNotAvailable
             ? AudioStreamFaultKind.DeviceNotAvailable

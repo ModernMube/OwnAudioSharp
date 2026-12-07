@@ -7,6 +7,7 @@ namespace Ownaudio.Core
     /// <summary>
     /// Whoever knows what audio devices this machine has.
     /// </summary>
+    [Obsolete("Nothing implements it. Ask the engine: IAudioEngine.GetOutputDevices and GetInputDevices.")]
     public interface IDeviceEnumerator
     {
         /// <summary>

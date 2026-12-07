@@ -277,6 +277,16 @@ public sealed partial class MultiTrackSession : IDisposable
     }
 
     /// <summary>
+    /// Closes a bridge OpenCapture handed out. Tracks tapping it fall silent until they get another.
+    /// </summary>
+    /// <param name="bridge"></param>
+    public void CloseCapture(CaptureBridge bridge)
+    {
+        _throwIfDisposed();
+        if (_captureBridges.Remove(bridge)) bridge.Dispose();
+    }
+
+    /// <summary>
     /// Which bus channels the master chain, gain and pan run over. Empty (the default) is the
     /// whole bus, exactly as it always was. Narrow it to [0,1] and a click feed on 3/4 reaches
     /// the driver as mixed - a limiter on the main pair no longer squashes the direct out.

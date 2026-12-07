@@ -32,6 +32,9 @@ public sealed class AudioEngineWrapper : IDisposable
     private EventHandler<AudioDeviceChangedEventArgs>? _engineOutputDeviceChanged;
     private EventHandler<AudioDeviceChangedEventArgs>? _engineInputDeviceChanged;
     private EventHandler<AudioDeviceStateChangedEventArgs>? _engineDeviceStateChanged;
+    private EventHandler<AudioDeviceChangedEventArgs>? _outputDeviceChanged;
+    private EventHandler<AudioDeviceChangedEventArgs>? _inputDeviceChanged;
+    private EventHandler<AudioDeviceStateChangedEventArgs>? _deviceStateChanged;
 
     private bool _disposed;
 
@@ -134,17 +137,29 @@ public sealed class AudioEngineWrapper : IDisposable
     /// <summary>
     /// Output device swapped under us.
     /// </summary>
-    public event EventHandler<AudioDeviceChangedEventArgs>? OutputDeviceChanged;
+    public event EventHandler<AudioDeviceChangedEventArgs>? OutputDeviceChanged
+    {
+        add { _outputDeviceChanged += value; _subscribeEngineEvents(); }
+        remove { _outputDeviceChanged -= value; }
+    }
 
     /// <summary>
     /// Input device swapped under us.
     /// </summary>
-    public event EventHandler<AudioDeviceChangedEventArgs>? InputDeviceChanged;
+    public event EventHandler<AudioDeviceChangedEventArgs>? InputDeviceChanged
+    {
+        add { _inputDeviceChanged += value; _subscribeEngineEvents(); }
+        remove { _inputDeviceChanged -= value; }
+    }
 
     /// <summary>
     /// Device added, removed, enabled or disabled.
     /// </summary>
-    public event EventHandler<AudioDeviceStateChangedEventArgs>? DeviceStateChanged;
+    public event EventHandler<AudioDeviceStateChangedEventArgs>? DeviceStateChanged
+    {
+        add { _deviceStateChanged += value; _subscribeEngineEvents(); }
+        remove { _deviceStateChanged -= value; }
+    }
 
     /// <summary>
     /// Wraps an already initialized engine. bufferMultiplier is kept for source compatibility only —
@@ -168,8 +183,6 @@ public sealed class AudioEngineWrapper : IDisposable
         int _engineBufferSize = FramesPerBuffer * _config.EffectiveOutputChannels;
 
         _bufferController = new AudioBufferController(_engineBufferSize, _config.EffectiveOutputChannels);
-
-        _subscribeEngineEvents();
 
         Log.Info($"[EngineWrapper] Created: {_config.SampleRate}Hz {_config.Channels}ch, {FramesPerBuffer} frames/buffer");
     }
@@ -452,13 +465,16 @@ public sealed class AudioEngineWrapper : IDisposable
     }
 
     /// <summary>
-    /// Hooks the engine events and re-raises them as ours.
+    /// Hooks the engine events and re-raises them as ours. Only once somebody listens, the engine
+    /// polls the device list for as long as it has a handler.
     /// </summary>
     private void _subscribeEngineEvents()
     {
-        _engineOutputDeviceChanged = (sender, e) => OutputDeviceChanged?.Invoke(this, e);
-        _engineInputDeviceChanged = (sender, e) => InputDeviceChanged?.Invoke(this, e);
-        _engineDeviceStateChanged = (sender, e) => DeviceStateChanged?.Invoke(this, e);
+        if (_engineOutputDeviceChanged != null) return;
+
+        _engineOutputDeviceChanged = (sender, e) => _outputDeviceChanged?.Invoke(this, e);
+        _engineInputDeviceChanged = (sender, e) => _inputDeviceChanged?.Invoke(this, e);
+        _engineDeviceStateChanged = (sender, e) => _deviceStateChanged?.Invoke(this, e);
 
         _engine.OutputDeviceChanged += _engineOutputDeviceChanged;
         _engine.InputDeviceChanged += _engineInputDeviceChanged;

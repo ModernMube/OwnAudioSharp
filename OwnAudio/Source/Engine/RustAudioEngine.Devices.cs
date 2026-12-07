@@ -9,7 +9,7 @@ using RustSafe = Ownaudio.Safe;
 namespace OwnaudioNET.Engine;
 
 /// <summary>
-/// Device enumeration, selection by name or index, and the change notifications.
+/// Device enumeration and selection by name or index. The change notifications are in Monitor.
 /// </summary>
 internal sealed partial class RustAudioEngine : IAudioEngine
 {
@@ -137,6 +137,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             }
 
             _selectedOutputDevice = _device;
+            _output.Reset();
             _reopenOutputStream(_config);
             Log.Info($"[RustEngine] Output stream reopened on '{_device.Name}': "
                 + $"{_describeWidth(_config.EffectiveOutputChannels, _openedOutputChannels)}");
@@ -198,6 +199,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             }
 
             _selectedInputDevice = _device;
+            _input.Reset();
             _reopenInputStream(_config);
             Log.Info($"[RustEngine] Input stream reopened on '{_device.Name}': "
                 + $"{_describeWidth(_config.EffectiveInputChannels, _openedInputChannels)}");
@@ -230,35 +232,6 @@ internal sealed partial class RustAudioEngine : IAudioEngine
 
             return SetInputDeviceByName(_devices[deviceIndex].Name);
         }
-    }
-
-    #endregion
-
-    #region IAudioEngine — device events / monitoring
-
-    // The Rust backend has no hot-plug events yet, these are here for the interface and never fire.
-#pragma warning disable CS0067
-    /// <inheritdoc />
-    public event EventHandler<AudioDeviceChangedEventArgs>? OutputDeviceChanged;
-
-    /// <inheritdoc />
-    public event EventHandler<AudioDeviceChangedEventArgs>? InputDeviceChanged;
-
-    /// <inheritdoc />
-    public event EventHandler<AudioDeviceStateChangedEventArgs>? DeviceStateChanged;
-
-    /// <inheritdoc />
-    public event EventHandler<AudioDeviceReconnectedEventArgs>? DeviceReconnected;
-#pragma warning restore CS0067
-
-    /// <inheritdoc />
-    public void PauseDeviceMonitoring()
-    {
-    }
-
-    /// <inheritdoc />
-    public void ResumeDeviceMonitoring()
-    {
     }
 
     #endregion

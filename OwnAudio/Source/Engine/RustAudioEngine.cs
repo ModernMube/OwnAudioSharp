@@ -64,6 +64,11 @@ internal sealed partial class RustAudioEngine : IAudioEngine
     private int _openedInputChannels;
     private int _openedRingFrames;
 
+    /// <summary>
+    /// A session has the output, reopening it after a lost device is the mixer's job then.
+    /// </summary>
+    private bool _outputReleased;
+
     #endregion
 
     #region Properties
@@ -105,7 +110,8 @@ internal sealed partial class RustAudioEngine : IAudioEngine
     }
 
     /// <summary>
-    /// The capture device this engine was pointed at, null when the host default is in use.
+    /// The capture device this engine was pointed at, null when the host default is in use —
+    /// also while that stands in for an unplugged one.
     /// The Rust-native mixer opens its own capture and has to land on the same device, which on
     /// ASIO is not optional: a second driver cannot be loaded next to the one already running.
     /// </summary>
@@ -115,7 +121,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         {
             lock (_stateLock)
             {
-                return _selectedInputDevice;
+                return _input.OnFallback ? null : _selectedInputDevice;
             }
         }
     }
@@ -131,7 +137,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         {
             lock (_stateLock)
             {
-                return _selectedOutputDevice;
+                return _output.OnFallback ? null : _selectedOutputDevice;
             }
         }
     }
@@ -166,6 +172,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
     {
         lock (_stateLock)
         {
+            _outputReleased = true;
             if (_outputStream == null) return;
 
             _outputStream.Dispose();
@@ -182,6 +189,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
     {
         lock (_stateLock)
         {
+            _outputReleased = false;
             if (_disposed || _engine == null || _config == null) return;
             if (!_outputEnabled || _outputStream != null) return;
 
@@ -190,7 +198,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             _openOutputStream(_config);
             if (_running) _outputStream?.Play();
 
-            Log.Info($"[RustEngine] Playback restored on '{_selectedOutputDevice?.Name ?? "(default)"}'");
+            Log.Info($"[RustEngine] Playback restored on '{SelectedOutputDevice?.Name ?? "(default)"}'");
         }
     }
 
@@ -248,6 +256,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
                 }
 
                 _logOpenedStreams(config);
+                _startMonitor();
 
                 _status = EngineStatus.Idle;
                 return 0;
@@ -347,6 +356,8 @@ internal sealed partial class RustAudioEngine : IAudioEngine
     /// <inheritdoc />
     public void Dispose()
     {
+        _stopMonitor();
+
         lock (_stateLock)
         {
             if (_disposed)

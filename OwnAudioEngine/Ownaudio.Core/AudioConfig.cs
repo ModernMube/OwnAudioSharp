@@ -97,7 +97,7 @@ namespace Ownaudio.Core
         public bool EnableOutput { get; set; } = true;
 
         /// <summary>
-        /// Output device id, null = system default. Ids come from <see cref="IDeviceEnumerator"/>.
+        /// Output device id, null = system default. Ids come from <see cref="IAudioEngine.GetOutputDevices"/>.
         /// </summary>
         public string? OutputDeviceId { get; set; } = null;
 
@@ -107,7 +107,7 @@ namespace Ownaudio.Core
         public string? InputDeviceId { get; set; } = null;
 
         /// <summary>
-        /// Host API pick. PortAudio only, MiniAudio couldn't care less.
+        /// Host API pick, None lets the platform decide.
         /// </summary>
         public EngineHostType HostType { get; set; } = EngineHostType.None;
 
@@ -125,6 +125,7 @@ namespace Ownaudio.Core
         /// <summary>
         /// Device vanished mid-stream? true = hop to the system default and keep going,
         /// then hop back when it returns. false = sit in DeviceDisconnected and wait.
+        /// Not on ASIO, a live driver can't be switched.
         /// </summary>
         public bool FallbackToDefaultOnDisconnect { get; set; } = true;
 

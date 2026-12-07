@@ -29,7 +29,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             _clampStreamBuffer(config.BufferSize),
             _ringFrames(config));
 
-        _outputStream = _engine!.OpenBufferedOutputStream(_selectedOutputDevice, _cfg);
+        _outputStream = _engine!.OpenBufferedOutputStream(SelectedOutputDevice, _cfg);
 
         _openedOutputChannels = _read(() => _outputStream.ChannelCount, config.EffectiveOutputChannels);
         _openedRingFrames = _read(() => _outputStream.RingFrames, 0);
@@ -64,7 +64,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             RustSafe.SampleFormat.F32,
             _clampStreamBuffer(config.BufferSize));
 
-        _inputStream = _engine!.OpenBufferedInputStream(_selectedInputDevice, _cfg);
+        _inputStream = _engine!.OpenBufferedInputStream(SelectedInputDevice, _cfg);
 
         _openedInputChannels = _read(() => _inputStream.ChannelCount, config.EffectiveInputChannels);
     }
@@ -165,19 +165,24 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         => (bufferSize >= 16 && bufferSize <= 8192) ? bufferSize : 0;
 
     /// <summary>
-    /// Maps our host enum onto the Rust one, null means let cpal decide.
+    /// Maps our host enum onto the Rust one, null means let cpal decide. A host the engine has
+    /// no backend for gets the default too, but not without saying so.
     /// </summary>
-    /// <param name="hostType"></param>
-    /// <returns></returns>
-    private static Ownaudio.Audio.HostApi? _mapHostApi(EngineHostType hostType) => hostType switch
+    private static Ownaudio.Audio.HostApi? _mapHostApi(EngineHostType hostType)
     {
-        EngineHostType.ASIO => Ownaudio.Audio.HostApi.Asio,
-        EngineHostType.COREAUDIO => Ownaudio.Audio.HostApi.CoreAudio,
-        EngineHostType.ALSA => Ownaudio.Audio.HostApi.Alsa,
-        EngineHostType.WASAPI => Ownaudio.Audio.HostApi.Wasapi,
-        EngineHostType.AAUDIO => Ownaudio.Audio.HostApi.AAudio,
-        _ => null,
-    };
+        switch (hostType)
+        {
+            case EngineHostType.None: return null;
+            case EngineHostType.ASIO: return Ownaudio.Audio.HostApi.Asio;
+            case EngineHostType.COREAUDIO: return Ownaudio.Audio.HostApi.CoreAudio;
+            case EngineHostType.ALSA: return Ownaudio.Audio.HostApi.Alsa;
+            case EngineHostType.WASAPI: return Ownaudio.Audio.HostApi.Wasapi;
+            case EngineHostType.AAUDIO: return Ownaudio.Audio.HostApi.AAudio;
+        }
+
+        Log.Warning($"[RustEngine] No backend for {hostType}, the platform default is used instead");
+        return null;
+    }
 
     /// <summary>
     /// Looks up the configured device id, null result means the Rust layer picks the system default.
