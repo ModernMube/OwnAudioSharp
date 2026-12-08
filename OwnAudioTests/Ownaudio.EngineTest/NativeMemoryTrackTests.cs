@@ -65,6 +65,22 @@ public class NativeMemoryTrackTests
         Assert.IsNotNull(memoryTrack.Track);
     }
 
+    /// <summary>
+    /// The buffer may be narrower than the bus, and a reload stays at that width.
+    /// </summary>
+    [TestMethod]
+    public void AddMemoryTrack_KeepsTheBuffersOwnWidth()
+    {
+        using var session = new MultiTrackSession(SampleRate, 4);
+
+        MemoryTrack stereo = session.AddMemoryTrack(Tone(4_800), 2);
+        stereo.Reload(Tone(9_600));
+
+        Assert.AreEqual(2, stereo.Channels);
+        Assert.AreEqual(4, session.AddMemoryTrack(Tone(4_800)).Channels, "no width given, the session's");
+        Assert.AreEqual(4, session.AddMemoryTrack(Tone(4_800), 0).Channels);
+    }
+
     [TestMethod]
     public void RemoveTrack_RemovesMemoryTrack()
     {

@@ -78,6 +78,11 @@ public sealed class MemoryTrack : IDisposable
     public AudioTrack Track => _track;
 
     /// <summary>
+    /// Channels per frame of our buffer, a reloaded one's too.
+    /// </summary>
+    public int Channels => _channels;
+
+    /// <summary>
     /// Loop playback: at end-of-buffer the native read position rewinds and serving
     /// carries on seamlessly.
     /// </summary>

@@ -59,7 +59,7 @@ public sealed partial class AudioMixer
 
     /// <summary>
     /// Attaches a streaming source to a bare native track: the track is created with a
-    /// ring-buffer feed, which the source's own pump thread fills from its generator.
+    /// ring-buffer feed at the source's own width, which its pump thread fills from the generator.
     /// </summary>
     /// <param name="source"></param>
     /// <param name="sts"></param>
@@ -69,7 +69,7 @@ public sealed partial class AudioMixer
         {
             _ensureRustSession();
 
-            AudioTrack _track = _rustSession.AddTrack();
+            AudioTrack _track = _rustSession.AddTrack((ushort)Math.Max(1, sts.Config.Channels));
             sts.AttachRustTrack(_track);
 
             _applyRoutingAtAttach(source, sts.Id, sts.RustTrack);
@@ -208,7 +208,8 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
-    /// Attaches a sample source, backed by a native memory track serving its buffer.
+    /// Attaches a sample source, backed by a native memory track serving its buffer at the
+    /// source's own width, the bus may well be wider.
     /// </summary>
     /// <param name="source"></param>
     /// <param name="ss"></param>
@@ -218,7 +219,7 @@ public sealed partial class AudioMixer
         {
             _ensureRustSession();
 
-            MemoryTrack _track = _rustSession.AddMemoryTrack(ss.GetRustSampleSnapshot(), ss.Loop);
+            MemoryTrack _track = _rustSession.AddMemoryTrack(ss.GetRustSampleSnapshot(), (ushort)ss.Config.Channels, ss.Loop);
             ss.AttachRustTrack(_track.Track, _track);
 
             _applyRoutingAtAttach(source, ss.Id, ss.RustTrack);

@@ -1,6 +1,7 @@
 using System;
 using FluentAssertions;
 using Ownaudio.Core;
+using OwnaudioNET;
 using OwnaudioNET.Core;
 using OwnaudioNET.Engine;
 using OwnaudioNET.Mixing;
@@ -183,6 +184,50 @@ public sealed class AudioMixerRustNativeSampleSourceTests : IDisposable
 
         submit.Should().NotThrow();
         mixer.RustSession!.Tracks.Count.Should().Be(1);
+    }
+
+    /// <summary>
+    /// A stereo source used to open at the bus width, on four outputs it ran at double speed.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void OnAWideBus_TheSourceKeepsItsOwnWidth(int channels)
+    {
+        //The mixer takes its width from the global engine, not from the one it is handed
+        OwnaudioNet.Shutdown();
+        OwnaudioNet.Initialize(new AudioConfig { SampleRate = SampleRate, Channels = 4, BufferSize = MixerBufferFrames }, useMockEngine: true);
+
+        try
+        {
+            using var mixer = AudioMixer.Create(OwnaudioNet.Engine!);
+            mixer.Config.Channels.Should().Be(4);
+
+            var config = new AudioConfig { SampleRate = SampleRate, Channels = channels, BufferSize = MixerBufferFrames };
+            using var source = new SampleSource(new float[SampleRate * channels], config) { AllowDynamicUpdate = true };
+            mixer.AddSource(source);
+
+            source.RustMemoryTrack!.Channels.Should().Be(channels);
+
+            source.SubmitSamples(new float[2 * SampleRate * channels]);
+            source.RustMemoryTrack!.Channels.Should().Be(channels, "a new buffer comes in the source's config too");
+        }
+        finally { OwnaudioNet.Shutdown(); }
+    }
+
+    [Fact]
+    public void AMonoSource_GoesToTheFrontPair_UntilItIsRouted()
+    {
+        using var mixer = new AudioMixer(_engine, MixerBufferFrames);
+        using var mono = new SampleSource(new float[SampleRate], new AudioConfig { SampleRate = SampleRate, Channels = 1 });
+        using var stereo = CreateSampleSource(SampleRate);
+
+        mixer.WantedRoute(mono)!.SourceForChannel.Should().Equal(0, 0);
+        mixer.WantedRoute(stereo).Should().BeNull();
+
+        mono.OutputRoute = new OutputRoute(new[] { -1, 0 });
+        mixer.WantedRoute(mono)!.SourceForChannel.Should().Equal(-1, 0);
     }
 
     [Fact]

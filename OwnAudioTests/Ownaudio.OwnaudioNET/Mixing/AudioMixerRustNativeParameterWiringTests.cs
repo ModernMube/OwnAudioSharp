@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using FluentAssertions;
 using Ownaudio.Core;
 using OwnaudioNET.Core;
@@ -84,6 +85,47 @@ public sealed class AudioMixerRustNativeParameterWiringTests : IDisposable
 
         source.RustTrack!.Tempo.Should().BeApproximately(0.9f, 1e-4f);
         source.RustTrack!.PitchSemitones.Should().BeApproximately(7.0f, 1e-4f);
+    }
+
+    /// <summary>
+    /// Opened at the bus width a narrow stream ran fast and queued way past its look-ahead, and
+    /// a wide one got no audio at all.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void StreamingSource_KeepsItsOwnWidth(int channels)
+    {
+        using var mixer = new AudioMixer(_engine, MixerBufferFrames);
+
+        var config = new AudioConfig { SampleRate = SampleRate, Channels = channels, BufferSize = MixerBufferFrames };
+        using var source = new StreamingSource((buffer, frames, startFrame) => buffer.Clear(), config);
+        mixer.AddSource(source);
+
+        source.RustTrack!.SourceChannels.Should().Be(channels);
+
+        int _empty = source.RustTrack!.FreeSampleCount;
+        int _target = (int)Math.Round(source.LookAheadSeconds * SampleRate) * channels;
+        source.Play();
+
+        SpinWait.SpinUntil(() => _empty - source.RustTrack!.FreeSampleCount >= _target, TimeSpan.FromSeconds(5));
+        Thread.Sleep(50);
+        (_empty - source.RustTrack!.FreeSampleCount).Should().Be(_target, "that is the look-ahead in its own frames");
+    }
+
+    [Fact]
+    public void AMonoStream_GoesToTheFrontPair_UntilItIsRouted()
+    {
+        using var mixer = new AudioMixer(_engine, MixerBufferFrames);
+        using var mono = new StreamingSource((buffer, frames, startFrame) => buffer.Clear(), new AudioConfig { SampleRate = SampleRate, Channels = 1 });
+        using var stereo = _createStreamingSource();
+
+        mixer.WantedRoute(mono)!.SourceForChannel.Should().Equal(0, 0);
+        mixer.WantedRoute(stereo).Should().BeNull();
+
+        mono.OutputRoute = new OutputRoute(new[] { -1, 0 });
+        mixer.WantedRoute(mono)!.SourceForChannel.Should().Equal(-1, 0);
     }
 
     [Fact]

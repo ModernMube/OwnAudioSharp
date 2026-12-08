@@ -29,6 +29,25 @@ public class MultiTrackFeedTests
             "a fresh track should expose its full ring-buffer capacity as free");
     }
 
+    /// <summary>
+    /// The ring is two seconds of the feed's own width, a reset one too.
+    /// </summary>
+    [TestMethod]
+    public void AddTrack_KeepsTheFeedsOwnWidth()
+    {
+        using var session = new MultiTrackSession(SampleRate, 4);
+
+        AudioTrack stereo = session.AddTrack(2);
+        Assert.AreEqual(2, stereo.SourceChannels);
+        Assert.AreEqual(ExpectedCapacity, stereo.FreeSampleCount);
+
+        stereo.ResetFeed();
+        Assert.AreEqual(ExpectedCapacity, stereo.FreeSampleCount);
+
+        Assert.AreEqual(0, session.AddTrack(0).SourceChannels, "no width given, it follows the session");
+        Assert.AreEqual(2 * ExpectedCapacity, session.AddTrack(0).FreeSampleCount);
+    }
+
     [TestMethod]
     public void Write_AcceptsSamples_AndReducesFreeCount()
     {

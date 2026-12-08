@@ -20,7 +20,14 @@ public sealed partial class MultiTrackSession : IDisposable
     /// <summary>
     /// Adds an empty track to the session.
     /// </summary>
-    public AudioTrack AddTrack()
+    public AudioTrack AddTrack() => AddTrack(0);
+
+    /// <summary>
+    /// Same, for a feed of its own width: what you Write is read at that many channels, however
+    /// wide the bus is.
+    /// </summary>
+    /// <param name="channels">width of the feed, 0 follows the session</param>
+    public AudioTrack AddTrack(ushort channels)
     {
         _throwIfDisposed();
         _settleRemovalsOwed();
@@ -34,8 +41,10 @@ public sealed partial class MultiTrackSession : IDisposable
         var handle = new TrackHandle();
         Marshal.InitHandle(handle, rawTrack);
 
-        var track = new AudioTrack(handle, _mixerHandle.DangerousGetHandle(), _sampleRate, _channels);
+        var track = new AudioTrack(handle, _mixerHandle.DangerousGetHandle(), _sampleRate, channels == 0 ? _channels : channels);
         _tracks.Add(track);
+
+        if (channels != 0) track.SourceChannels = channels;
         return track;
     }
 
@@ -61,7 +70,7 @@ public sealed partial class MultiTrackSession : IDisposable
         _throwIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
 
-        return _addFileTrack((IntPtr mixer, IntPtr track, out IntPtr raw) => OwnAudioNative.ownaudio_v1_track_open_file(
+        return _addFileTrack(channels, (IntPtr mixer, IntPtr track, out IntPtr raw) => OwnAudioNative.ownaudio_v1_track_open_file(
             mixer, track, filePath, (uint)_sampleRate, channels, prefetchFrames: 0, out raw));
     }
 
@@ -83,7 +92,7 @@ public sealed partial class MultiTrackSession : IDisposable
         ArgumentNullException.ThrowIfNull(media);
 
         IntPtr _media = media.NativeHandle;
-        return _addFileTrack((IntPtr mixer, IntPtr track, out IntPtr raw) => OwnAudioNative.ownaudio_v1_track_open_media(
+        return _addFileTrack(channels, (IntPtr mixer, IntPtr track, out IntPtr raw) => OwnAudioNative.ownaudio_v1_track_open_media(
             mixer, track, _media, (uint)_sampleRate, channels, prefetchFrames: 0, out raw));
     }
 
@@ -92,9 +101,9 @@ public sealed partial class MultiTrackSession : IDisposable
     /// <summary>
     /// New track, opener hangs the file source on it. The track goes again if that fails.
     /// </summary>
-    private FileTrack _addFileTrack(SourceOpener open)
+    private FileTrack _addFileTrack(ushort channels, SourceOpener open)
     {
-        AudioTrack track = AddTrack();
+        AudioTrack track = AddTrack(channels);
 
         try
         {
@@ -127,7 +136,7 @@ public sealed partial class MultiTrackSession : IDisposable
 
         ushort width = channels == 0 ? _channels : channels;
 
-        AudioTrack track = AddTrack();
+        AudioTrack track = AddTrack(width);
 
         try
         {
@@ -161,10 +170,22 @@ public sealed partial class MultiTrackSession : IDisposable
     /// <param name="samples">Interleaved samples at session rate/channels.</param>
     /// <param name="loop">Loop seamlessly at end-of-buffer.</param>
     public MemoryTrack AddMemoryTrack(ReadOnlySpan<float> samples, bool loop = false)
+        => AddMemoryTrack(samples, _channels, loop);
+
+    /// <summary>
+    /// Same, with a buffer of its own width: a stereo one stays stereo on a four channel bus.
+    /// Where it lands there is the track's routing.
+    /// </summary>
+    /// <param name="samples">Interleaved at the session rate.</param>
+    /// <param name="channels">width of samples, 0 takes the session's</param>
+    /// <param name="loop"></param>
+    public MemoryTrack AddMemoryTrack(ReadOnlySpan<float> samples, ushort channels, bool loop = false)
     {
         _throwIfDisposed();
 
-        AudioTrack track = AddTrack();
+        ushort width = channels == 0 ? _channels : channels;
+
+        AudioTrack track = AddTrack(width);
 
         try
         {
@@ -177,7 +198,7 @@ public sealed partial class MultiTrackSession : IDisposable
                 track.GetNativeHandle(),
                 in first,
                 (nuint)samples.Length,
-                _channels,
+                width,
                 (byte)(loop ? 1 : 0),
                 out IntPtr rawSource);
             ErrorCodeMapper.ThrowIfError(code, nameof(AddMemoryTrack));
@@ -186,7 +207,7 @@ public sealed partial class MultiTrackSession : IDisposable
             Marshal.InitHandle(sourceHandle, rawSource);
 
             var memoryTrack = new MemoryTrack(
-                track, sourceHandle, _mixerHandle.DangerousGetHandle(), _sampleRate, _channels);
+                track, sourceHandle, _mixerHandle.DangerousGetHandle(), _sampleRate, width);
             _memoryTracks.Add(memoryTrack);
             return memoryTrack;
         }
