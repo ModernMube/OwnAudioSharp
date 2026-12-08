@@ -39,7 +39,7 @@ public sealed partial class AudioMixer
 
         SourceWithEffects? _chain = source as SourceWithEffects;
 
-        _track.StartFxTap(_tapCapacity(capacitySamples));
+        _track.StartFxTap(_tapCapacity(capacitySamples, _track.SourceChannels));
         return new EffectTap(
             _track,
             () => _chain?.ActiveEffectLatencySamples ?? 0,
@@ -61,7 +61,7 @@ public sealed partial class AudioMixer
             throw new InvalidOperationException(
                 "No native session yet - add a source (or start playback) before tapping the master bus.");
 
-        _session.StartMasterFxTap(_tapCapacity(capacitySamples));
+        _session.StartMasterFxTap(_tapCapacity(capacitySamples, 0));
         return new EffectTap(_session, _masterChainLatency, _config.Channels, _config.SampleRate);
     }
 
@@ -79,6 +79,6 @@ public sealed partial class AudioMixer
         }
     }
 
-    private int _tapCapacity(int requested) =>
-        requested > 0 ? requested : _config.BufferSize * _config.Channels * TapBufferBlocks;
+    private int _tapCapacity(int requested, int trackChannels) =>
+        requested > 0 ? requested : _config.BufferSize * Math.Max(_config.Channels, trackChannels) * TapBufferBlocks;
 }

@@ -104,6 +104,7 @@ public sealed class AudioMixerRustNativeParameterWiringTests : IDisposable
         mixer.AddSource(source);
 
         source.RustTrack!.SourceChannels.Should().Be(channels);
+        using (var tap = mixer.CreateEffectTap(source.Id)) tap.Channels.Should().Be(channels);
 
         int _empty = source.RustTrack!.FreeSampleCount;
         int _target = (int)Math.Round(source.LookAheadSeconds * SampleRate) * channels;

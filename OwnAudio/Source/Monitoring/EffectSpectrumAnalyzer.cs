@@ -104,7 +104,7 @@ public sealed class EffectSpectrumAnalyzer : IDisposable
 
         while (_filled < _fftSize)
         {
-            int wanted = (_fftSize - _filled) * channels;
+            int wanted = Math.Min(_fftSize - _filled, _preChunk.Length / channels) * channels;
             int read = _tap.Read(_preChunk.AsSpan(0, wanted), _postChunk.AsSpan(0, wanted));
             if (read == 0) { break; }
 

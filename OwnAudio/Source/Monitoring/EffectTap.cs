@@ -16,14 +16,14 @@ public sealed class EffectTap : IDisposable
 
     private float[] _delay = Array.Empty<float>();
     private int _delayPos;
-    private int _appliedLatency = -1;
+    private readonly int _busChannels;
     private bool _disposed;
 
     /// <summary>
-    /// Track-level tap.
+    /// Track-level tap, busChannels is for a track that has no width of its own.
     /// </summary>
-    internal EffectTap(AudioTrack track, Func<int> chainLatency, int channels, int sampleRate)
-        : this(chainLatency, channels, sampleRate)
+    internal EffectTap(AudioTrack track, Func<int> chainLatency, int busChannels, int sampleRate)
+        : this(chainLatency, busChannels, sampleRate)
     {
         _track = track;
     }
@@ -40,14 +40,15 @@ public sealed class EffectTap : IDisposable
     private EffectTap(Func<int> chainLatency, int channels, int sampleRate)
     {
         _chainLatency = chainLatency;
-        Channels = Math.Max(1, channels);
+        _busChannels = Math.Max(1, channels);
         SampleRate = sampleRate;
     }
 
     /// <summary>
-    /// Interleaved channel count of the tapped audio.
+    /// Interleaved channel count of the tapped audio. A source's own, not the mixer's, and an
+    /// input re-cabled to another number of channels changes it.
     /// </summary>
-    public int Channels { get; }
+    public int Channels => _track is { SourceChannels: > 0 } ? _track.SourceChannels : _busChannels;
 
     /// <summary>
     /// Sample rate of the tapped audio.
@@ -90,9 +91,9 @@ public sealed class EffectTap : IDisposable
     /// </summary>
     private void _holdBackDry(Span<float> pre)
     {
-        int latency = LatencySamples;
-        if (latency != _appliedLatency) { _resizeDelay(latency); }
-        if (_delay.Length == 0) { return; }
+        int size = LatencySamples * Channels;
+        if (size != _delay.Length) { _resizeDelay(size); }
+        if (size == 0) { return; }
 
         for (int i = 0; i < pre.Length; i++)
         {
@@ -107,10 +108,8 @@ public sealed class EffectTap : IDisposable
     /// Re-arms the hold-back line after a chain edit. The samples already in flight are lost, so
     /// the next window or two reads short - beats keeping a stale alignment.
     /// </summary>
-    private void _resizeDelay(int latencyFrames)
+    private void _resizeDelay(int size)
     {
-        _appliedLatency = latencyFrames;
-        int size = latencyFrames * Channels;
         _delay = size > 0 ? new float[size] : Array.Empty<float>();
         _delayPos = 0;
     }

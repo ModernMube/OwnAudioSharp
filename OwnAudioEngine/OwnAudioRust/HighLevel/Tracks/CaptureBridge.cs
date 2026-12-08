@@ -84,6 +84,8 @@ public sealed class CaptureBridge : IDisposable
                 in map[0],
                 (nuint)map.Length);
             ErrorCodeMapper.ThrowIfError(code, nameof(Attach));
+
+            track.SourceChannels = map.Length;
         }
     }
 

@@ -4,6 +4,7 @@ using FluentAssertions;
 using Ownaudio.Core;
 using OwnaudioNET.Engine;
 using OwnaudioNET.Mixing;
+using OwnaudioNET.Monitoring;
 using OwnaudioNET.Sources;
 using Xunit;
 using AudioEngineFactory = OwnaudioNET.Engine.AudioEngineFactory;
@@ -97,6 +98,59 @@ public sealed class AudioMixerRustNativeFacadeTests : IDisposable
 
         mono.RouteTo(new[] { -1, 0 });
         mixer.WantedRoute(mono)!.SourceForChannel.Should().Equal(-1, 0);
+    }
+
+    /// <summary>
+    /// The tap used to report the bus width, an analyzer then read frames that weren't there.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(4)]
+    public void EffectTap_HasTheSourcesOwnWidth(int channels)
+    {
+        using var mixer = new AudioMixer(_engine, MixerBufferFrames);
+
+        var config = new AudioConfig { SampleRate = SampleRate, Channels = channels, BufferSize = MixerBufferFrames };
+        var sources = new BaseAudioSource[]
+        {
+            new FileSource(_wavPath) { DecodeChannels = channels },
+            new SampleSource(new float[SampleRate * channels], config),
+            new GroupSource(SampleRate, channels)
+        };
+
+        foreach (var source in sources)
+        {
+            mixer.AddSource(source);
+            using var tap = mixer.CreateEffectTap(source.Id);
+            tap.Channels.Should().Be(channels, source.GetType().Name);
+        }
+
+        var plain = new FileSource(_wavPath2);
+        mixer.AddSource(plain);
+        using var plainTap = mixer.CreateEffectTap(plain.Id);
+        plainTap.Channels.Should().Be(mixer.Config.Channels, "nobody set a width, it decodes to the mixer's");
+    }
+
+    /// <summary>
+    /// What a live re-cable of an input does to its track. An analyzer sized for the old width
+    /// has to survive it too.
+    /// </summary>
+    [Fact]
+    public void EffectTap_FollowsATrackThatChangesWidth()
+    {
+        using var mixer = new AudioMixer(_engine, MixerBufferFrames);
+        var source = new FileSource(_wavPath) { DecodeChannels = 1 };
+        mixer.AddSource(source);
+
+        var tap = mixer.CreateEffectTap(source.Id);
+        using var analyzer = new EffectSpectrumAnalyzer(tap, 256);
+
+        source.RustTrack!.SourceChannels = 4;
+        tap.Channels.Should().Be(4);
+
+        Action update = () => analyzer.Update();
+        update.Should().NotThrow();
     }
 
     /// <summary>
