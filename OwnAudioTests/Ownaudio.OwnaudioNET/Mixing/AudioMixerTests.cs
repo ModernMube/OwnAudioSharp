@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Ownaudio.Core;
+using OwnaudioNET;
 using OwnaudioNET.Mixing;
 using OwnaudioNET.Sources;
 using AudioEngineFactory = OwnaudioNET.Engine.AudioEngineFactory;
@@ -37,6 +39,7 @@ public class AudioMixerTests : IDisposable
     {
         _mixer?.Dispose();
         _engine?.Dispose();
+        OwnaudioNet.Shutdown();
         global::OwnaudioNET.Engine.RustNativeChain.Override = _priorRustNativeOverride;
     }
 
@@ -327,79 +330,92 @@ public class AudioMixerTests : IDisposable
         act.Should().NotThrow();
     }
 
-    [Fact]
-    public void AddSource_WithOutputChannelMapping_ShouldNotThrow()
+    /// <summary>
+    /// A four channel mixer. Its width comes from the global engine, not from the one it is handed,
+    /// and only the native chain routes anything.
+    /// </summary>
+    private AudioMixer _fourChannelMixer(bool mock)
     {
-        // Arrange - 4-channel mixer, two stereo sources routed to separate channel pairs
-        var fourChConfig = new AudioConfig
-        {
-            SampleRate = 48000,
-            Channels = 4,
-            BufferSize = 512
-        };
-        _engine = AudioEngineFactory.CreateMockEngine(fourChConfig);
-        _mixer = new AudioMixer(_engine);
+        global::OwnaudioNET.Engine.RustNativeChain.Override = true;
 
-        var samples1 = new float[9600]; // stereo
-        var samples2 = new float[9600];
-        var srcConfig = new AudioConfig { SampleRate = 48000, Channels = 2 };
+        OwnaudioNet.Shutdown();
+        OwnaudioNet.Initialize(new AudioConfig { SampleRate = 48000, Channels = 4, BufferSize = 512 }, useMockEngine: mock);
 
-        var source1 = new SampleSource(samples1, srcConfig);
-        var source2 = new SampleSource(samples2, srcConfig);
+        _mixer = AudioMixer.Create(OwnaudioNet.Engine!);
+        _mixer.Config.Channels.Should().Be(4);
+        return _mixer;
+    }
 
-        source1.RouteToChannels(0, 1); // → logical ch 0+1
-        source2.RouteToChannels(2, 3); // → logical ch 2+3
+    /// <summary>
+    /// Looping stereo source, the same two values in every frame.
+    /// </summary>
+    private static SampleSource _stereoSource(float left, float right)
+    {
+        var samples = new float[9600];
+        for (int i = 0; i < samples.Length; i++) samples[i] = i % 2 == 0 ? left : right;
 
-        // Act
-        Action act = () =>
-        {
-            _mixer.AddSource(source1);
-            _mixer.AddSource(source2);
-            _mixer.Start();
-        };
-
-        // Assert
-        act.Should().NotThrow();
-        _mixer.SourceCount.Should().Be(2);
+        return new SampleSource(samples, new AudioConfig { SampleRate = 48000, Channels = 2 }) { Loop = true };
     }
 
     [Fact]
+    public void AddSource_WithOutputChannelMapping_ShouldNotThrow()
+    {
+        var mixer = _fourChannelMixer(mock: true);
+
+        var source1 = _stereoSource(0f, 0f);
+        var source2 = _stereoSource(0f, 0f);
+        source1.RouteToChannels(0, 1);
+        source2.RouteToChannels(2, 3);
+
+        Action act = () =>
+        {
+            mixer.AddSource(source1);
+            mixer.AddSource(source2);
+            mixer.Start();
+        };
+
+        act.Should().NotThrow();
+        mixer.RustSession!.Tracks.Select(t => t.SourceChannels).Should().Equal(2, 2);
+    }
+
+    /// <summary>
+    /// Reads back what was really mixed, so it needs an output device and passes without one.
+    /// The levels are too low to hear.
+    /// </summary>
+    [Fact]
     public void AddSource_WithOutputChannelMapping_ShouldMixIntoDedicatedChannels()
     {
-        // Arrange - 4-channel mixer, source1 on ch 0+1, source2 on ch 2+3
-        var fourChConfig = new AudioConfig
+        if (!AudioEngineFactory.IsNativeEngineAvailable()) return;
+
+        AudioMixer mixer;
+        try { mixer = _fourChannelMixer(mock: false); }
+        catch (Exception) when (!OwnaudioNet.IsInitialized) { return; }
+
+        var source1 = _stereoSource(0.001f, 0.002f);
+        var source2 = _stereoSource(0.003f, 0.004f);
+        source1.RouteToChannels(2, 3);
+        source2.RouteToChannels(1, 0);
+
+        mixer.AddSource(source1);
+        mixer.AddSource(source2);
+        mixer.Start();
+        mixer.RustSession!.StartCapture(48000 * 4);
+
+        var mixed = new List<float>();
+        var chunk = new float[4096];
+        var clock = Stopwatch.StartNew();
+        while (mixed.Count < 9600 * 4 && clock.ElapsedMilliseconds < 5000)
         {
-            SampleRate = 48000,
-            Channels = 4,
-            BufferSize = 512
-        };
-        _engine = AudioEngineFactory.CreateMockEngine(fourChConfig);
-        _mixer = new AudioMixer(_engine);
+            int read = mixer.RustSession.ReadCapture(chunk);
+            mixed.AddRange(chunk.Take(read));
+            if (read == 0) Thread.Sleep(5);
+        }
 
-        var srcConfig = new AudioConfig { SampleRate = 48000, Channels = 2 };
+        mixer.RustSession.StopCapture();
+        mixed.Count.Should().BeGreaterThanOrEqualTo(9600 * 4, "the device has to be rendering");
 
-        // source1: constant 0.8f on both stereo channels → logical ch 0+1
-        var samples1 = Enumerable.Repeat(0.8f, 9600).ToArray();
-        var source1 = new SampleSource(samples1, srcConfig);
-        source1.RouteToChannels(0, 1);
-        source1.Play();
-
-        // source2: constant 0.6f → logical ch 2+3
-        var samples2 = Enumerable.Repeat(0.6f, 9600).ToArray();
-        var source2 = new SampleSource(samples2, srcConfig);
-        source2.RouteToChannels(2, 3);
-        source2.Play();
-
-        _mixer.AddSource(source1);
-        _mixer.AddSource(source2);
-        _mixer.Start();
-
-        // Act - let the mixer run for a moment
-        Thread.Sleep(100);
-
-        // Assert - mixer ran without errors and both sources are still active
-        _mixer.IsRunning.Should().BeTrue();
-        _mixer.SourceCount.Should().Be(2);
+        var frame = mixed.Skip(mixed.Count / 4 * 4 - 4).Take(4);
+        frame.Select(s => MathF.Round(s, 5)).Should().Equal(0.004f, 0.003f, 0.001f, 0.002f);
     }
 
     [Fact]
