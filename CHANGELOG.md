@@ -3,6 +3,26 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## 4.0.14-preview.2 — 2026-12-08
+
+### Added
+
+- `MultiTrackSession.AddMemoryTrack(samples, channels)` takes a buffer narrower or wider than the
+  session, `MemoryTrack.Channels` tells its width. `AddTrack(channels)` does the same for a track you
+  feed with `Write`.
+
+### Fixed
+
+- **A `SampleSource` plays at the right speed on a mixer with another channel count.** Its samples
+  were read at the mixer's channel count whatever its own config said, so stereo samples on four
+  outputs ran at double speed, with their channels mixed up. A mono one is heard on the first two
+  outputs unless it is routed elsewhere.
+- **So does a `StreamingSource`.** A narrow one also queued more than its `LookAheadSeconds`, and one
+  with more channels than the mixer was silent.
+- `EffectTap.Channels` is the channel count of the source. It was the mixer's, so for a source with
+  another one the spectrum in `EffectSpectrumAnalyzer` was wrong. `AudioTrack.SourceChannels` tells it
+  for file, memory, group and capture bridge tracks too, where it always read 0.
+
 ## 4.0.14-preview.1 — 2026-12-07
 
 ### Added

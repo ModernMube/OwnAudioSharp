@@ -343,7 +343,7 @@ void RenderClick(Span&lt;float&gt; buffer, int frameCount, long framePosition)
 var click = new StreamingSource(RenderClick, config);
 mixer.AddSource(click);</code></pre></div>
 
-<p>The number of channels has to be the same as the mixer's. When you seek, also seek the click:</p>
+<p>When you seek, also seek the click:</p>
 
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">mixer.Seek(30.0);
 click.Seek(30.0);</code></pre></div>

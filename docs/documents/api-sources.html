@@ -152,10 +152,15 @@ byte[] bytes = source.GetByteAudioData(TimeSpan.FromSeconds(30), TimeSpan.FromSe
 
 <h2 id="samplesource">SampleSource</h2>
 
-<p>Plays interleaved samples from memory. They have to be in the mixer's sample rate and channel count, as returned by <code>mixer.LoadSamples</code>:</p>
+<p>Plays interleaved samples from memory. They have to be in the mixer's sample rate, as returned by <code>mixer.LoadSamples</code>:</p>
 
 <div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">float[] samples = mixer.LoadSamples("click.wav");
 mixer.AddSource(new SampleSource(samples, mixer.Config));</code></pre></div>
+
+<p>The channel count can be different, for example stereo samples on a mixer with four outputs. Set it in the source's own config:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">var stereo = new AudioConfig { SampleRate = mixer.Config.SampleRate, Channels = 2 };
+mixer.AddSource(new SampleSource(stereoSamples, stereo));</code></pre></div>
 
 <p>With <code>AllowDynamicUpdate</code> set, <code>SubmitSamples</code> replaces the samples and starts again from the beginning. To generate audio continuously, use a <a href="#streamingsource"><code>StreamingSource</code></a>.</p>
 
@@ -232,6 +237,8 @@ void RenderSine(Span&lt;float&gt; buffer, int frameCount, long framePosition)
 
 var tone = new StreamingSource(RenderSine, config);
 mixer.AddSource(tone);</code></pre></div>
+
+<p>The sample rate has to be the same as the mixer's. The number of channels can be different, <code>buffer</code> always has as many as the source's config.</p>
 
 <p><code>buffer</code> is interleaved and has to be filled completely. <code>framePosition</code> is the position of its first frame. <code>Seek</code> and <code>Stop</code> change it, so if you calculate from it, as above, seeking works.</p>
 
