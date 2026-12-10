@@ -93,12 +93,14 @@ jobs:
 
           # Cloud drives answer runner IPs with an HTML interstitial now and then,
           # as a 200 that curl can't tell from the file — so retry on content too.
+          # Python's zipfile, not unzip: the 20261207 windows image's unzip failed on a
+          # good archive. stderr stays visible so a failing check says why.
           MAX_ATTEMPTS=6
           for ATTEMPT in $(seq 1 "${MAX_ATTEMPTS}"); do
             rm -f asio_sdk.zip
             if curl -fsSL --retry 3 --retry-delay 10 --retry-all-errors --connect-timeout 30 \
                    "${ASIO_SDK_ARCHIVE_URL}" -o asio_sdk.zip \
-               && unzip -tq asio_sdk.zip > /dev/null 2>&1; then
+               && python -m zipfile -t asio_sdk.zip > /dev/null; then
               echo "ASIO SDK downloaded on attempt ${ATTEMPT}."
               break
             fi
@@ -120,8 +122,7 @@ jobs:
             sleep $(( ATTEMPT * 30 ))
           done
 
-          mkdir -p asio_sdk
-          unzip -q asio_sdk.zip -d asio_sdk
+          python -m zipfile -e asio_sdk.zip asio_sdk
           SDK_DIR=$(find asio_sdk -name "asio.h" -exec dirname {} \; | head -n 1)
           if [[ -z "${SDK_DIR}" ]]; then
             echo "::error::ASIO SDK archive does not contain asio.h."
