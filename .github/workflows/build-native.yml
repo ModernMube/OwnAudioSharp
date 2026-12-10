@@ -128,8 +128,11 @@ jobs:
             exit 1
           fi
 
-          SDK_ROOT="${SDK_DIR%/common}"
+          # Absolute: build scripts run from their own crate dir. asio-sys reads CPAL_ASIO_DIR and,
+          # without it, pulls whatever steinberg.net serves today — a newer SDK broke its includes.
+          SDK_ROOT="$(cd "${SDK_DIR%/common}" && pwd -W)"
           echo "ASIO_SDK_DIR=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "CPAL_ASIO_DIR=${SDK_ROOT}" >> "$GITHUB_ENV"
           echo "asio_available=true" >> "$GITHUB_OUTPUT"
           echo "ASIO SDK ready at: ${SDK_ROOT}"
 
