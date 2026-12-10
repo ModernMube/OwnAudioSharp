@@ -319,8 +319,8 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             try
             {
                 _running = false;
-                _outputStream?.Pause();
-                _inputStream?.Pause();
+                if (_outputStream != null) _pauseOrRunOn(_outputStream.Pause, "Playback");
+                if (_inputStream != null) _pauseOrRunOn(_inputStream.Pause, "Capture");
                 _outputStream?.Clear();
                 _inputStream?.Clear();
                 _status = EngineStatus.Idle;
@@ -333,6 +333,19 @@ internal sealed partial class RustAudioEngine : IAudioEngine
                 _status = EngineStatus.Error;
                 return -1;
             }
+        }
+    }
+
+    /// <summary>
+    /// Plenty of ALSA hw can't pause at all. Such a stream just runs on — nothing feeds it
+    /// once we're stopped and the ring gets cleared, so all it plays is silence.
+    /// </summary>
+    private static void _pauseOrRunOn(Action pause, string what)
+    {
+        try { pause(); }
+        catch (RustSafe.Exceptions.StreamException ex) when (ex.ErrorCode == RustSafe.AudioEngineErrorCode.UnsupportedConfig)
+        {
+            Log.Info($"[RustEngine] {what} device can't pause, it runs on silent");
         }
     }
 
