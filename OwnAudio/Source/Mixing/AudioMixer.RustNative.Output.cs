@@ -339,8 +339,9 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
-    /// Opens the session's native output on the engine device once and suspends the engine's
-    /// own push output so the two don't fight. No-op without a session or a rust engine.
+    /// Opens the session's native output on the engine device once. The engine's own push output
+    /// goes first: a device without dmix or shared mode takes one stream, and that has to be ours.
+    /// If ours won't open, the engine gets the device back. No-op without a session or a rust engine.
     /// </summary>
     private void _openRustOutput()
     {
@@ -355,12 +356,26 @@ public sealed partial class AudioMixer
             return;
         }
 
+        _rustEngine.ReleaseOutput();
+
         //The device buffer is this path's whole latency knob: the mixer renders in the callback,
         //so there is no render ring stacked on it the way a push stream has one
-        _rustOutputStream = _rustSession.OpenOutput(
-            _nativeEngine, _rustEngine.SelectedOutputDevice, _config.BufferSize);
+        try
+        {
+            _rustOutputStream = _rustSession.OpenOutput(
+                _nativeEngine, _rustEngine.SelectedOutputDevice, _config.BufferSize);
+        }
+        catch
+        {
+            if (_rustReleasedEngine is null)
+            {
+                try { _rustEngine.RestoreOutput(); }
+                catch (Exception ex) { Log.Error("[Mixer] Engine playback could not be restored either", ex); }
+            }
+            throw;
+        }
+
         _rustLastStreamErrorCount = 0;
-        _rustEngine.ReleaseOutput();
         _rustReleasedEngine = _rustEngine;
 
         //Ours now drives the device, so the engine's width and buffer diagnostics read it
