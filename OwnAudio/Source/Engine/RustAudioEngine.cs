@@ -41,8 +41,9 @@ internal sealed partial class RustAudioEngine : IAudioEngine
     private RustSafe.AudioDevice? _selectedOutputDevice;
     private RustSafe.AudioDevice? _selectedInputDevice;
 
-    private IReadOnlyList<RustSafe.AudioDevice> _outputDeviceSnapshot = Array.Empty<RustSafe.AudioDevice>();
-    private IReadOnlyList<RustSafe.AudioDevice> _inputDeviceSnapshot = Array.Empty<RustSafe.AudioDevice>();
+    //null until somebody needed the list, see _deviceSnapshot
+    private IReadOnlyList<RustSafe.AudioDevice>? _outputDeviceSnapshot;
+    private IReadOnlyList<RustSafe.AudioDevice>? _inputDeviceSnapshot;
 
     /// <summary>
     /// The output stream a native session opened on our device, once it took playback off us.
@@ -236,22 +237,25 @@ internal sealed partial class RustAudioEngine : IAudioEngine
 
                 _engine = RustSafe.AudioEngine.Create(_mapHostApi(config.HostType));
 
-                if (_outputEnabled) _outputDeviceSnapshot = _engine.EnumerateOutputDevices();
-                if (_inputEnabled) _inputDeviceSnapshot = _engine.EnumerateInputDevices();
-
                 (string? _outputId, string? _inputId) = _resolveDeviceIds(config);
+
+                //Listing is slow (ALSA probes every PCM, seconds on a Pi), so only when a name has to be
+                //found or on ASIO, which can't list any more once a driver is loaded
+                bool _asio = _isAsioHost();
+                if (_outputEnabled && (_asio || !string.IsNullOrEmpty(_outputId))) _outputDeviceSnapshot = _engine.EnumerateOutputDevices();
+                if (_inputEnabled && (_asio || !string.IsNullOrEmpty(_inputId))) _inputDeviceSnapshot = _engine.EnumerateInputDevices();
 
                 // Capture first, always. One ASIO driver feeds both ways, and if output opens
                 // ahead of it the buffers come up render-only: callback fires, no error, dead air.
                 if (_inputEnabled)
                 {
-                    _selectedInputDevice = _findDevice(_inputDeviceSnapshot, _inputId, preferOutput: false);
+                    _selectedInputDevice = _findDevice(_inputDeviceSnapshot!, _inputId, preferOutput: false);
                     _openInputStream(config);
                 }
 
                 if (_outputEnabled)
                 {
-                    _selectedOutputDevice = _findDevice(_outputDeviceSnapshot, _outputId, preferOutput: true);
+                    _selectedOutputDevice = _findDevice(_outputDeviceSnapshot!, _outputId, preferOutput: true);
                     _openOutputStream(config);
                 }
 

@@ -73,7 +73,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         if (_eng == null)
             return new List<AudioDeviceInfo>();
 
-        var _devices = _isAsioHost() ? _outputDeviceSnapshot : _eng.EnumerateOutputDevices();
+        var _devices = _isAsioHost() ? _outputDeviceSnapshot ?? Array.Empty<RustSafe.AudioDevice>() : _eng.EnumerateOutputDevices();
 
         var _result = new List<AudioDeviceInfo>();
         foreach (var device in _devices)
@@ -91,7 +91,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         if (_eng == null)
             return new List<AudioDeviceInfo>();
 
-        var _devices = _isAsioHost() ? _inputDeviceSnapshot : _eng.EnumerateInputDevices();
+        var _devices = _isAsioHost() ? _inputDeviceSnapshot ?? Array.Empty<RustSafe.AudioDevice>() : _eng.EnumerateInputDevices();
 
         var _result = new List<AudioDeviceInfo>();
         foreach (var device in _devices)

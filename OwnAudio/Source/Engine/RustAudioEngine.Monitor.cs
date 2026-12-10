@@ -144,10 +144,27 @@ internal sealed partial class RustAudioEngine : IAudioEngine
                 if (info.IsDefault) return info.Name;
         }
 
-        foreach (RustSafe.AudioDevice device in output ? _outputDeviceSnapshot : _inputDeviceSnapshot)
+        foreach (RustSafe.AudioDevice device in _deviceSnapshot(output))
             if (output ? device.IsDefaultOutput : device.IsDefaultInput) return device.Name;
 
         return "";
+    }
+
+    /// <summary>
+    /// Initialize skips the listing unless it has to, so whoever asks first pays for it, once.
+    /// </summary>
+    private IReadOnlyList<RustSafe.AudioDevice> _deviceSnapshot(bool output)
+    {
+        IReadOnlyList<RustSafe.AudioDevice>? _list = output ? _outputDeviceSnapshot : _inputDeviceSnapshot;
+        if (_list is not null) return _list;
+
+        try { _list = output ? _engine?.EnumerateOutputDevices() : _engine?.EnumerateInputDevices(); }
+        catch (Exception ex) { Log.Warning($"[RustEngine] Device list unavailable: {ex.Message}"); }
+
+        _list ??= Array.Empty<RustSafe.AudioDevice>();
+        if (output) _outputDeviceSnapshot = _list;
+        else _inputDeviceSnapshot = _list;
+        return _list;
     }
 
     private AudioDeviceInfo _known(bool output, string name)
