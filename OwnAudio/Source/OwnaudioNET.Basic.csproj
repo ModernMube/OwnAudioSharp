@@ -15,7 +15,7 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <PackageOutputPath>..\..\artifacts\local-packages\</PackageOutputPath>
     <PackageId>OwnAudioSharp.Basic</PackageId>
-    <Version>4.0.14-preview.2</Version>
+    <Version>4.0.14-preview.3</Version>
     <Authors>ModernMube</Authors>
     <Description>Audio engine for .NET desktop apps on Windows, Linux and macOS, with a native Rust core: playback, recording, multi-track mixing, effects and VST3 hosting. The same engine as OwnAudioSharp without the analysis features, the ONNX models and the Avalonia control. AOT-compatible and trimmable.</Description>
     <PackageTags>audio;cross-platform;windows;linux;macos;desktop;sound;multitrack</PackageTags>
