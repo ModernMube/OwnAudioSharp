@@ -174,6 +174,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         lock (_stateLock)
         {
             _outputReleased = true;
+            _restorePending = false;
             if (_outputStream == null) return;
 
             _outputStream.Dispose();
@@ -201,6 +202,25 @@ internal sealed partial class RustAudioEngine : IAudioEngine
 
             Log.Info($"[RustEngine] Playback restored on '{SelectedOutputDevice?.Name ?? "(default)"}'");
         }
+    }
+
+    /// <summary>
+    /// RestoreOutput for a session that is simply done. On Linux an open can take seconds, and
+    /// mostly nobody plays through us afterwards, so there the first push opens it.
+    /// </summary>
+    internal void RestoreOutputWhenNeeded()
+    {
+        lock (_stateLock)
+        {
+            if (OperatingSystem.IsLinux() && !_pushed)
+            {
+                _outputReleased = false;
+                _restorePending = _outputEnabled && _outputStream is null;
+                return;
+            }
+        }
+
+        RestoreOutput();
     }
 
     #endregion
@@ -374,6 +394,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
     public void Dispose()
     {
         _stopMonitor();
+        ReclaimIdleOutput();
 
         lock (_stateLock)
         {
