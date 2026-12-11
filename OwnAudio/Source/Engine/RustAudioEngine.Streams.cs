@@ -30,7 +30,6 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             _ringFrames(config));
 
         _outputStream = _engine!.OpenBufferedOutputStream(SelectedOutputDevice, _cfg);
-        _restorePending = false;
 
         _openedOutputChannels = _read(() => _outputStream.ChannelCount, config.EffectiveOutputChannels);
         _openedRingFrames = _read(() => _outputStream.RingFrames, 0);
@@ -153,8 +152,6 @@ internal sealed partial class RustAudioEngine : IAudioEngine
 
         //Borrowed, never ours to dispose — the session owns it and dies with us anyway
         _sessionOutputStream = null;
-        _idleStream = null;
-        _restorePending = false;
         _sessionInputChannels = 0;
     }
 

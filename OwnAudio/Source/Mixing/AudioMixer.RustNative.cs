@@ -353,8 +353,7 @@ public sealed partial class AudioMixer
     private void _ensureRustSession()
     {
         if (_rustSession is not null) return;
-        if (!_takeIdleOutput())
-            _rustSession = new MultiTrackSession((float)_config.SampleRate, (ushort)_config.Channels);
+        _rustSession = new MultiTrackSession((float)_config.SampleRate, (ushort)_config.Channels);
         if (_masterChannelScope.Length > 0)
             _rustSession.MasterChannelScope = _masterChannelScope;
         if (_masterFadeTarget != 1f)

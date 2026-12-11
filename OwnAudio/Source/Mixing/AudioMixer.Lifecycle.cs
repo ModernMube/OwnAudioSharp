@@ -36,7 +36,6 @@ public sealed partial class AudioMixer
         _pauseEvent.Set();
 
         _startRustOutput();
-        _openIdleOutput();
         _followNativeStart();
         _startRustSyncTick();
 
@@ -73,7 +72,6 @@ public sealed partial class AudioMixer
             return;
 
         if (_rustNative) _pauseRustOutput();
-        _dropIdleOutput();
 
         _isRunning = false;
         _pauseEvent.Reset();
@@ -94,7 +92,6 @@ public sealed partial class AudioMixer
         _pauseEvent.Reset();
 
         _stopRustOutput();
-        _dropIdleOutput();
         _stopRustSyncTick();
 
         foreach (var source in _sources.Values)

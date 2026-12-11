@@ -356,7 +356,6 @@ public sealed partial class AudioMixer
             return;
         }
 
-        _rustEngine.ReclaimIdleOutput();
         _rustEngine.ReleaseOutput();
 
         //The device buffer is this path's whole latency knob: the mixer renders in the callback,
@@ -376,15 +375,6 @@ public sealed partial class AudioMixer
             throw;
         }
 
-        _sessionDrives(_rustEngine, _rustOutputStream);
-    }
-
-    /// <summary>
-    /// The session's stream has the device from here on.
-    /// </summary>
-    private void _sessionDrives(RustAudioEngine _rustEngine, AudioOutputStream stream)
-    {
-        _rustOutputStream = stream;
         _rustLastStreamErrorCount = 0;
         _rustReleasedEngine = _rustEngine;
 
@@ -503,7 +493,6 @@ public sealed partial class AudioMixer
     private void _disposeRustSession()
     {
         _stopRustSyncTick();
-        _dropIdleOutput();
 
         lock (_rustSessionLock)
         {
@@ -540,7 +529,7 @@ public sealed partial class AudioMixer
             }
             else
             {
-                try { _rustReleasedEngine?.RestoreOutputWhenNeeded(); }
+                try { _rustReleasedEngine?.RestoreOutput(); }
                 catch (Exception ex) { Log.Error("[Mixer] Engine playback could not be restored, it stays released", ex); }
             }
             _rustReleasedEngine = null;

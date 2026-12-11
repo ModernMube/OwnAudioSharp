@@ -22,10 +22,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         if (samples.IsEmpty)
             return;
 
-        if (_disposed || !_running || !_outputEnabled)
-            return;
-
-        RustSafe.AudioOutputStream? _stream = _pushStream();
+        RustSafe.AudioOutputStream? _stream = _outputStream;
         if (_stream == null)
             return;
 
@@ -52,7 +49,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         if (samples.IsEmpty || _disposed || !_running || !_outputEnabled)
             return 0;
 
-        RustSafe.AudioOutputStream? _stream = _pushStream();
+        RustSafe.AudioOutputStream? _stream = _outputStream;
         return _stream?.Write(samples) ?? 0;
     }
 
@@ -91,7 +88,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             lock (_stateLock)
             {
                 if (_outputStream is { } _own) return _read(() => _own.CallbackFrames, 0);
-                if ((_sessionOutputStream ?? _idleStream) is { } _session) return _read(() => _session.CallbackFrames, 0);
+                if (_sessionOutputStream is { } _session) return _read(() => _session.CallbackFrames, 0);
 
                 return 0;
             }

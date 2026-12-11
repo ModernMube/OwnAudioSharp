@@ -272,24 +272,13 @@ internal sealed partial class RustAudioEngine : IAudioEngine
     /// </summary>
     private void _pollOwnOutput()
     {
-        bool _gone, _idleGone;
+        bool _gone;
         lock (_stateLock)
         {
-            _idleGone = _pollIdle() == RustSafe.AudioStreamErrorKind.DeviceNotAvailable;
             _gone = _outputStream?.PollErrorState(out _) == RustSafe.AudioStreamErrorKind.DeviceNotAvailable;
         }
 
-        if (_idleGone) ReclaimIdleOutput();
-        if (_gone || _idleGone) DeviceLost(output: true);
-    }
-
-    /// <summary>
-    /// The mixer may be closing its idle stream right now, that is no fault.
-    /// </summary>
-    private RustSafe.AudioStreamErrorKind _pollIdle()
-    {
-        try { return _idleStream?.PollErrorState(out _) ?? RustSafe.AudioStreamErrorKind.None; }
-        catch (ObjectDisposedException) { return RustSafe.AudioStreamErrorKind.None; }
+        if (_gone) DeviceLost(output: true);
     }
 
     private bool _reopenOwnOutput(out bool ok)
