@@ -2,10 +2,10 @@ name: Build native + pack NuGet
 
 on:
   push:
-    branches: [ "develop_rust_audio", "main" ]
+    branches: [ "develop_rust_audio", "main", "master" ]
     tags:     [ "v*.*.*" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "master" ]
   workflow_dispatch:
 
 # Cancel duplicate runs for the same ref

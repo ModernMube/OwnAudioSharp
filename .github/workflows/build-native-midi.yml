@@ -2,13 +2,13 @@ name: Build native MIDI + pack NuGet
 
 on:
   push:
-    branches: [ "develop_rust_audio", "main" ]
+    branches: [ "develop_rust_audio", "main", "master" ]
     tags:     [ "midi-v*.*.*" ]
     paths:
       - "OwnAudio/Midi/**"
       - ".github/workflows/build-native-midi.yml"
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "master" ]
     paths:
       - "OwnAudio/Midi/**"
       - ".github/workflows/build-native-midi.yml"

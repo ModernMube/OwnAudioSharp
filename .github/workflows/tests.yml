@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [ "develop_rust_audio", "main" ]
+    branches: [ "develop_rust_audio", "main", "master" ]
   pull_request:
-    branches: [ "main", "develop_rust_audio" ]
+    branches: [ "main", "master", "develop_rust_audio" ]
   workflow_dispatch:
 
 concurrency:

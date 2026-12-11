@@ -2,13 +2,13 @@ name: Build native MT3 + pack NuGet
 
 on:
   push:
-    branches: [ "develop_rust_audio", "main" ]
+    branches: [ "develop_rust_audio", "main", "master" ]
     tags:     [ "mt3-v*.*.*" ]
     paths:
       - "OwnAudio/Source/Mt3/**"
       - ".github/workflows/build-native-mt3.yml"
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "master" ]
     paths:
       - "OwnAudio/Source/Mt3/**"
       - ".github/workflows/build-native-mt3.yml"
