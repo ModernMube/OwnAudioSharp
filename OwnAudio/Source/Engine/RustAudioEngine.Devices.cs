@@ -51,7 +51,7 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             lock (_stateLock)
             {
                 if (_outputStream is { } _s) return (int)_s.LatencyFrames;
-                return _sessionOutputStream is { } _session ? _read(() => (int)_session.LatencyFrames, 0) : 0;
+                return (_sessionOutputStream ?? _idleStream) is { } _session ? _read(() => (int)_session.LatencyFrames, 0) : 0;
             }
         }
     }
@@ -111,6 +111,8 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             return -1;
         }
 
+        if (!_running) ReclaimIdleOutput();
+
         lock (_stateLock)
         {
             if (_engine == null || !_outputEnabled || _config == null)
@@ -148,6 +150,8 @@ internal sealed partial class RustAudioEngine : IAudioEngine
     /// <inheritdoc />
     public int SetOutputDeviceByIndex(int deviceIndex)
     {
+        if (!_running) ReclaimIdleOutput();
+
         lock (_stateLock)
         {
             if (_engine == null || !_outputEnabled || _config == null) return -1;
