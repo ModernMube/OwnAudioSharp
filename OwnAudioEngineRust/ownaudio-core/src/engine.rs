@@ -32,7 +32,21 @@ pub struct AudioEngine {
     /// and the second `ASIOCreateBuffers` wipes the first stream's buffers (render-only capture).
     /// Resolved once before any stream opens and reused, since ASIO can't enumerate afterwards.
     shared_device: Mutex<Vec<(String, cpal::Device)>>,
+    /// Linux only: the last output config a probe found served exactly as asked. Probing opens
+    /// the PCM, which takes seconds on some cards, so the same open again goes straight in.
+    #[cfg(target_os = "linux")]
+    probed_output: Mutex<Option<(ProbeKey, cpal::StreamConfig, cpal::SampleFormat)>>,
 }
+
+/// Everything a probe's answer depends on: device, rate, channels, format, buffer.
+#[cfg(target_os = "linux")]
+type ProbeKey = (
+    Option<String>,
+    u32,
+    u16,
+    crate::config::SampleFormat,
+    Option<u32>,
+);
 
 impl AudioEngine {
     /// Creates a new engine instance using the platform default audio host.
@@ -56,6 +70,8 @@ impl AudioEngine {
             output_cache: Mutex::new(Vec::new()),
             input_cache: Mutex::new(Vec::new()),
             shared_device: Mutex::new(Vec::new()),
+            #[cfg(target_os = "linux")]
+            probed_output: Mutex::new(None),
         }
     }
 
@@ -164,7 +180,7 @@ impl AudioEngine {
         &self,
         device: Option<&AudioDeviceInfo>,
         config: &StreamConfig,
-        mut callback: impl FnMut(&mut [f32]) + Send + 'static,
+        callback: impl FnMut(&mut [f32]) + Send + 'static,
     ) -> Result<OutputStream> {
         let cpal_device = if self.is_asio() {
             self.resolve_shared_device(device.map(|d| d.name.as_str()))?
@@ -177,9 +193,106 @@ impl AudioEngine {
                 None => resolve_output_device(&self.host, None)?,
             }
         };
-        let (stream_config, sample_format, device_channels) =
-            validate_output_config_adaptive(&cpal_device, config)?;
 
+        #[cfg(target_os = "linux")]
+        {
+            self.open_output_probed_once(device, &cpal_device, config, callback)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let probed = validate_output_config_adaptive(&cpal_device, config)?;
+            Self::build_output(&cpal_device, config, probed, callback)
+        }
+    }
+
+    /// Probes the device only when this very open has not been probed before. A remembered
+    /// config that no longer opens costs one extra attempt, then it is probed as ever.
+    #[cfg(target_os = "linux")]
+    fn open_output_probed_once(
+        &self,
+        device: Option<&AudioDeviceInfo>,
+        cpal_device: &cpal::Device,
+        config: &StreamConfig,
+        callback: impl FnMut(&mut [f32]) + Send + 'static,
+    ) -> Result<OutputStream> {
+        let key: ProbeKey = (
+            device.map(|d| d.name.clone()),
+            config.sample_rate,
+            config.channels,
+            config.sample_format,
+            config.buffer_size_frames,
+        );
+
+        let known = self.probed_output.lock().ok().and_then(|mut slot| {
+            // Taken out, so it stays forgotten unless the open below works.
+            slot.take().filter(|(k, _, _)| *k == key)
+        });
+
+        let Some((_, stream_config, format)) = known else {
+            let probed = validate_output_config_adaptive(cpal_device, config)?;
+            let stream = Self::build_output(cpal_device, config, probed, callback)?;
+            self.remember_probe(key, config, probed);
+            return Ok(stream);
+        };
+
+        // cpal swallows the callback of an open that fails, and a second attempt needs it. So it
+        // waits in a slot until the first block, which a failed open never gets to.
+        let slot = Arc::new(Mutex::new(Some(callback)));
+        let deferred = || {
+            let slot = Arc::clone(&slot);
+            let mut own = None;
+            move |data: &mut [f32]| {
+                if own.is_none() {
+                    own = slot.try_lock().ok().and_then(|mut s| s.take());
+                }
+                match own.as_mut() {
+                    Some(callback) => callback(data),
+                    None => data.fill(0.0),
+                }
+            }
+        };
+
+        let probed = (stream_config, format, stream_config.channels);
+        if let Ok(stream) = Self::build_output(cpal_device, config, probed, deferred()) {
+            self.remember_probe(key, config, probed);
+            return Ok(stream);
+        }
+
+        let probed = validate_output_config_adaptive(cpal_device, config)?;
+        let stream = Self::build_output(cpal_device, config, probed, deferred())?;
+        self.remember_probe(key, config, probed);
+        Ok(stream)
+    }
+
+    /// Only an exact match is kept: an adapted one depends on what the device offers today.
+    #[cfg(target_os = "linux")]
+    fn remember_probe(
+        &self,
+        key: ProbeKey,
+        config: &StreamConfig,
+        (stream_config, format, channels): (cpal::StreamConfig, cpal::SampleFormat, u16),
+    ) {
+        if channels != config.channels
+            || format != crate::config::to_cpal_format(config.sample_format)
+        {
+            return;
+        }
+        if let Ok(mut slot) = self.probed_output.lock() {
+            *slot = Some((key, stream_config, format));
+        }
+    }
+
+    /// Builds the output stream on a device whose config is already settled.
+    fn build_output(
+        cpal_device: &cpal::Device,
+        config: &StreamConfig,
+        (stream_config, sample_format, device_channels): (
+            cpal::StreamConfig,
+            cpal::SampleFormat,
+            u16,
+        ),
+        mut callback: impl FnMut(&mut [f32]) + Send + 'static,
+    ) -> Result<OutputStream> {
         // Shared error state: the cpal error callback records device-lost /
         // backend failures here, and the returned stream hands the same Arc to
         // the control side so it can poll and surface the fault instead of it
