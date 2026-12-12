@@ -73,6 +73,8 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         if (_eng == null)
             return new List<AudioDeviceInfo>();
 
+        if (OperatingSystem.IsLinux()) BeforeListing?.Invoke();
+
         var _devices = _isAsioHost() ? _outputDeviceSnapshot ?? Array.Empty<RustSafe.AudioDevice>() : _eng.EnumerateOutputDevices();
 
         var _result = new List<AudioDeviceInfo>();
@@ -90,6 +92,8 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         RustSafe.AudioEngine? _eng = _engine;
         if (_eng == null)
             return new List<AudioDeviceInfo>();
+
+        if (OperatingSystem.IsLinux()) BeforeListing?.Invoke();
 
         var _devices = _isAsioHost() ? _inputDeviceSnapshot ?? Array.Empty<RustSafe.AudioDevice>() : _eng.EnumerateInputDevices();
 

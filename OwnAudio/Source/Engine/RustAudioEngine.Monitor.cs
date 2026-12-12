@@ -112,6 +112,9 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             _onFallback = _direction.OnFallback;
             _now = _currentDeviceName(output);
 
+            //Linux doesn't list for a name when the device goes, so it may have had none
+            if (OperatingSystem.IsLinux() && _lost.Length == 0) _lost = _now;
+
             if (_running) _status = _output.Down || _input.Down ? EngineStatus.DeviceDisconnected : EngineStatus.Running;
         }
 
@@ -158,6 +161,9 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         IReadOnlyList<RustSafe.AudioDevice>? _list = output ? _outputDeviceSnapshot : _inputDeviceSnapshot;
         if (_list is not null) return _list;
 
+        //We are under _stateLock here and an ALSA listing may never come back
+        if (OperatingSystem.IsLinux()) return Array.Empty<RustSafe.AudioDevice>();
+
         try { _list = output ? _engine?.EnumerateOutputDevices() : _engine?.EnumerateInputDevices(); }
         catch (Exception ex) { Log.Warning($"[RustEngine] Device list unavailable: {ex.Message}"); }
 
@@ -193,6 +199,12 @@ internal sealed partial class RustAudioEngine : IAudioEngine
     /// </summary>
     private void _stopMonitor()
     {
+        if (OperatingSystem.IsLinux())
+        {
+            _stopMonitorOnLinux();
+            return;
+        }
+
         lock (_monitorLock)
         {
             _monitor?.Dispose();
@@ -202,6 +214,8 @@ internal sealed partial class RustAudioEngine : IAudioEngine
 
     private void _look()
     {
+        if (OperatingSystem.IsLinux()) _recoverDefault();
+
         if (_monitorPaused || _disposed || !Monitor.TryEnter(_monitorLock)) return;
 
         List<AudioDeviceInfo>? _outputsBefore, _inputsBefore;
@@ -211,9 +225,10 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         {
             if (_monitor is null) return;
 
-            _pollOwnOutput();
+            //On Linux _recoverDefault did it
+            if (!OperatingSystem.IsLinux()) _pollOwnOutput();
 
-            if (!_watched && !_output.Waiting && !_input.Waiting)
+            if (!_watched && !_needsListing(_output, _selectedOutputDevice) && !_needsListing(_input, _selectedInputDevice))
             {
                 //What we knew goes stale from here on, the next listener starts clean
                 _knownOutputs = _knownInputs = null;
@@ -224,6 +239,9 @@ internal sealed partial class RustAudioEngine : IAudioEngine
             _inputsBefore = _knownInputs;
             if (_outputEnabled) _knownOutputs = GetOutputDevices();
             if (_inputEnabled) _knownInputs = GetInputDevices();
+
+            //Dispose may have given up on us
+            if (OperatingSystem.IsLinux() && _disposed) return;
 
             lock (_stateLock)
             {
@@ -255,9 +273,15 @@ internal sealed partial class RustAudioEngine : IAudioEngine
         }
     }
 
+    /// <summary>
+    /// Lost, and only the device list can tell what to do. The Linux default is _recoverDefault's.
+    /// </summary>
+    private static bool _needsListing(DeviceRecovery direction, RustSafe.AudioDevice? pinned) =>
+        direction.Waiting && (!OperatingSystem.IsLinux() || pinned is not null);
+
     private void _lookFor(DeviceRecovery direction, List<AudioDeviceInfo>? devices, RustSafe.AudioDevice? pinned)
     {
-        if (!direction.Waiting || devices is null) return;
+        if (!_needsListing(direction, pinned) || devices is null) return;
 
         string _lost = direction.LostDevice;
         direction.Look(

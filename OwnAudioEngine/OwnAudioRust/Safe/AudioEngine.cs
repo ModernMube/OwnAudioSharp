@@ -88,11 +88,19 @@ public sealed class AudioEngine : IDisposable
     {
         Guard.NotDisposed(_disposed, nameof(AudioEngine));
 
-        int code = OwnAudioNative.ownaudio_v1_engine_list_output_devices(
-            _handle.DangerousGetHandle(), out IntPtr devicePtr, out nuint count);
-        ErrorCodeMapper.ThrowIfError(code, nameof(EnumerateOutputDevices));
+        bool held = _holdForListing();
+        try
+        {
+            int code = OwnAudioNative.ownaudio_v1_engine_list_output_devices(
+                _handle.DangerousGetHandle(), out IntPtr devicePtr, out nuint count);
+            ErrorCodeMapper.ThrowIfError(code, nameof(EnumerateOutputDevices));
 
-        return _marshalDeviceList(devicePtr, count);
+            return _marshalDeviceList(devicePtr, count);
+        }
+        finally
+        {
+            if (held) _handle.DangerousRelease();
+        }
     }
 
     /// <summary>
@@ -102,11 +110,30 @@ public sealed class AudioEngine : IDisposable
     {
         Guard.NotDisposed(_disposed, nameof(AudioEngine));
 
-        int code = OwnAudioNative.ownaudio_v1_engine_list_input_devices(
-            _handle.DangerousGetHandle(), out IntPtr devicePtr, out nuint count);
-        ErrorCodeMapper.ThrowIfError(code, nameof(EnumerateInputDevices));
+        bool held = _holdForListing();
+        try
+        {
+            int code = OwnAudioNative.ownaudio_v1_engine_list_input_devices(
+                _handle.DangerousGetHandle(), out IntPtr devicePtr, out nuint count);
+            ErrorCodeMapper.ThrowIfError(code, nameof(EnumerateInputDevices));
 
-        return _marshalDeviceList(devicePtr, count);
+            return _marshalDeviceList(devicePtr, count);
+        }
+        finally
+        {
+            if (held) _handle.DangerousRelease();
+        }
+    }
+
+    /// <summary>
+    /// Linux only: an ALSA listing can get stuck, so Dispose doesn't wait for it there. This keeps
+    /// the native engine alive until the call is back.
+    /// </summary>
+    private bool _holdForListing()
+    {
+        bool held = false;
+        if (OperatingSystem.IsLinux()) _handle.DangerousAddRef(ref held);
+        return held;
     }
 
     private static unsafe IReadOnlyList<AudioDevice> _marshalDeviceList(IntPtr devicePtr, nuint count)
