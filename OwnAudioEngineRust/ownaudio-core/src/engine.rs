@@ -223,12 +223,15 @@ impl AudioEngine {
             config.buffer_size_frames,
         );
 
-        let known = self.probed_output.lock().ok().and_then(|mut slot| {
-            // Taken out, so it stays forgotten unless the open below works.
-            slot.take().filter(|(k, _, _)| *k == key)
+        // Only read, never taken out: a failed open mostly means somebody else has the PCM,
+        // and that says nothing against the config.
+        let known = self.probed_output.lock().ok().and_then(|slot| {
+            slot.as_ref()
+                .filter(|(k, _, _)| *k == key)
+                .map(|&(_, stream_config, format)| (stream_config, format))
         });
 
-        let Some((_, stream_config, format)) = known else {
+        let Some((stream_config, format)) = known else {
             let probed = validate_output_config_adaptive(cpal_device, config)?;
             let stream = Self::build_output(cpal_device, config, probed, callback)?;
             self.remember_probe(key, config, probed);
@@ -264,7 +267,8 @@ impl AudioEngine {
         Ok(stream)
     }
 
-    /// Only an exact match is kept: an adapted one depends on what the device offers today.
+    /// Only an exact match is kept: an adapted one depends on what the device offers today,
+    /// and it clears whatever was remembered before.
     #[cfg(target_os = "linux")]
     fn remember_probe(
         &self,
@@ -272,13 +276,10 @@ impl AudioEngine {
         config: &StreamConfig,
         (stream_config, format, channels): (cpal::StreamConfig, cpal::SampleFormat, u16),
     ) {
-        if channels != config.channels
-            || format != crate::config::to_cpal_format(config.sample_format)
-        {
-            return;
-        }
+        let exact = channels == config.channels
+            && format == crate::config::to_cpal_format(config.sample_format);
         if let Ok(mut slot) = self.probed_output.lock() {
-            *slot = Some((key, stream_config, format));
+            *slot = exact.then_some((key, stream_config, format));
         }
     }
 
@@ -719,5 +720,51 @@ fn store_output_latency(slot: &AtomicU32, info: &cpal::OutputCallbackInfo, sampl
 impl Default for AudioEngine {
     fn default() -> Self {
         AudioEngine::with_host(cpal::default_host())
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    fn asked() -> StreamConfig {
+        StreamConfig {
+            sample_rate: 48_000,
+            channels: 2,
+            sample_format: crate::config::SampleFormat::F32,
+            buffer_size_frames: Some(512),
+        }
+    }
+
+    fn served(channels: u16) -> (cpal::StreamConfig, cpal::SampleFormat, u16) {
+        let config = cpal::StreamConfig {
+            channels,
+            sample_rate: 48_000,
+            buffer_size: cpal::BufferSize::Fixed(512),
+        };
+        (config, cpal::SampleFormat::F32, channels)
+    }
+
+    fn key() -> ProbeKey {
+        let c = asked();
+        (
+            None,
+            c.sample_rate,
+            c.channels,
+            c.sample_format,
+            c.buffer_size_frames,
+        )
+    }
+
+    /// Needs no sound card, nothing is opened here.
+    #[test]
+    fn an_adapted_config_wipes_the_remembered_one() {
+        let engine = AudioEngine::default();
+
+        engine.remember_probe(key(), &asked(), served(2));
+        assert!(engine.probed_output.lock().unwrap().is_some());
+
+        engine.remember_probe(key(), &asked(), served(4));
+        assert!(engine.probed_output.lock().unwrap().is_none());
     }
 }
