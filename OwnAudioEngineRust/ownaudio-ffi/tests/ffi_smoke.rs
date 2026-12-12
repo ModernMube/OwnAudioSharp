@@ -20,6 +20,16 @@ use ownaudio_ffi::{
     },
     handles::{OwnAudioEngineHandle, OwnAudioOutputStreamHandle},
 };
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// Cargo runs these tests in parallel, and some devices take a single stream at a time (a card
+/// on plain ALSA hw). Every test that touches the real device holds this for its whole run.
+static DEVICE: Mutex<()> = Mutex::new(());
+
+/// A failed test poisons the lock; the next ones can still have the device.
+fn lock_device() -> MutexGuard<'static, ()> {
+    DEVICE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 // ---------------------------------------------------------------------------
 // Null-safety tests — these must never panic
@@ -129,6 +139,7 @@ fn engine_create_and_destroy_smoke() {
 
 #[test]
 fn list_output_devices_smoke() {
+    let _device = lock_device();
     unsafe {
         let mut devices: *mut OwnAudioDeviceInfo = std::ptr::null_mut();
         let mut count: usize = 0;
@@ -145,6 +156,7 @@ fn list_output_devices_smoke() {
 
 #[test]
 fn list_input_devices_smoke() {
+    let _device = lock_device();
     unsafe {
         let mut devices: *mut OwnAudioDeviceInfo = std::ptr::null_mut();
         let mut count: usize = 0;
@@ -169,6 +181,7 @@ fn list_input_devices_smoke() {
 /// which the test treats as expected non-panic outcomes.
 #[test]
 fn output_stream_create_play_pause_destroy_smoke() {
+    let _device = lock_device();
     unsafe {
         let mut engine: *mut OwnAudioEngineHandle = std::ptr::null_mut();
         let code = ownaudio_v1_engine_create(&mut engine);
@@ -302,6 +315,7 @@ mod track_source {
     /// runs, just without that half.
     #[test]
     fn mixer_handle_survives_concurrent_track_churn() {
+        let _device = crate::lock_device();
         struct Handle(*mut OwnAudioMixerHandle);
         unsafe impl Send for Handle {}
 
@@ -374,6 +388,7 @@ mod track_source {
     /// its tracks and opens again. While the first one lives a second is refused.
     #[test]
     fn mixer_opens_again_after_its_stream_is_gone() {
+        let _device = crate::lock_device();
         let config = OwnAudioStreamConfig {
             sample_rate: 48_000,
             channels: 2,
