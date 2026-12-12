@@ -83,7 +83,7 @@ public sealed class AudioMixerOneShotTests : IDisposable
 
         SpinWait.SpinUntil(() => mixer.SourceCount == 0, 2000).Should().BeTrue();
         mixer.ActiveOneShots.Should().Be(0);
-        mixer.RustSession!.Tracks.Count.Should().Be(0);
+        SpinWait.SpinUntil(() => mixer.RustSession!.Tracks.Count == 0, 2000).Should().BeTrue("the pool takes the track off after the source");
         SpinWait.SpinUntil(() => _isDisposed(_shot), 2000).Should().BeTrue();
 
         mixer.Stop();
