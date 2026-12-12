@@ -53,9 +53,7 @@ pub fn list_output_devices_on(host: &cpal::Host) -> Result<Vec<AudioDeviceInfo>>
 pub(crate) fn collect_output_devices(
     host: &cpal::Host,
 ) -> Result<Vec<(cpal::Device, AudioDeviceInfo)>> {
-    let default_name = host
-        .default_output_device()
-        .and_then(|d| d.description().map(|desc| desc.name().to_owned()).ok());
+    let default = host.default_output_device().map(|d| DeviceKey::of(&d));
 
     let Some(enumerated) = enumerate(|| host.output_devices()) else {
         return default_output_only(host);
@@ -63,7 +61,7 @@ pub(crate) fn collect_output_devices(
 
     let mut devices = Vec::new();
     for device in enumerated? {
-        if let Ok(info) = device_to_output_info(&device, default_name.as_deref()) {
+        if let Ok(info) = device_to_output_info(&device, is_default(&device, default.as_ref())) {
             devices.push((device, info));
         }
     }
@@ -82,7 +80,7 @@ fn default_output_only(host: &cpal::Host) -> Result<Vec<(cpal::Device, AudioDevi
         .description()
         .map(|d| d.name().to_owned())
         .unwrap_or_else(|_| "Default Device".to_owned());
-    let info = device_to_output_info(&device, Some(&name)).unwrap_or(AudioDeviceInfo {
+    let info = device_to_output_info(&device, true).unwrap_or(AudioDeviceInfo {
         name,
         is_default_output: true,
         is_default_input: false,
@@ -104,7 +102,7 @@ fn default_input_only(host: &cpal::Host) -> Result<Vec<(cpal::Device, AudioDevic
         .description()
         .map(|d| d.name().to_owned())
         .unwrap_or_else(|_| "Default Device".to_owned());
-    let info = device_to_input_info(&device, Some(&name)).unwrap_or(AudioDeviceInfo {
+    let info = device_to_input_info(&device, true).unwrap_or(AudioDeviceInfo {
         name,
         is_default_output: false,
         is_default_input: true,
@@ -152,9 +150,7 @@ pub fn list_input_devices_on(host: &cpal::Host) -> Result<Vec<AudioDeviceInfo>> 
 pub(crate) fn collect_input_devices(
     host: &cpal::Host,
 ) -> Result<Vec<(cpal::Device, AudioDeviceInfo)>> {
-    let default_name = host
-        .default_input_device()
-        .and_then(|d| d.description().map(|desc| desc.name().to_owned()).ok());
+    let default = host.default_input_device().map(|d| DeviceKey::of(&d));
 
     let Some(enumerated) = enumerate(|| host.input_devices()) else {
         return default_input_only(host);
@@ -162,7 +158,7 @@ pub(crate) fn collect_input_devices(
 
     let mut devices = Vec::new();
     for device in enumerated? {
-        if let Ok(info) = device_to_input_info(&device, default_name.as_deref()) {
+        if let Ok(info) = device_to_input_info(&device, is_default(&device, default.as_ref())) {
             devices.push((device, info));
         }
     }
@@ -175,7 +171,7 @@ pub fn default_output_device() -> Result<AudioDeviceInfo> {
     let device = host
         .default_output_device()
         .ok_or(AudioError::DeviceNotFound)?;
-    device_to_output_info(&device, None)
+    device_to_output_info(&device, false)
 }
 
 /// Returns info for the system default input device.
@@ -184,10 +180,40 @@ pub fn default_input_device() -> Result<AudioDeviceInfo> {
     let device = host
         .default_input_device()
         .ok_or(AudioError::DeviceNotFound)?;
-    device_to_input_info(&device, None)
+    device_to_input_info(&device, false)
 }
 
 // Internal helpers
+
+/// What tells one device from another: the backend's id, the name only where there is no id.
+///
+/// Names won't do. ALSA's default is called "Default Audio Device" when asked for directly and
+/// "Default ALSA Output (...)" in the list, while every PCM of a card shares one name.
+#[derive(Debug)]
+struct DeviceKey {
+    id: Option<String>,
+    name: Option<String>,
+}
+
+impl DeviceKey {
+    fn of(device: &cpal::Device) -> Self {
+        Self {
+            id: device.id().ok().map(|id| id.to_string()),
+            name: device.description().ok().map(|d| d.name().to_owned()),
+        }
+    }
+
+    fn same_as(&self, other: &Self) -> bool {
+        match (&self.id, &other.id) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.name.is_some() && self.name == other.name,
+        }
+    }
+}
+
+fn is_default(device: &cpal::Device, default: Option<&DeviceKey>) -> bool {
+    default.is_some_and(|d| d.same_as(&DeviceKey::of(device)))
+}
 
 /// Selects an output `cpal::Device` by name using the given host, or falls back to the default.
 ///
@@ -261,12 +287,8 @@ pub(crate) fn resolve_duplex_device(host: &cpal::Host, name: Option<&str>) -> Re
     }
 }
 
-fn device_to_output_info(
-    device: &cpal::Device,
-    default_name: Option<&str>,
-) -> Result<AudioDeviceInfo> {
+fn device_to_output_info(device: &cpal::Device, is_default: bool) -> Result<AudioDeviceInfo> {
     let name = device.description()?.name().to_owned();
-    let is_default = default_name.map(|n| n == name).unwrap_or(false);
 
     let max_channels = device
         .supported_output_configs()?
@@ -289,12 +311,8 @@ fn device_to_output_info(
     })
 }
 
-fn device_to_input_info(
-    device: &cpal::Device,
-    default_name: Option<&str>,
-) -> Result<AudioDeviceInfo> {
+fn device_to_input_info(device: &cpal::Device, is_default: bool) -> Result<AudioDeviceInfo> {
     let name = device.description()?.name().to_owned();
-    let is_default = default_name.map(|n| n == name).unwrap_or(false);
 
     let max_channels = device
         .supported_input_configs()?
@@ -315,4 +333,36 @@ fn device_to_input_info(
         max_input_channels: max_channels,
         default_sample_rate: sample_rate,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(id: Option<&str>, name: &str) -> DeviceKey {
+        DeviceKey {
+            id: id.map(str::to_owned),
+            name: Some(name.to_owned()),
+        }
+    }
+
+    #[test]
+    fn the_id_decides_when_the_names_differ() {
+        let asked = key(Some("alsa:default"), "Default Audio Device");
+        let listed = key(Some("alsa:default"), "Default ALSA Output");
+        assert!(asked.same_as(&listed));
+    }
+
+    #[test]
+    fn a_shared_name_is_not_the_same_device() {
+        let front = key(Some("alsa:front"), "HD-Audio Generic");
+        let hw = key(Some("alsa:hw"), "HD-Audio Generic");
+        assert!(!front.same_as(&hw));
+    }
+
+    #[test]
+    fn without_an_id_the_name_decides() {
+        assert!(key(None, "Speakers").same_as(&key(Some("x"), "Speakers")));
+        assert!(!key(None, "Speakers").same_as(&key(None, "Headphones")));
+    }
 }
