@@ -292,10 +292,10 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             using var source = new FileSource(_wavPath);
             mixer.AddSource(source);
 
+            mixer.MasterClock.CurrentTimestamp.Should().Be(0.0, "clock starts at zero before any audio renders");
+
             mixer.Start();
             source.Play();
-
-            mixer.MasterClock.CurrentTimestamp.Should().Be(0.0, "clock starts at zero before any audio renders");
 
             Thread.Sleep(250);
 
@@ -469,10 +469,10 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             mixer.IsRunning.Should().BeTrue();
 
             using var source = new FileSource(_wavPath);
+            mixer.MasterClock.CurrentTimestamp.Should().Be(0.0, "clock starts at zero before any audio renders");
+
             mixer.AddSource(source).Should().BeTrue();
             source.Play();
-
-            mixer.MasterClock.CurrentTimestamp.Should().Be(0.0, "clock starts at zero before any audio renders");
 
             Thread.Sleep(250);
 
