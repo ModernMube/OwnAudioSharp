@@ -96,3 +96,54 @@ jobs:
         run: >
           dotnet test OwnAudioTests/Ownaudio.OwnaudioNET/Ownaudio.Test.OwnaudioNET.csproj
           --no-restore --verbosity normal --logger "console;verbosity=normal"
+
+  # The other jobs have no sound card, so every device test passes there without testing anything.
+  # This one gets a dummy card that serves a single stream, the way a HAT does on plain ALSA hw.
+  single-stream-card:
+    name: .NET / single-stream ALSA card
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load a dummy card with one substream
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2t64 libasound2-dev pkg-config "linux-modules-extra-$(uname -r)"
+          sudo modprobe snd-dummy pcm_devs=1 pcm_substreams=1
+          grep Dummy /proc/asound/cards
+          sudo chmod a+rw /dev/snd/*
+          printf '%s\n' \
+            'pcm.!default { type plug slave.pcm "hw:CARD=Dummy,DEV=0" }' \
+            'ctl.!default { type hw card "Dummy" }' > ~/.asoundrc
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            OwnAudioEngineRust/target
+          key: ${{ runner.os }}-cargo-ffi-${{ hashFiles('OwnAudioEngineRust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-ffi-
+
+      - name: Build native engine from this commit
+        working-directory: OwnAudioEngineRust
+        run: |
+          cargo build --release -p ownaudio-ffi
+          cp target/release/libownaudio_ffi.so ../OwnAudioEngine/OwnAudioRust/runtimes/linux-x64/native/libownaudio_ffi.so
+
+      - name: Run the output tests
+        env:
+          OWNAUDIO_EXCLUSIVE_DEVICE: "1"
+        run: >
+          dotnet test OwnAudioTests/Ownaudio.OwnaudioNET/Ownaudio.Test.OwnaudioNET.csproj
+          --filter "FullyQualifiedName~AudioMixerSharedOutputTests|FullyQualifiedName~AudioMixerIdleOutputTests"
+          --logger "console;verbosity=normal"
