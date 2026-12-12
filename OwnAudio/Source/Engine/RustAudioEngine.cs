@@ -144,6 +144,14 @@ internal sealed partial class RustAudioEngine : IAudioEngine
     }
 
     /// <summary>
+    /// Our own playback stream is open and sits on the device.
+    /// </summary>
+    internal bool HoldsOutput
+    {
+        get { lock (_stateLock) { return _outputStream is not null; } }
+    }
+
+    /// <summary>
     /// Closes our own capture so a session driven one can take the device over.
     /// </summary>
     /// <remarks>

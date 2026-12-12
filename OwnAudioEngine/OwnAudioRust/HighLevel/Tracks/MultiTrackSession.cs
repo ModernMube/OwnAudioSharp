@@ -184,7 +184,10 @@ public sealed partial class MultiTrackSession : IDisposable
 
         var config = new AudioStreamConfig((int)_sampleRate, _channels, SampleFormat.F32, _frames);
         AudioOutputStream stream = engine.OpenMixerOutputStream(_mixerHandle, device, config);
-        stream.Play();
+
+        //An open stream keeps the mixer, the next try would only hear that it's already attached
+        try { stream.Play(); }
+        catch { stream.Dispose(); throw; }
 
         _outputStream = stream;
         return stream;

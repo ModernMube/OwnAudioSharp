@@ -33,8 +33,7 @@ public sealed partial class AudioMixer
             try
             {
                 _session = new MultiTrackSession((float)_config.SampleRate, (ushort)_config.Channels);
-                _rustEngine.ReleaseOutput();
-                _idleOutput = _session.OpenOutput(_nativeEngine, _rustEngine.SelectedOutputDevice, _config.BufferSize);
+                _idleOutput = _openBesideEngine(_session, _rustEngine, _nativeEngine);
                 _idleSession = _session;
                 _rustEngine.LendOutput(_idleOutput, _dropIdleOutput);
             }

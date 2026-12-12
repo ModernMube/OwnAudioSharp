@@ -339,9 +339,9 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
-    /// Opens the session's native output on the engine device once. The engine's own push output
-    /// goes first: a device without dmix or shared mode takes one stream, and that has to be ours.
-    /// If ours won't open, the engine gets the device back. No-op without a session or a rust engine.
+    /// Opens the session's native output on the engine device once, the engine's own push output
+    /// closes for it. If ours won't open, the engine gets the device back. No-op without a
+    /// session or a rust engine.
     /// </summary>
     private void _openRustOutput()
     {
@@ -357,15 +357,8 @@ public sealed partial class AudioMixer
         }
 
         _rustEngine.ReclaimIdleOutput();
-        _rustEngine.ReleaseOutput();
 
-        //The device buffer is this path's whole latency knob: the mixer renders in the callback,
-        //so there is no render ring stacked on it the way a push stream has one
-        try
-        {
-            _rustOutputStream = _rustSession.OpenOutput(
-                _nativeEngine, _rustEngine.SelectedOutputDevice, _config.BufferSize);
-        }
+        try { _rustOutputStream = _openBesideEngine(_rustSession, _rustEngine, _nativeEngine); }
         catch
         {
             if (_rustReleasedEngine is null)
@@ -377,6 +370,41 @@ public sealed partial class AudioMixer
         }
 
         _sessionDrives(_rustEngine, _rustOutputStream);
+    }
+
+    /// <summary>
+    /// For the tests, runs ahead of every try to open a session output.
+    /// </summary>
+    internal Action? BeforeSessionOpen;
+
+    /// <summary>
+    /// Opens the session's output while the engine still holds the device, then closes the
+    /// engine's. That's quick wherever the device is shared. One that takes a single stream
+    /// (ALSA hw, WASAPI exclusive) refuses, there the engine lets go first and we try once more.
+    /// </summary>
+    private AudioOutputStream _openBesideEngine(MultiTrackSession session, RustAudioEngine rustEngine, AudioEngine nativeEngine)
+    {
+        AudioOutputStream _stream;
+        try { _stream = _openSessionOutput(session, rustEngine, nativeEngine); }
+        catch (Exception ex) when (rustEngine.HoldsOutput)
+        {
+            Log.Info($"[Mixer] No second stream on this device, the engine closes its own first: {ex.Message}");
+            rustEngine.ReleaseOutput();
+            return _openSessionOutput(session, rustEngine, nativeEngine);
+        }
+
+        rustEngine.ReleaseOutput();
+        return _stream;
+    }
+
+    /// <summary>
+    /// The device buffer is this path's whole latency knob: the mixer renders in the callback,
+    /// so there is no render ring stacked on it the way a push stream has one.
+    /// </summary>
+    private AudioOutputStream _openSessionOutput(MultiTrackSession session, RustAudioEngine rustEngine, AudioEngine nativeEngine)
+    {
+        BeforeSessionOpen?.Invoke();
+        return session.OpenOutput(nativeEngine, rustEngine.SelectedOutputDevice, _config.BufferSize);
     }
 
     /// <summary>
