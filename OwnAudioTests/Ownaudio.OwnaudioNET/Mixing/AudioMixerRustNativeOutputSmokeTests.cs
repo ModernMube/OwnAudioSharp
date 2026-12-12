@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading;
 using FluentAssertions;
+using Ownaudio.Audio.Tracks;
 using Ownaudio.Core;
 using OwnaudioNET.Engine;
 using OwnaudioNET.Mixing;
@@ -27,6 +28,9 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
 {
     private const int SampleRate = 48000;
     private const int Channels = 2;
+
+    //How long a device may take to start. Some cards need 200+ ms to set up again after a close
+    private const int DeviceTimeoutMs = 5000;
 
     private readonly bool? _priorOverride;
     private readonly string _wavPath;
@@ -240,10 +244,8 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             mixer.Start();
             source.Play();
 
-            Thread.Sleep(200);
-
             // The native memory source has been read and mixed to the device.
-            source.RustTrack!.RenderedFrames.Should().BeGreaterThan(0UL,
+            _rendersPast(source.RustTrack, 0).Should().BeTrue(
                 "the native memory track must render the in-memory buffer to the device");
 
             mixer.Stop();
@@ -297,12 +299,10 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             mixer.Start();
             source.Play();
 
-            Thread.Sleep(250);
-
-            double advanced = mixer.MasterClock.CurrentTimestamp;
+            bool advanced = _clockPasses(mixer, 0.05);
             mixer.Stop();
 
-            advanced.Should().BeGreaterThan(0.05,
+            advanced.Should().BeTrue(
                 "the master clock must advance from the native track's rendered position during playback");
         }
         finally
@@ -310,6 +310,12 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             engine.Dispose();
         }
     }
+
+    private static bool _clockPasses(AudioMixer mixer, double seconds) =>
+        SpinWait.SpinUntil(() => mixer.MasterClock.CurrentTimestamp > seconds, DeviceTimeoutMs);
+
+    private static bool _rendersPast(AudioTrack? track, ulong frames) =>
+        SpinWait.SpinUntil(() => (track?.RenderedFrames ?? 0UL) > frames, DeviceTimeoutMs);
 
     private static IAudioEngine? _openEngine()
     {
@@ -340,14 +346,12 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             mixer.Start();
             source.State.Should().Be(global::OwnaudioNET.Core.AudioState.Playing);
 
-            Thread.Sleep(250);
-            mixer.MasterClock.CurrentTimestamp.Should().BeGreaterThan(0.05);
+            _clockPasses(mixer, 0.05).Should().BeTrue("the clock moves in round {0}", round);
+            SpinWait.SpinUntil(() => Volatile.Read(ref _moved) > 0, DeviceTimeoutMs).Should().BeTrue();
 
             mixer.Stop();
             mixer.MasterClock.SeekTo(0.0);
         }
-
-        _moved.Should().BeGreaterThan(0);
     }
 
     /// <summary>
@@ -395,7 +399,7 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
         using var source = new FileSource(_wavPath) { Loop = true };
         mixer.AddSource(source);
         mixer.Start();
-        Thread.Sleep(150);
+        _rendersPast(source.RustTrack, 0).Should().BeTrue();
 
         rust.DeviceLost(output: true);
         engine.Status.Should().Be(EngineStatus.DeviceDisconnected);
@@ -403,8 +407,7 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
         SpinWait.SpinUntil(() => engine.Status == EngineStatus.Running, 8000).Should().BeTrue("the device never really left");
 
         ulong _frames = source.RustTrack!.RenderedFrames;
-        Thread.Sleep(200);
-        source.RustTrack.RenderedFrames.Should().BeGreaterThan(_frames);
+        _rendersPast(source.RustTrack, _frames).Should().BeTrue("the track goes on from where it was");
     }
 
     /// <summary>
@@ -474,15 +477,13 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             mixer.AddSource(source).Should().BeTrue();
             source.Play();
 
-            Thread.Sleep(250);
-
-            double advanced = mixer.MasterClock.CurrentTimestamp;
-            ulong rendered = source.RustTrack?.RenderedFrames ?? 0UL;
+            bool rendered = _rendersPast(source.RustTrack, 0);
+            bool advanced = _clockPasses(mixer, 0.05);
             mixer.Stop();
 
-            rendered.Should().BeGreaterThan(0UL,
+            rendered.Should().BeTrue(
                 "adding the first source after Start must open the shared native output so the track renders");
-            advanced.Should().BeGreaterThan(0.05,
+            advanced.Should().BeTrue(
                 "the master clock must advance even when sources are added after the mixer was started");
         }
         finally
@@ -528,12 +529,12 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
         try
         {
             using var mixer = new AudioMixer(engine, 512);
-            using var source = new FileSource(_wavPath);
+            using var source = new FileSource(_wavPath) { Loop = true };
             mixer.AddSource(source);
             mixer.Start();
             source.Play();
 
-            Thread.Sleep(120);
+            _rendersPast(source.RustTrack, 0).Should().BeTrue();
 
             var smartMaster = new global::OwnaudioNET.Effects.SmartMaster.SmartMasterEffect();
             var effectConfig = new AudioConfig { SampleRate = SampleRate, Channels = Channels, BufferSize = 512 };
@@ -558,12 +559,10 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
 
             act.Should().NotThrow();
 
-            Thread.Sleep(150);
-
-            ulong rendered = source.RustTrack?.RenderedFrames ?? 0UL;
+            bool rendered = _rendersPast(source.RustTrack, source.RustTrack!.RenderedFrames);
             mixer.Stop();
 
-            rendered.Should().BeGreaterThan(0UL,
+            rendered.Should().BeTrue(
                 "audio must keep rendering through the master bus after SmartMaster is attached live");
         }
         finally
@@ -626,11 +625,12 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             mixer.Start();
             source.Play();
 
-            Thread.Sleep(100);
+            _rendersPast(source.RustTrack, 0).Should().BeTrue();
             mixer.StartRecording(recordPath);
             mixer.IsRecording.Should().BeTrue();
 
-            Thread.Sleep(400);
+            // A quarter second of audio, however long the device takes over it
+            _rendersPast(source.RustTrack, source.RustTrack!.RenderedFrames + SampleRate / 4).Should().BeTrue();
 
             mixer.StopRecording();
             mixer.IsRecording.Should().BeFalse();
@@ -639,7 +639,7 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             File.Exists(recordPath).Should().BeTrue();
 
             byte[] bytes = File.ReadAllBytes(recordPath);
-            // Header is 44 bytes; a real capture of ~0.4 s must add many kilobytes of PCM data.
+            // Header is 44 bytes; a real capture of ~0.25 s must add many kilobytes of PCM data.
             bytes.Length.Should().BeGreaterThan(44 + 8000,
                 "the native master-output capture must have written substantial audio to the WAV");
 
