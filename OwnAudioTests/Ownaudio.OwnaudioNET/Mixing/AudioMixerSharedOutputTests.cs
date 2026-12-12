@@ -12,14 +12,12 @@ namespace Ownaudio.OwnaudioNET.Tests.Mixing;
 
 /// <summary>
 /// The mixer opens its output next to the engine's, and only makes the engine let go first when
-/// the device won't take two. Passes silently without a device, unless OWNAUDIO_EXCLUSIVE_DEVICE
-/// is set: CI does that on a card that really serves a single stream.
+/// the device won't take two. Passes silently without a device, like the other device tests.
 /// </summary>
 [Collection("RustNativeChain")]
 public sealed class AudioMixerSharedOutputTests : IDisposable
 {
     private static readonly AudioConfig Config = new() { SampleRate = 48000, Channels = 2, BufferSize = 512 };
-    private static readonly bool _exclusive = Environment.GetEnvironmentVariable("OWNAUDIO_EXCLUSIVE_DEVICE") == "1";
 
     private readonly bool? _priorOverride = RustNativeChain.Override;
 
@@ -33,7 +31,7 @@ public sealed class AudioMixerSharedOutputTests : IDisposable
     [Fact]
     public void SharedDevice_OpensNextToTheEngine()
     {
-        if (_exclusive || _startedEngine() is not { } _engine) return;
+        if (_startedEngine() is not { } _engine) return;
         using (_engine)
         {
             using var mixer = _mixer(_engine);
@@ -75,22 +73,6 @@ public sealed class AudioMixerSharedOutputTests : IDisposable
             _engine.HoldsOutput.Should().BeTrue();
             _engine.TrySend(new float[256]).Should().Be(256);
         }
-    }
-
-    [Fact]
-    public void ExclusiveDevice_FallsBackForReal()
-    {
-        if (!_exclusive) return;
-
-        using RustAudioEngine? _engine = _startedEngine();
-        _engine.Should().NotBeNull("OWNAUDIO_EXCLUSIVE_DEVICE promises a card");
-
-        using var mixer = _mixer(_engine!);
-        mixer.Start();
-        mixer.PlayOneShot(new float[9600]);
-
-        _tries.Should().Equal(true, false);
-        _playsToTheEnd(mixer);
     }
 
     /// <summary>

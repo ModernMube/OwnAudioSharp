@@ -4,9 +4,8 @@ on:
   push:
     branches: [ "develop_rust_audio", "main", "master" ]
     tags:     [ "midi-v*.*.*" ]
-    paths:
-      - "OwnAudio/Midi/**"
-      - ".github/workflows/build-native-midi.yml"
+    # A release bumps version.json, no other push to a branch starts this
+    paths: [ "version.json" ]
   pull_request:
     branches: [ "main", "master" ]
     paths:
