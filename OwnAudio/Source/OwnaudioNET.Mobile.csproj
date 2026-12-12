@@ -19,7 +19,7 @@
     <GeneratePackageOnBuild Condition="'$(BuildMobile)' != 'true'">false</GeneratePackageOnBuild>
     <PackageOutputPath>..\..\artifacts\local-packages\</PackageOutputPath>
     <PackageId>OwnAudioSharp.Mobile</PackageId>
-    <Version>4.0.14-preview.5</Version>
+    <Version>4.0.14-preview.6</Version>
     <Authors>ModernMube</Authors>
     <Description>Audio engine for .NET on Android and iOS, with a native Rust core. Playback, recording, multi-track mixing, effects, AudioUnit (AUv3) plugin hosting on iOS, matchering and MIDI ports, files and clock. Chord detection and note transcription are desktop only. No UI framework dependency. AOT-compatible and trimmable.</Description>
     <PackageTags>audio;cross-platform;android;ios;mobile;sound;multitrack</PackageTags>
