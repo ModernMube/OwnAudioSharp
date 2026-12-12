@@ -15,7 +15,7 @@
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
     <PackageOutputPath>..\..\artifacts\local-packages\</PackageOutputPath>
     <PackageId>OwnAudioSharp.Midi</PackageId>
-    <Version>4.0.14-preview.4</Version>
+    <Version>4.0.14-preview.5</Version>
     <Authors>ModernMube</Authors>
     <Description>MIDI ports (WinMM, CoreMIDI, ALSA), Standard MIDI File reading and writing, and a MIDI clock. Works on its own or with OwnAudioSharp. AOT-compatible.</Description>
     <PackageTags>midi;audio;aot;cross-platform;windows;linux;macos;android;ios;mobile</PackageTags>
