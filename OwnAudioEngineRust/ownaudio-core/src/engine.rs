@@ -302,11 +302,7 @@ impl AudioEngine {
         let error_state = Arc::new(StreamErrorState::new());
         let err_fn = {
             let error_state = Arc::clone(&error_state);
-            move |e: cpal::Error| {
-                if error_state.record(&e) {
-                    eprintln!("[ownaudio-core] output stream error: {e}");
-                }
-            }
+            move |e: cpal::Error| stream_failed(&error_state, &e, "output")
         };
 
         // Pre-allocate the f32 conversion buffer once, at stream-init time.  If
@@ -325,7 +321,9 @@ impl AudioEngine {
         let src_channels = config.channels.max(1) as usize;
         let dst_channels = device_channels.max(1) as usize;
         let mut mix_scratch: Vec<f32> = vec![0.0; frames_hint * src_channels];
+        let blocks = Arc::clone(&error_state);
         let mut adapted = move |data: &mut [f32]| {
+            blocks.block_done();
             if src_channels == dst_channels {
                 callback(data);
                 return;
@@ -540,11 +538,7 @@ impl AudioEngine {
         let error_state = Arc::new(StreamErrorState::new());
         let err_fn = {
             let error_state = Arc::clone(&error_state);
-            move |e: cpal::Error| {
-                if error_state.record(&e) {
-                    eprintln!("[ownaudio-core] input stream error: {e}");
-                }
-            }
+            move |e: cpal::Error| stream_failed(&error_state, &e, "input")
         };
 
         // `tmp` (used by the integer paths below) holds device-native frames, so
@@ -560,7 +554,9 @@ impl AudioEngine {
         let src_channels = device_channels as usize;
         let dst_channels = config.channels as usize;
         let mut remap_scratch: Vec<f32> = Vec::with_capacity(frames_hint * dst_channels);
+        let blocks = Arc::clone(&error_state);
         let mut adapted = move |data: &[f32]| {
+            blocks.block_done();
             if src_channels == dst_channels {
                 callback(data);
             } else {
@@ -706,6 +702,19 @@ fn store_input_latency(slot: &AtomicU32, info: &cpal::InputCallbackInfo, sample_
     let ts = info.timestamp();
     let frames = latency_frames_between(ts.callback, ts.capture, sample_rate);
     slot.store(frames, Ordering::Relaxed);
+}
+
+/// cpal's error callback, the same for both directions.
+fn stream_failed(state: &StreamErrorState, err: &cpal::Error, direction: &str) {
+    if state.record(err) {
+        eprintln!("[ownaudio-core] {direction} stream error: {err}");
+    }
+
+    // On ALSA this is the stream's own thread and cpal asks again at once, a failing backend
+    // would keep a whole core busy
+    if cfg!(target_os = "linux") && err.kind() == cpal::ErrorKind::BackendError {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }
 
 /// Store the playback-side hardware latency: how far ahead of the DAC the
