@@ -1,11 +1,38 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use cpal::traits::StreamTrait;
 
 use crate::error::Result;
 use crate::load::{LoadCounters, LoadSnapshot};
 use crate::stream_error::StreamErrorState;
+
+/// Longest a pause waits for a stream that is still starting up.
+const PAUSE_PATIENCE: Duration = Duration::from_millis(250);
+
+/// Pauses a stream, giving one that was only just started the time to get going.
+///
+/// ALSA starts the PCM with the first full buffer, not with `play`, and until then
+/// `snd_pcm_pause` fails with EBADFD, which cpal hands over as a plain `BackendError`.
+/// Anything else (no pause support, device gone) is final and comes back at once.
+fn pause_started(
+    mut pause: impl FnMut() -> std::result::Result<(), cpal::Error>,
+) -> std::result::Result<(), cpal::Error> {
+    let started = Instant::now();
+    loop {
+        match pause() {
+            Err(e)
+                if cfg!(target_os = "linux")
+                    && e.kind() == cpal::ErrorKind::BackendError
+                    && started.elapsed() < PAUSE_PATIENCE =>
+            {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            done => return done,
+        }
+    }
+}
 
 /// A running or paused audio output stream.
 ///
@@ -40,7 +67,7 @@ impl OutputStream {
 
     /// Pauses audio output without destroying the stream.
     pub fn pause(&self) -> Result<()> {
-        self.stream.pause().map_err(Into::into)
+        pause_started(|| self.stream.pause()).map_err(Into::into)
     }
 
     /// Shared error state for this stream. The control thread polls it to learn
@@ -119,7 +146,7 @@ impl InputStream {
 
     /// Pauses audio capture without destroying the stream.
     pub fn pause(&self) -> Result<()> {
-        self.stream.pause().map_err(Into::into)
+        pause_started(|| self.stream.pause()).map_err(Into::into)
     }
 
     /// Shared error state for this stream. The control thread polls it to learn
@@ -151,5 +178,50 @@ impl InputStream {
     #[inline]
     pub fn channel_count(&self) -> u16 {
         self.device_channels
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cpal::{Error, ErrorKind};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pause_waits_for_a_stream_that_is_still_starting() {
+        let mut calls = 0;
+        let result = pause_started(|| {
+            calls += 1;
+            if calls < 3 {
+                Err(Error::new(ErrorKind::BackendError))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_ok());
+        assert_eq!(calls, 3);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pause_gives_up_on_a_stream_that_never_starts() {
+        let result = pause_started(|| Err(Error::new(ErrorKind::BackendError)));
+        assert_eq!(result.unwrap_err().kind(), ErrorKind::BackendError);
+    }
+
+    #[test]
+    fn pause_reports_a_final_error_at_once() {
+        for kind in [
+            ErrorKind::UnsupportedOperation,
+            ErrorKind::DeviceNotAvailable,
+        ] {
+            let mut calls = 0;
+            let result = pause_started(|| {
+                calls += 1;
+                Err(Error::new(kind))
+            });
+            assert_eq!(result.unwrap_err().kind(), kind);
+            assert_eq!(calls, 1);
+        }
     }
 }
