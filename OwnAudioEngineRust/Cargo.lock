@@ -1066,6 +1066,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "criterion",
+ "libc",
  "log",
  "ownaudio-soundtouch",
  "rtrb",

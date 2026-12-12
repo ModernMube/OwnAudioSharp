@@ -25,6 +25,10 @@ symphonia = { version = "0.6", features = [
     "mp3", "flac", "wav", "pcm", "adpcm", "ogg", "vorbis", "aac", "alac", "isomp4", "aiff",
 ] }
 
+# Real-time priority for the ALSA stream threads, see rt_priority.rs
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # Only the dsp_contract test reads the shared OwnAudioTests/dsp-contract.json spec;
 # this never reaches the shipped cdylib.

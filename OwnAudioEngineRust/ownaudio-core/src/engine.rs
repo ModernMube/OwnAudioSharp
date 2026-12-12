@@ -321,9 +321,17 @@ impl AudioEngine {
         let src_channels = config.channels.max(1) as usize;
         let dst_channels = device_channels.max(1) as usize;
         let mut mix_scratch: Vec<f32> = vec![0.0; frames_hint * src_channels];
+        // Only the stream's own thread can raise itself, so it does that on its first block
+        #[cfg(target_os = "linux")]
+        let mut promoted = false;
         let blocks = Arc::clone(&error_state);
         let mut adapted = move |data: &mut [f32]| {
             blocks.block_done();
+            #[cfg(target_os = "linux")]
+            if !promoted {
+                promoted = true;
+                crate::rt_priority::promote_current_thread();
+            }
             if src_channels == dst_channels {
                 callback(data);
                 return;
@@ -554,9 +562,17 @@ impl AudioEngine {
         let src_channels = device_channels as usize;
         let dst_channels = config.channels as usize;
         let mut remap_scratch: Vec<f32> = Vec::with_capacity(frames_hint * dst_channels);
+        // Only the stream's own thread can raise itself, so it does that on its first block
+        #[cfg(target_os = "linux")]
+        let mut promoted = false;
         let blocks = Arc::clone(&error_state);
         let mut adapted = move |data: &[f32]| {
             blocks.block_done();
+            #[cfg(target_os = "linux")]
+            if !promoted {
+                promoted = true;
+                crate::rt_priority::promote_current_thread();
+            }
             if src_channels == dst_channels {
                 callback(data);
             } else {

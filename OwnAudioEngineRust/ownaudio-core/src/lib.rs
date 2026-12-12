@@ -40,6 +40,8 @@ pub mod multitrack;
 pub mod resampler;
 pub mod ringbuffer;
 pub(crate) mod rt_guard;
+#[cfg(target_os = "linux")]
+pub(crate) mod rt_priority;
 pub mod smoothing;
 pub mod stream;
 pub mod stream_error;
