@@ -53,7 +53,9 @@ pub fn list_output_devices_on(host: &cpal::Host) -> Result<Vec<AudioDeviceInfo>>
 pub(crate) fn collect_output_devices(
     host: &cpal::Host,
 ) -> Result<Vec<(cpal::Device, AudioDeviceInfo)>> {
-    let default = host.default_output_device().map(|d| DeviceKey::of(&d));
+    let default_name = host
+        .default_output_device()
+        .and_then(|d| d.description().map(|desc| desc.name().to_owned()).ok());
 
     let Some(enumerated) = enumerate(|| host.output_devices()) else {
         return default_output_only(host);
@@ -61,10 +63,16 @@ pub(crate) fn collect_output_devices(
 
     let mut devices = Vec::new();
     for device in enumerated? {
-        if let Ok(info) = device_to_output_info(&device, is_default(&device, default.as_ref())) {
+        if let Ok(info) = device_to_output_info(&device, default_name.as_deref()) {
             devices.push((device, info));
         }
     }
+
+    #[cfg(target_os = "linux")]
+    flag_default_by_id(&mut devices, host.default_output_device(), |info| {
+        &mut info.is_default_output
+    });
+
     Ok(devices)
 }
 
@@ -80,7 +88,7 @@ fn default_output_only(host: &cpal::Host) -> Result<Vec<(cpal::Device, AudioDevi
         .description()
         .map(|d| d.name().to_owned())
         .unwrap_or_else(|_| "Default Device".to_owned());
-    let info = device_to_output_info(&device, true).unwrap_or(AudioDeviceInfo {
+    let info = device_to_output_info(&device, Some(&name)).unwrap_or(AudioDeviceInfo {
         name,
         is_default_output: true,
         is_default_input: false,
@@ -102,7 +110,7 @@ fn default_input_only(host: &cpal::Host) -> Result<Vec<(cpal::Device, AudioDevic
         .description()
         .map(|d| d.name().to_owned())
         .unwrap_or_else(|_| "Default Device".to_owned());
-    let info = device_to_input_info(&device, true).unwrap_or(AudioDeviceInfo {
+    let info = device_to_input_info(&device, Some(&name)).unwrap_or(AudioDeviceInfo {
         name,
         is_default_output: false,
         is_default_input: true,
@@ -150,7 +158,9 @@ pub fn list_input_devices_on(host: &cpal::Host) -> Result<Vec<AudioDeviceInfo>> 
 pub(crate) fn collect_input_devices(
     host: &cpal::Host,
 ) -> Result<Vec<(cpal::Device, AudioDeviceInfo)>> {
-    let default = host.default_input_device().map(|d| DeviceKey::of(&d));
+    let default_name = host
+        .default_input_device()
+        .and_then(|d| d.description().map(|desc| desc.name().to_owned()).ok());
 
     let Some(enumerated) = enumerate(|| host.input_devices()) else {
         return default_input_only(host);
@@ -158,10 +168,16 @@ pub(crate) fn collect_input_devices(
 
     let mut devices = Vec::new();
     for device in enumerated? {
-        if let Ok(info) = device_to_input_info(&device, is_default(&device, default.as_ref())) {
+        if let Ok(info) = device_to_input_info(&device, default_name.as_deref()) {
             devices.push((device, info));
         }
     }
+
+    #[cfg(target_os = "linux")]
+    flag_default_by_id(&mut devices, host.default_input_device(), |info| {
+        &mut info.is_default_input
+    });
+
     Ok(devices)
 }
 
@@ -171,7 +187,7 @@ pub fn default_output_device() -> Result<AudioDeviceInfo> {
     let device = host
         .default_output_device()
         .ok_or(AudioError::DeviceNotFound)?;
-    device_to_output_info(&device, false)
+    device_to_output_info(&device, None)
 }
 
 /// Returns info for the system default input device.
@@ -180,39 +196,30 @@ pub fn default_input_device() -> Result<AudioDeviceInfo> {
     let device = host
         .default_input_device()
         .ok_or(AudioError::DeviceNotFound)?;
-    device_to_input_info(&device, false)
+    device_to_input_info(&device, None)
 }
 
 // Internal helpers
 
-/// What tells one device from another: the backend's id, the name only where there is no id.
+/// Linux only: flags the default device by its id, where the name match above can't work.
 ///
-/// Names won't do. ALSA's default is called "Default Audio Device" when asked for directly and
-/// "Default ALSA Output (...)" in the list, while every PCM of a card shares one name.
-#[derive(Debug)]
-struct DeviceKey {
-    id: Option<String>,
-    name: Option<String>,
-}
+/// ALSA's default is called "Default Audio Device" when asked for directly and
+/// "Default ALSA Output (...)" in the list. Without ids the result by name stays.
+#[cfg(target_os = "linux")]
+fn flag_default_by_id(
+    devices: &mut [(cpal::Device, AudioDeviceInfo)],
+    default: Option<cpal::Device>,
+    flag: impl Fn(&mut AudioDeviceInfo) -> &mut bool,
+) {
+    let Some(default_id) = default.and_then(|d| d.id().ok()) else {
+        return;
+    };
 
-impl DeviceKey {
-    fn of(device: &cpal::Device) -> Self {
-        Self {
-            id: device.id().ok().map(|id| id.to_string()),
-            name: device.description().ok().map(|d| d.name().to_owned()),
+    for (device, info) in devices {
+        if let Ok(id) = device.id() {
+            *flag(info) = id == default_id;
         }
     }
-
-    fn same_as(&self, other: &Self) -> bool {
-        match (&self.id, &other.id) {
-            (Some(a), Some(b)) => a == b,
-            _ => self.name.is_some() && self.name == other.name,
-        }
-    }
-}
-
-fn is_default(device: &cpal::Device, default: Option<&DeviceKey>) -> bool {
-    default.is_some_and(|d| d.same_as(&DeviceKey::of(device)))
 }
 
 /// Selects an output `cpal::Device` by name using the given host, or falls back to the default.
@@ -287,8 +294,12 @@ pub(crate) fn resolve_duplex_device(host: &cpal::Host, name: Option<&str>) -> Re
     }
 }
 
-fn device_to_output_info(device: &cpal::Device, is_default: bool) -> Result<AudioDeviceInfo> {
+fn device_to_output_info(
+    device: &cpal::Device,
+    default_name: Option<&str>,
+) -> Result<AudioDeviceInfo> {
     let name = device.description()?.name().to_owned();
+    let is_default = default_name.map(|n| n == name).unwrap_or(false);
 
     let max_channels = device
         .supported_output_configs()?
@@ -311,8 +322,12 @@ fn device_to_output_info(device: &cpal::Device, is_default: bool) -> Result<Audi
     })
 }
 
-fn device_to_input_info(device: &cpal::Device, is_default: bool) -> Result<AudioDeviceInfo> {
+fn device_to_input_info(
+    device: &cpal::Device,
+    default_name: Option<&str>,
+) -> Result<AudioDeviceInfo> {
     let name = device.description()?.name().to_owned();
+    let is_default = default_name.map(|n| n == name).unwrap_or(false);
 
     let max_channels = device
         .supported_input_configs()?
@@ -335,34 +350,48 @@ fn device_to_input_info(device: &cpal::Device, is_default: bool) -> Result<Audio
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
-    fn key(id: Option<&str>, name: &str) -> DeviceKey {
-        DeviceKey {
-            id: id.map(str::to_owned),
-            name: Some(name.to_owned()),
+    fn info(name: &str) -> AudioDeviceInfo {
+        AudioDeviceInfo {
+            name: name.to_owned(),
+            is_default_output: false,
+            is_default_input: false,
+            max_output_channels: 2,
+            max_input_channels: 2,
+            default_sample_rate: 48_000,
         }
     }
 
+    /// The default device needs no sound card, ALSA only opens it later.
     #[test]
-    fn the_id_decides_when_the_names_differ() {
-        let asked = key(Some("alsa:default"), "Default Audio Device");
-        let listed = key(Some("alsa:default"), "Default ALSA Output");
-        assert!(asked.same_as(&listed));
+    fn the_default_is_found_under_another_name() {
+        let host = cpal::default_host();
+        let Some(device) = host.default_output_device() else {
+            return;
+        };
+        let mut devices = vec![(device, info("Default ALSA Output"))];
+
+        flag_default_by_id(&mut devices, host.default_output_device(), |i| {
+            &mut i.is_default_output
+        });
+
+        assert!(devices[0].1.is_default_output);
+        assert!(!devices[0].1.is_default_input);
     }
 
     #[test]
-    fn a_shared_name_is_not_the_same_device() {
-        let front = key(Some("alsa:front"), "HD-Audio Generic");
-        let hw = key(Some("alsa:hw"), "HD-Audio Generic");
-        assert!(!front.same_as(&hw));
-    }
+    fn without_a_default_nothing_changes() {
+        let host = cpal::default_host();
+        let Some(device) = host.default_output_device() else {
+            return;
+        };
+        let mut devices = vec![(device, info("Speakers"))];
 
-    #[test]
-    fn without_an_id_the_name_decides() {
-        assert!(key(None, "Speakers").same_as(&key(Some("x"), "Speakers")));
-        assert!(!key(None, "Speakers").same_as(&key(None, "Headphones")));
+        flag_default_by_id(&mut devices, None, |i| &mut i.is_default_output);
+
+        assert!(!devices[0].1.is_default_output);
     }
 }
