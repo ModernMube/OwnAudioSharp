@@ -134,6 +134,12 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     /// </summary>
     private volatile bool _ranOut;
 
+    /// <summary>
+    /// Looped at some point since the last seek. The native track counts on through the rounds,
+    /// Position has to fold that, also once Loop is off again and the last round plays.
+    /// </summary>
+    private volatile bool _looped;
+
     /// <inheritdoc/>
     Action? IRustClockedSource.ReplayEnded { get => _replayEnded; set => _replayEnded = value; }
 
@@ -307,6 +313,7 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
             _rustFileTrack = null;
             _rustBackendAttached = false;
             _ranOut = false;
+            _looped = false;
             _rustPositionBaseSeconds = 0.0;
             _rustProjectBaseSeconds = 0.0;
         }
@@ -352,7 +359,21 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
         _rustTrack.Tempo = _nativeTempo;
         _rustTrack.PitchSemitones = _pitchShift;
 
-        if (_rustFileTrack is not null) _rustFileTrack.Loop = Loop;
+        SyncRustLoop();
+    }
+
+    /// <summary>
+    /// Hands Loop to the native decoder, every control tick comes by here.
+    /// </summary>
+    internal void SyncRustLoop()
+    {
+        lock (_rustBackendLock)
+        {
+            if (_rustFileTrack is null) return;
+
+            _rustFileTrack.Loop = Loop;
+            if (Loop) _looped = true;
+        }
     }
 
     /// <summary>
@@ -418,6 +439,7 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
         lock (_rustBackendLock)
         {
             _ranOut = false;
+            _looped = Loop;
             _rustPositionBaseSeconds = positionInSeconds;
             float _tempoNow = _tempo <= 0f ? 1f : _tempo;
             _rustProjectBaseSeconds = positionInSeconds / _tempoNow;
@@ -429,7 +451,8 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     }
 
     /// <summary>
-    /// Content position in seconds, seek base plus the track's tempo aware content time.
+    /// Content position in seconds, seek base plus the track's tempo aware content time. Never
+    /// folded by a loop, the jumps and the network sync need it to run on.
     /// </summary>
     private double _rustNativePosition
     {

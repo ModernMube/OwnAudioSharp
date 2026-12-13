@@ -148,13 +148,19 @@ public partial class FileSource : BaseAudioSource, ISynchronizable, IMasterClock
     /// <inheritdoc/>
     public override AudioStreamInfo StreamInfo => _streamInfo;
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Where we are in the file, in seconds. Content time: at another tempo it runs faster or
+    /// slower than the master clock, and a loop takes it back to zero.
+    /// </summary>
     public override double Position
     {
         get
         {
             if (!_inMixer) return Interlocked.CompareExchange(ref _currentPosition, 0, 0);
-            return _ranOut && !Loop && Duration > 0.0 ? Duration : _rustNativePosition;
+            if (Duration <= 0.0) return _rustNativePosition;
+            if (_ranOut && !Loop) return Duration;
+
+            return _looped ? _rustNativePosition % Duration : _rustNativePosition;
         }
     }
 
@@ -201,7 +207,9 @@ public partial class FileSource : BaseAudioSource, ISynchronizable, IMasterClock
     public void SetTempoSynced(float tempo)
     {
         _setTempo(tempo);
-        if (_masterClock == null) return;
+
+        //In a later round of a loop the seek would take the master clock back to the first one
+        if (_masterClock == null || _rustNativePosition > Duration) return;
 
         Seek(Position);
     }

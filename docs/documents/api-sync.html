@@ -59,6 +59,23 @@ mixer.Seek(30.0);   // moves the clock and the tracks</code></pre></div>
 
 <p>The clock shows the position of the <code>FileSource</code> or <code>GroupSource</code> that is furthest along. If none is playing, it stands still. So in a session with only a metronome or a microphone you have to count the time yourself.</p>
 
+<h3 id="two-times">Clock time and source time</h3>
+
+<p>The library uses two kinds of time. They are the same until you change the tempo, loop a source or set a <code>StartOffset</code>.</p>
+
+<div class="table-wrap"><table>
+  <thead><tr><th>Time</th><th>What it counts</th><th>Used by</th></tr></thead>
+  <tbody>
+    <tr><td>Clock time</td><td>Time that passes, whatever the tempo. A loop doesn't take it back.</td><td><code>MasterClock</code>, <code>mixer.Seek</code>, <code>StartPreparedSources</code>, <code>StartOffset</code></td></tr>
+    <tr><td>Source time</td><td>A place in the audio of the source. Faster than the clock at a higher <code>Tempo</code>, and back to zero in each round of a loop.</td><td><a href="api-sources.html#position"><code>Position</code></a>, <code>Duration</code> and <code>Seek</code> of a source</td></tr>
+  </tbody>
+</table></div>
+
+<p>So don't pass the <code>Position</code> of a source to <code>mixer.Seek</code> at another tempo. <code>mixer.Seek</code> puts a track at <code>(time - StartOffset) * Tempo</code>, and this is the way back:</p>
+
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">double inTheFile = 60.0;   // a marker in the file
+mixer.Seek(track.StartOffset + inTheFile / track.Tempo);</code></pre></div>
+
 <h2 id="attach">Attaching sources</h2>
 
 <p>When you add a <code>FileSource</code> or a <code>GroupSource</code> to a mixer, it is attached to the clock. Set <code>StartOffset</code> before that if it should start later:</p>

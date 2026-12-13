@@ -27,6 +27,11 @@ Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com
 - **Behaviour change:** a file or a group added while the master clock stands further on starts from the
   clock's position. To swap a file on a paused mixer and hear the new one from its beginning, call
   `mixer.Seek(0)` first.
+- **Behaviour change:** the `Position` of a looping `FileSource` or `SampleSource` goes back to zero in
+  each round. On a mixer it counted on past `Duration`. The master clock still runs on.
+- **Behaviour change:** the `Position` of a `SampleSource` follows its `Tempo` on a mixer, as that of a
+  `FileSource` does. It counted the time that passed, so `Seek(source.Position)` went to the wrong place.
+  If you multiplied it by the tempo yourself, leave that out. A `StreamingSource` is unchanged.
 
 ### Fixed
 

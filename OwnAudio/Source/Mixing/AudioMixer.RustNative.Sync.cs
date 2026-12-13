@@ -41,12 +41,8 @@ public sealed partial class AudioMixer
             //Only the file and memory tracks loop natively, the other two have nowhere to put it
             switch (_owner)
             {
-                case FileSource _fs when _fs.RustFileTrack is not null:
-                    _fs.RustFileTrack.Loop = _fs.Loop;
-                    break;
-                case SampleSource _ss when _ss.RustMemoryTrack is not null:
-                    _ss.RustMemoryTrack.Loop = _ss.Loop;
-                    break;
+                case FileSource _fs: _fs.SyncRustLoop(); break;
+                case SampleSource _ss: _ss.SyncRustLoop(); break;
             }
 
             _owner.SetOutputLevels(_owner.State == AudioState.Playing ? _track.Peaks : (0f, 0f));

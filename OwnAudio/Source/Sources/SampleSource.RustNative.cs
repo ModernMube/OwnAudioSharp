@@ -177,6 +177,7 @@ public sealed partial class SampleSource : IRustNativeChainSource
             _rustMemoryTrack = null;
             _rustBackendAttached = false;
             _ranOut = false;
+            _looped = false;
             _rustPositionBase = 0.0;
         }
 
@@ -220,7 +221,21 @@ public sealed partial class SampleSource : IRustNativeChainSource
         _rustTrack.PitchSemitones = _pitchShift;
         _rustTrack.SetFollowsTransport(_followsTransport);
         _rustTrack.SetGated(_followsTransport);
-        if (_rustMemoryTrack != null) _rustMemoryTrack.Loop = Loop;
+        SyncRustLoop();
+    }
+
+    /// <summary>
+    /// Hands Loop to the native source, every control tick comes by here.
+    /// </summary>
+    internal void SyncRustLoop()
+    {
+        lock (_rustBackendLock)
+        {
+            if (_rustMemoryTrack is null) return;
+
+            _rustMemoryTrack.Loop = Loop;
+            if (Loop) _looped = true;
+        }
     }
 
     private float _tempo = 1.0f;
@@ -286,6 +301,11 @@ public sealed partial class SampleSource : IRustNativeChainSource
     private volatile bool _ranOut;
 
     /// <summary>
+    /// Looped since the last seek or reload, so the native position may be rounds ahead.
+    /// </summary>
+    private volatile bool _looped;
+
+    /// <summary>
     /// Pause() came after the end. A host that pauses and resumes everything it has would
     /// otherwise set off every sample that is long over.
     /// </summary>
@@ -333,6 +353,7 @@ public sealed partial class SampleSource : IRustNativeChainSource
             _rustTrack?.Stop();
             _rustMemoryTrack?.Seek(TimeSpan.Zero);
             _ranOut = false;
+            _looped = Loop;
             _rustPositionBase = 0.0;
         }
 
@@ -349,6 +370,7 @@ public sealed partial class SampleSource : IRustNativeChainSource
         lock (_rustBackendLock)
         {
             _ranOut = false;
+            _looped = Loop;
             _rustPositionBase = positionInSeconds;
             _rustMemoryTrack?.Seek(TimeSpan.FromSeconds(positionInSeconds));
             _rustTrack?.Seek(TimeSpan.FromSeconds(positionInSeconds));
@@ -358,14 +380,14 @@ public sealed partial class SampleSource : IRustNativeChainSource
     }
 
     /// <summary>
-    /// Rust-native position: last seek base plus the track's rendered time.
+    /// Rust-native position: last seek base plus the content the track has gone through since.
     /// </summary>
     private double _rustPosition
     {
         get
         {
             lock (_rustBackendLock)
-                return _rustPositionBase + (_rustTrack?.Position.TotalSeconds ?? 0.0);
+                return _rustPositionBase + (_rustTrack?.ContentPosition.TotalSeconds ?? 0.0);
         }
     }
 
@@ -380,6 +402,7 @@ public sealed partial class SampleSource : IRustNativeChainSource
         {
             _rustMemoryTrack?.Reload(samples);
             _ranOut = false;
+            _looped = Loop;
             _rustPositionBase = 0.0;
         }
     }

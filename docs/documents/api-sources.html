@@ -55,7 +55,7 @@
     <tr><td><code>Volume</code></td><td><code>float</code></td><td><code>1.0</code></td><td>0 to 20. Above 1 it amplifies.</td></tr>
     <tr><td><code>Pan</code></td><td><code>float</code></td><td><code>0.0</code></td><td>−1 (left) to 1 (right), equal power.</td></tr>
     <tr><td><code>Loop</code></td><td><code>bool</code></td><td><code>false</code></td><td>Starts again at the end. A <code>GroupSource</code> ignores it.</td></tr>
-    <tr><td><code>Position</code></td><td><code>double</code></td><td></td><td>Seconds. Read-only.</td></tr>
+    <tr><td><code>Position</code></td><td><code>double</code></td><td></td><td>Where the source is <a href="#position">in its own audio</a>, in seconds. Read-only.</td></tr>
     <tr><td><code>Duration</code></td><td><code>double</code></td><td></td><td>Seconds. Read-only.</td></tr>
     <tr><td><code>IsEndOfStream</code></td><td><code>bool</code></td><td></td><td>Whether it has ended.</td></tr>
     <tr><td><code>Tempo</code></td><td><code>float</code></td><td><code>1.0</code></td><td>Speed, 0.8 to 1.2. Doesn't change the pitch. No effect on an <code>InputSource</code>.</td></tr>
@@ -81,6 +81,16 @@ source.Dispose();</code></pre></div>
 </table></div>
 
 <p><code>PositionChanged</code> is raised while the source plays on a mixer, and not on the UI thread. Reading <code>Position</code> from a timer works too.</p>
+
+<h3 id="position">Position, tempo and looping</h3>
+
+<p>The <code>Position</code> of a <code>FileSource</code>, a <code>GroupSource</code> or a <code>SampleSource</code> is a place in its audio, and <code>Seek</code> of the source takes the same. At a <code>Tempo</code> of 1.2 it moves 1.2 seconds in every second, so it always fits <code>Duration</code>. With <code>Loop</code> it starts again from zero in each round.</p>
+
+<p>The <a href="api-sync.html#two-times">mixer's clock</a> counts the time that passes instead, whatever the tempo, and doesn't go back when a source loops.</p>
+
+<p>With files under a second or so that loop for a long time, <code>Position</code> gets ahead of what you hear by a few milliseconds in each round. A <code>SampleSource</code> at its normal tempo stays exact.</p>
+
+<p>A <code>StreamingSource</code> has no length, and its <code>Position</code> doesn't follow <code>Tempo</code>. Leave that at 1 and generate the audio at the speed you need.</p>
 
 <h2 id="filesource">FileSource</h2>
 

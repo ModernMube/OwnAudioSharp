@@ -33,14 +33,18 @@ public sealed partial class SampleSource : BaseAudioSource
         duration: TimeSpan.FromSeconds(_duration));
 
     /// <summary>
-    /// Playback pos in seconds. In a mixer the native track knows it, on our own it's where
-    /// ReadSamples got to.
+    /// Where we are in the buffer, in seconds. Content time like a file's, so it follows Tempo,
+    /// and a loop takes it back to zero. Without a mixer it's where ReadSamples got to.
     /// </summary>
     public override double Position
     {
         get
         {
-            if (_inMixer) return _ranOut && !Loop ? Duration : _rustPosition;
+            if (_inMixer)
+            {
+                if (_ranOut && !Loop) return Duration;
+                return _looped && Duration > 0.0 ? _rustPosition % Duration : _rustPosition;
+            }
 
             lock (_dataLock)
             {
