@@ -63,6 +63,8 @@ public sealed class AudioMixerReplayTests : IDisposable
 
     private SampleSource _sample(double seconds) => new SampleSource(_tone(seconds), _config);
 
+    private StreamingSource _click() => new StreamingSource((buffer, _, _) => buffer.Clear(), _config);
+
     private IEnumerable<BaseAudioSource> _ofEachKind(double seconds)
     {
         yield return _file(seconds);
@@ -130,6 +132,99 @@ public sealed class AudioMixerReplayTests : IDisposable
             brief.OutputLevels.left.Should().Be(0f, _kind);
             brief.Position.Should().Be(brief.Duration, _kind);
             song.Position.Should().BeGreaterThan(Brief, "the song goes on");
+        }
+    }
+
+    /// <summary>
+    /// A click has no length and no clock, but the song still goes on over it. Paused and resumed
+    /// with it the recording stays over, and the clock stays where it was.
+    /// </summary>
+    [DeviceFact]
+    public void ResumingOverAClick_DoesNotStartTheRecordingOver()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (BaseAudioSource brief in new BaseAudioSource[] { _file(Brief), _group(Brief) })
+        {
+            string _kind = brief.GetType().Name;
+            using var mixer = _muted(engine);
+            using var click = _click();
+            mixer.AddSource(brief);
+            mixer.AddSource(click);
+            mixer.Start();
+            click.Play();
+            _waitForTheEnd(brief);
+            double _clock = mixer.MasterClock.CurrentTimestamp;
+
+            brief.Pause();
+            click.Pause();
+            brief.Play();
+            click.Play();
+            Thread.Sleep(120);
+
+            brief.OutputLevels.left.Should().Be(0f, _kind);
+            brief.Position.Should().Be(brief.Duration, _kind);
+            mixer.MasterClock.CurrentTimestamp.Should().BeGreaterThanOrEqualTo(_clock, _kind);
+        }
+    }
+
+    /// <summary>
+    /// Without a pause after the end it is no resume: a live synth on the mixer doesn't keep a
+    /// recording from being played again.
+    /// </summary>
+    [DeviceFact]
+    public void PlayAfterTheEnd_StartsOver_BesideARunningStream()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (BaseAudioSource brief in new BaseAudioSource[] { _file(Brief), _group(Brief) })
+        {
+            string _kind = brief.GetType().Name;
+            using var mixer = _muted(engine);
+            using var synth = _click();
+            mixer.AddSource(brief);
+            mixer.AddSource(synth);
+            mixer.Start();
+            synth.Play();
+            _waitForTheEnd(brief);
+
+            brief.Play();
+            Thread.Sleep(120);
+
+            brief.Position.Should().BeInRange(0.02, 0.25, _kind);
+            brief.OutputLevels.left.Should().BeGreaterThan(0f, _kind);
+        }
+    }
+
+    /// <summary>
+    /// The track is parked at its end there, and stays Playing until the end latch is believed
+    /// again. It used to take the clock back to that end meanwhile.
+    /// </summary>
+    [DeviceFact]
+    public void AMixerSeekPastTheEnd_LeavesTheClockThere()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (BaseAudioSource source in new BaseAudioSource[] { _file(1.0), _group(1.0) })
+        {
+            string _kind = source.GetType().Name;
+            using var mixer = _muted(engine);
+            mixer.AddSource(source);
+            mixer.Start();
+            Thread.Sleep(150);
+
+            mixer.Seek(5.0);
+            for (int i = 0; i < 20; i++)
+            {
+                Thread.Sleep(25);
+                mixer.MasterClock.CurrentTimestamp.Should().Be(5.0, _kind);
+            }
+            source.State.Should().Be(AudioState.EndOfStream, _kind);
+
+            mixer.Seek(0.2);
+            Thread.Sleep(120);
+            source.State.Should().Be(AudioState.Playing, _kind);
+            mixer.MasterClock.CurrentTimestamp.Should().BeInRange(0.21, 0.5, $"{_kind}, back in the song it leads the clock");
         }
     }
 

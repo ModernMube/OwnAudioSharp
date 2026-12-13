@@ -150,6 +150,13 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     /// </summary>
     private bool _pausedAtEnd;
 
+    bool IRustClockedSource.PausedAtEnd => _pausedAtEnd;
+
+    bool IRustClockedSource.ParkedAtEnd
+    {
+        get { lock (_rustBackendLock) { return !Loop && Duration > 0.0 && _rustPositionBaseSeconds >= Duration; } }
+    }
+
     void IRustClockedSource.Revive(bool paused)
     {
         bool _waits = paused || _pausedAtEnd;

@@ -3,6 +3,17 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## Unreleased
+
+### Fixed
+
+- **Pausing and resuming a song that goes on after its last file no longer starts that file over.** When
+  only a `StreamingSource` (a click, a synth) was still going, `Play` on the file took the master clock
+  back to zero. It stays over now if it was paused after its end. `Play` without a pause before it still
+  starts it over, also beside a running stream.
+- `AudioMixer.Seek` past the end of a file or a group that is playing leaves the master clock there. For
+  a quarter of a second the track took it back to its own end, and there it stayed.
+
 ## 4.0.14-preview.7 — 2026-12-13
 
 ### Added

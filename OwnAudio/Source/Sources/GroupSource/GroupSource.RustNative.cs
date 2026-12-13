@@ -100,6 +100,17 @@ public sealed partial class GroupSource : IRustNativeChainSource
     /// </summary>
     private bool _pausedAtEnd;
 
+    bool IRustClockedSource.PausedAtEnd => _pausedAtEnd;
+
+    bool IRustClockedSource.ParkedAtEnd
+    {
+        get
+        {
+            double _end = Duration;
+            lock (_rustBackendLock) { return _rustPositionBaseSeconds >= _end; }
+        }
+    }
+
     void IRustClockedSource.Revive(bool paused)
     {
         bool _waits = paused || _pausedAtEnd;

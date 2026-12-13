@@ -177,15 +177,19 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
-    /// Is another clocked track playing, or paused in the middle?
+    /// Is another clocked track playing, or paused in the middle? A stream counts only when the
+    /// host paused us after our end: then it resumes a song that goes on over a click or a synth,
+    /// otherwise a live one would keep us from ever being played again.
     /// </summary>
     private bool _songGoing(IRustClockedSource besides)
     {
         foreach (IAudioSource source in _sources.Values)
         {
+            if (source.State is not (AudioState.Playing or AudioState.Paused)) continue;
+            if (besides.PausedAtEnd && _resolve<StreamingSource>(source) is not null) return true;
+
             IRustClockedSource? _fs = _resolve<IRustClockedSource>(source);
-            if (_fs is not null && !ReferenceEquals(_fs, besides) && _fs.State is AudioState.Playing or AudioState.Paused)
-                return true;
+            if (_fs is not null && !ReferenceEquals(_fs, besides)) return true;
         }
 
         return false;

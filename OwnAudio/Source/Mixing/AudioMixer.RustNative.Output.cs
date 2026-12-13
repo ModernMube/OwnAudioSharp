@@ -151,11 +151,15 @@ public sealed partial class AudioMixer
 
         double _projectPos = -1.0;
         IAudioSource[] _sources = Volatile.Read(ref _rustSourceSnapshot);
-        foreach (IAudioSource source in _sources)
+
+        //A seek moves the clock and the tracks under this lock, we mustn't write back from before it
+        lock (_rustSessionLock)
         {
-            IRustClockedSource? _fs = _resolve<IRustClockedSource>(source);
-            if (_fs is not null && _fs.State == AudioState.Playing)
+            foreach (IAudioSource source in _sources)
             {
+                IRustClockedSource? _fs = _resolve<IRustClockedSource>(source);
+                if (_fs is null || _fs.State != AudioState.Playing) continue;
+
                 //A track still sitting in its start-offset silence would drag the clock to its offset
                 if (_fs.StartOffset > 0.0 && (_fs.RustTrack?.RenderedFrames ?? 0UL) == 0UL)
                     continue;
@@ -163,11 +167,15 @@ public sealed partial class AudioMixer
                 //Project position, not content Position: a stretched track must not run the shared
                 //clock at its own content rate and desync everyone else
                 double _p = _fs.StartOffset + _fs.RustNativeRealPosition;
+
+                //Seeked past its end it has nothing to say about a song that stands further on
+                if (_fs.ParkedAtEnd && _p < _masterClock.CurrentTimestamp) continue;
+
                 if (_p > _projectPos) _projectPos = _p;
             }
-        }
 
-        if (_projectPos >= 0.0) _masterClock.SeekTo(_projectPos);
+            if (_projectPos >= 0.0) _masterClock.SeekTo(_projectPos);
+        }
     }
 
     /// <summary>
@@ -303,11 +311,11 @@ public sealed partial class AudioMixer
 
         DisarmJump();
 
-        _masterClock.SeekTo(projectSeconds);
-
         bool _paused = _songPaused();
         lock (_rustSessionLock)
         {
+            _masterClock.SeekTo(projectSeconds);
+
             foreach (IAudioSource source in _sources.Values)
             {
                 IRustClockedSource? _fs = _resolve<IRustClockedSource>(source);

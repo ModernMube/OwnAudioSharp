@@ -53,6 +53,17 @@ internal interface IRustClockedSource : IMasterClockSource
     void Revive(bool paused);
 
     /// <summary>
+    /// Pause came after the end, so the next Play is the host resuming the song.
+    /// </summary>
+    bool PausedAtEnd { get; }
+
+    /// <summary>
+    /// The last seek went to our end or past it. We still say Playing for a moment, with nothing
+    /// left to play.
+    /// </summary>
+    bool ParkedAtEnd { get; }
+
+    /// <summary>
     /// The source's own content position, seconds — what an armed jump's frame is counted on.
     /// Past the end it still counts.
     /// </summary>
