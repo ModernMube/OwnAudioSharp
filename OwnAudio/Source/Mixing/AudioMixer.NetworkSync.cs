@@ -63,7 +63,7 @@ public sealed partial class AudioMixer
         foreach (IAudioSource source in Volatile.Read(ref _rustSourceSnapshot))
         {
             IRustClockedSource? _fs = _resolve<IRustClockedSource>(source);
-            if (_fs is null || (_fs.State == AudioState.Playing) == play) continue;
+            if (_fs is null || (play ? _fs.State == AudioState.Playing : _fs.State is not (AudioState.Playing or AudioState.EndOfStream))) continue;
 
             if (play) source.Play();
             else source.Pause();

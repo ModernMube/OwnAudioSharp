@@ -47,6 +47,12 @@ internal interface IRustClockedSource : IMasterClockSource
     Action? ReplayEnded { get; set; }
 
     /// <summary>
+    /// A mixer seek has put a track that had run out back into the song. It plays on from there,
+    /// or waits when the song is paused, or when Pause came after its end.
+    /// </summary>
+    void Revive(bool paused);
+
+    /// <summary>
     /// The source's own content position, seconds — what an armed jump's frame is counted on.
     /// Past the end it still counts.
     /// </summary>

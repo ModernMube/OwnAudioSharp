@@ -140,6 +140,25 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     private Action? _replayEnded;
 
     /// <summary>
+    /// Pause() came after the end. The state can't show that, a seek back has to know it.
+    /// </summary>
+    private bool _pausedAtEnd;
+
+    void IRustClockedSource.Revive(bool paused)
+    {
+        bool _waits = paused || _pausedAtEnd;
+        _pausedAtEnd = false;
+
+        lock (_rustBackendLock)
+        {
+            if (_waits) _rustTrack?.Pause();
+            else _rustTrack?.Play();
+        }
+
+        State = _waits ? AudioState.Paused : AudioState.Playing;
+    }
+
+    /// <summary>
     /// Project (wall clock) time of the last seek, content base divided by tempo.
     /// Keeps the two timelines coherent across seeks at non-unity tempo.
     /// </summary>
@@ -315,6 +334,7 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
         //A seek may have come in between, then nothing has rendered yet
         lock (_rustBackendLock) { _ranOut = _rustTrack is { RenderedFrames: > 0 }; }
         _isEndOfStream = true;
+        _pausedAtEnd = false;
         State = AudioState.EndOfStream;
     }
 
@@ -356,6 +376,7 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     {
         _ensureRustBackendForTransport();
         if (_ranOut) _replayEnded?.Invoke();
+        _pausedAtEnd = false;
         _isEndOfStream = false;
 
         lock (_rustBackendLock)
@@ -373,6 +394,7 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     private void _rustNativePause()
     {
         lock (_rustBackendLock) { _rustTrack?.Pause(); }
+        _pausedAtEnd = State == AudioState.EndOfStream;
         base.Pause();
     }
 

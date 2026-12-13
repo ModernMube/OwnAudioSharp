@@ -96,6 +96,25 @@ public sealed partial class GroupSource : IRustNativeChainSource
     private Action? _replayEnded;
 
     /// <summary>
+    /// Pause() came after the end. The state can't show that, a seek back has to know it.
+    /// </summary>
+    private bool _pausedAtEnd;
+
+    void IRustClockedSource.Revive(bool paused)
+    {
+        bool _waits = paused || _pausedAtEnd;
+        _pausedAtEnd = false;
+
+        lock (_rustBackendLock)
+        {
+            if (_waits) _rustTrack?.Pause();
+            else _rustTrack?.Play();
+        }
+
+        State = _waits ? AudioState.Paused : AudioState.Playing;
+    }
+
+    /// <summary>
     /// Project time of the last seek, the content base divided by tempo.
     /// </summary>
     private double _rustProjectBaseSeconds;
@@ -235,6 +254,7 @@ public sealed partial class GroupSource : IRustNativeChainSource
 
         lock (_rustBackendLock) { _ranOut = _rustTrack is { RenderedFrames: > 0 }; }
         _isEndOfStream = true;
+        _pausedAtEnd = false;
         State = AudioState.EndOfStream;
     }
 
@@ -260,6 +280,7 @@ public sealed partial class GroupSource : IRustNativeChainSource
 
         if (_needBackend && _rustNative) EnsureStandaloneRustBackend();
         if (_ranOut) _replayEnded?.Invoke();
+        _pausedAtEnd = false;
 
         _isEndOfStream = false;
 

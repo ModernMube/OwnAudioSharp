@@ -181,6 +181,80 @@ public sealed class AudioMixerReplayTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// The native track plays on by itself after a seek, only the state stayed at the end and the
+    /// clock with it.
+    /// </summary>
+    [DeviceFact]
+    public void AMixerSeekAfterTheEnd_PutsTheTrackBackInTheSong()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (BaseAudioSource source in new BaseAudioSource[] { _file(Brief), _group(Brief) })
+        {
+            string _kind = source.GetType().Name;
+            using var mixer = _muted(engine);
+            mixer.AddSource(source);
+            mixer.Start();
+            _waitForTheEnd(source);
+
+            mixer.Seek(0.0);
+            Thread.Sleep(120);
+
+            source.State.Should().Be(AudioState.Playing, _kind);
+            source.OutputLevels.left.Should().BeGreaterThan(0f, _kind);
+            mixer.MasterClock.CurrentTimestamp.Should().BeInRange(0.02, 0.25, _kind);
+
+            _waitForTheEnd(source);
+            mixer.Pause();
+            mixer.Seek(0.0);
+            mixer.Start();
+            source.State.Should().Be(AudioState.Playing, $"{_kind}, the Start brings it back on a paused mixer");
+        }
+    }
+
+    /// <summary>
+    /// A paused song is seeked: the track that was over comes back paused as well, and one that
+    /// is over at the new place stays over.
+    /// </summary>
+    [Fact]
+    public void AMixerSeek_RevivesOnlyWhatTheSongNeeds()
+    {
+        using var engine = AudioEngineFactory.CreateMockEngine(_config);
+        using var mixer = new AudioMixer(engine, 512);
+        mixer.Start();
+
+        foreach (BaseAudioSource brief in new BaseAudioSource[] { _file(Brief), _group(Brief) })
+        {
+            string _kind = brief.GetType().Name;
+            using var song = _file(5.0);
+            mixer.AddSource(song);
+            mixer.AddSource(brief);
+
+            brief.MarkEndOfStreamForTests();
+            mixer.Seek(1.0);
+            brief.State.Should().Be(AudioState.EndOfStream, _kind);
+
+            mixer.Seek(0.0);
+            brief.State.Should().Be(AudioState.Playing, _kind);
+
+            brief.MarkEndOfStreamForTests();
+            song.Pause();
+            mixer.Seek(0.0);
+            brief.State.Should().Be(AudioState.Paused, _kind);
+
+            brief.Play();
+            brief.MarkEndOfStreamForTests();
+            brief.Pause();
+            song.Play();
+            mixer.Seek(0.0);
+            brief.State.Should().Be(AudioState.Paused, $"{_kind}, it was paused after its end");
+
+            mixer.RemoveSource(song.Id);
+            mixer.RemoveSource(brief.Id);
+        }
+    }
+
     [Fact]
     public void Stop_WorksOnAPausedMixerToo()
     {

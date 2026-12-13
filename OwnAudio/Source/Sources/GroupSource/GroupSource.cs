@@ -294,6 +294,7 @@ public sealed partial class GroupSource : BaseAudioSource, IMasterClockSource, I
     {
         ThrowIfDisposed();
         lock (_rustBackendLock) { _rustTrack?.Pause(); }
+        _pausedAtEnd = State == AudioState.EndOfStream;
         base.Pause();
     }
 

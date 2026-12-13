@@ -56,7 +56,8 @@ public sealed partial class AudioMixer
 
         foreach (var source in _sources.Values)
         {
-            if (source.State is not (AudioState.Stopped or AudioState.Paused) || !FollowsTransport(source)) continue;
+            if (source.State is not (AudioState.Stopped or AudioState.Paused) && !_backInSong(source)) continue;
+            if (!FollowsTransport(source)) continue;
             if (_resolve<BaseAudioSource>(source) is not (FileSource or GroupSource or SampleSource)) continue;
 
             try { source.Play(); }

@@ -305,6 +305,7 @@ public sealed partial class AudioMixer
 
         _masterClock.SeekTo(projectSeconds);
 
+        bool _paused = _songPaused();
         lock (_rustSessionLock)
         {
             foreach (IAudioSource source in _sources.Values)
@@ -313,12 +314,46 @@ public sealed partial class AudioMixer
                 if (_fs is null)
                     continue;
 
+                //Natively it never stopped playing, it would be heard as soon as it is back in the song
+                if (_paused && _fs.State == AudioState.EndOfStream) _fs.RustTrack?.Pause();
+
                 try { _applyRustStartOffset(_fs, projectSeconds); }
                 catch (Exception ex) { Log.Error($"[Mixer] Seek of native track '{_fs.Id}' to {projectSeconds:F3}s failed", ex); }
             }
 
             _rustSession?.ArmResumeGate();
         }
+
+        if (_isRunning) _reviveEnded(_paused);
+    }
+
+    /// <summary>
+    /// The tracks that had run out and the seek took back before their end. On a paused mixer
+    /// the next Start sees to them.
+    /// </summary>
+    private void _reviveEnded(bool paused)
+    {
+        foreach (IAudioSource source in _sources.Values)
+            if (_resolve<IRustClockedSource>(source) is { } _fs && _backInSong(_fs)) _fs.Revive(paused);
+    }
+
+    private static bool _backInSong(IAudioSource source)
+        => source.State == AudioState.EndOfStream && !source.IsEndOfStream && source.Position < source.Duration;
+
+    /// <summary>
+    /// Is the song held by its own tracks, some paused and none playing?
+    /// </summary>
+    private bool _songPaused()
+    {
+        bool _held = false;
+        foreach (IAudioSource source in _sources.Values)
+        {
+            AudioState? _state = _resolve<IRustClockedSource>(source)?.State;
+            if (_state == AudioState.Playing) return false;
+            if (_state == AudioState.Paused) _held = true;
+        }
+
+        return _held;
     }
 
     /// <summary>
