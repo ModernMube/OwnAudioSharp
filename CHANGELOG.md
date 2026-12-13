@@ -3,6 +3,103 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## 4.0.14-preview.7 — unreleased
+
+### Added
+
+- **Real-time priority for the audio threads on ALSA.** On a sound card opened directly a busy process
+  could hold up the callback, which was heard as dropouts. It takes root or an rtprio limit
+  (`@audio - rtprio 95` in `limits.conf`); without either the stream plays as before. Behind PipeWire
+  or PulseAudio it isn't asked for.
+
+### Changed
+
+- **Behaviour change: `AudioMixer.Seek` brings back the files and groups that had run out.** They were
+  heard again, but stayed in `EndOfStream` with the master clock standing. Now they are `Playing`, on a
+  paused mixer from the next `Start`. A `PlaybackEnded` handler that only calls `mixer.Seek(0)` therefore
+  repeats the song for good, where it used to be heard once more: call `Stop` or `Pause` in it if that
+  isn't what you want.
+- **Behaviour change: `Play` on a source that has run out starts it over.** It stayed silent. While the
+  rest of the song is still going a file or a group stays over, so pausing and resuming every track
+  sounds as before. A `SampleSource` does start again, unless it was paused after its end.
+- **Behaviour change:** `Stop` works on a paused mixer. It did nothing there, and the next `Start` went
+  on from the pause; now that begins at the start of the song.
+- **Behaviour change:** a file or a group added while the master clock stands further on starts from the
+  clock's position. To swap a file on a paused mixer and hear the new one from its beginning, call
+  `mixer.Seek(0)` first.
+
+### Fixed
+
+- **A source starts where its `Position` says.** A `SampleSource` sought before `AddSource`, and a file
+  or a group added to a mixer that stood further on, told the right position but played from the
+  beginning. A track that ended before that point stays silent.
+- `StartPreparedSources(startPosition)` starts the files and groups at that position, which it ignored.
+  If one of them is playing already, none is moved. Without a position they start where they stand, as
+  before.
+- A track with a `StartOffset` no longer runs ahead of the others after `Stop` and `Start`. The master
+  clock can still be read after `Stop`; the next `Start` or `AddSource` takes it back to zero, unless you
+  have moved it since or it is network controlled.
+- `Position` stands at the end of a source that has run out, it counted on. `SampleSource.IsEndOfStream`
+  turns true on a mixer, where it never did.
+- A file replayed with `Seek(0)` and `Play` now and then reported its end again at once. A file or a
+  sample stopped after its end could fall back into `EndOfStream`, and the next `Start` played it with
+  the master clock standing.
+- In a paused song, a seek no longer makes a track that had already ended sound before the others are
+  resumed. It comes back `Paused` like them.
+- **`ReadSamples` and `Position` agree without a mixer.** The `Position` of a `FileSource`, a
+  `SampleSource` and a `StreamingSource` didn't follow what was read, and neither `Seek` nor `Stop` moved
+  where a `SampleSource` reads from.
+- **An ALSA stream that is still starting is no longer reported as a fault.** Through the PulseAudio
+  plugin `StreamFaulted` was raised for a stream that went on to play, and the first sound came late. On
+  Linux a backend error counts once it has lasted for 500 ms without any audio; a lost device is still
+  reported at once.
+- A `StreamingSource` played without a mixer gives its first frame first. Its beginning was lost, as much
+  as its `LookAheadSeconds` (120 ms by default). Added to a mixer later, it goes on from the position it
+  has.
+
+## 4.0.14-preview.6 — 2026-12-12
+
+### Fixed
+
+- **The first sound no longer pays for two slow opens on a shared device** (dmix, PipeWire). Since
+  preview.3 the engine closed its own output before the mixer opened one, on every platform. The mixer
+  opens next to it again, as in 4.0.13, and the engine lets go first only where the device refuses a
+  second stream (#49).
+- An ALSA device that was busy at one try isn't probed again at the next.
+
+## 4.0.14-preview.5 — 2026-12-12
+
+### Changed
+
+- **On Linux `AudioMixer.Start` opens the output ahead, even with no sources on the mixer.** The first
+  source used to wait for it, 2 s on a Raspberry Pi sound HAT (#49). An app that already sends samples
+  to the engine itself keeps its output.
+- An ALSA output is probed only once. The same open again skips it, which saves seconds on some cards.
+
+### Fixed
+
+- **`Stop` and `Dispose` no longer hang on Linux** when listing the ALSA devices gets stuck after the
+  default device was lost. The default is reopened without a listing, and `Dispose` waits 2 s at most
+  for one that is stuck.
+- A lost ALSA output finds the default device to reopen on. ALSA names its default differently in the
+  device list, so none was ever marked as the default.
+- `Stop` right after `Start` no longer leaves the engine in `Error` on ALSA.
+
+## 4.0.14-preview.3 — 2026-12-10
+
+### Changed
+
+- `Initialize` lists the devices only to find one by name, or on ASIO. On ALSA a listing opens every
+  device, which took seconds on a Raspberry Pi before the first sound (#49).
+
+### Fixed
+
+- **A mixer plays on a device that takes a single stream**, such as an ALSA `hw` device without dmix. The
+  engine still held it when the mixer opened its output, so the first source failed with "device busy"
+  (#49).
+- `Stop` works on an ALSA device that can't pause. It failed, and every shutdown logged an error; the
+  stream now runs on in silence (#49).
+
 ## 4.0.14-preview.2 — 2026-12-08
 
 ### Added
