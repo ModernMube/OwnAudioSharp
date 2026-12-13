@@ -85,6 +85,17 @@ public sealed partial class GroupSource : IRustNativeChainSource
     private double _rustPositionBaseSeconds;
 
     /// <summary>
+    /// Came to the end of the last clip, and neither a seek nor a clip edit has moved that since.
+    /// The native track still counts the silence, Position doesn't.
+    /// </summary>
+    private volatile bool _ranOut;
+
+    /// <inheritdoc/>
+    Action? IRustClockedSource.ReplayEnded { get => _replayEnded; set => _replayEnded = value; }
+
+    private Action? _replayEnded;
+
+    /// <summary>
     /// Project time of the last seek, the content base divided by tempo.
     /// </summary>
     private double _rustProjectBaseSeconds;
@@ -183,6 +194,7 @@ public sealed partial class GroupSource : IRustNativeChainSource
 
             _unbindGroupTrack();
             _rustBackendAttached = false;
+            _ranOut = false;
             _rustPositionBaseSeconds = 0.0;
             _rustProjectBaseSeconds = 0.0;
         }
@@ -221,6 +233,7 @@ public sealed partial class GroupSource : IRustNativeChainSource
     {
         if (_disposed) return;
 
+        lock (_rustBackendLock) { _ranOut = _rustTrack is { RenderedFrames: > 0 }; }
         _isEndOfStream = true;
         State = AudioState.EndOfStream;
     }
@@ -246,6 +259,7 @@ public sealed partial class GroupSource : IRustNativeChainSource
         lock (_rustBackendLock) { _needBackend = _rustTrack is null && !_rustBackendAttached; }
 
         if (_needBackend && _rustNative) EnsureStandaloneRustBackend();
+        if (_ranOut) _replayEnded?.Invoke();
 
         _isEndOfStream = false;
 
@@ -266,6 +280,7 @@ public sealed partial class GroupSource : IRustNativeChainSource
     {
         lock (_rustBackendLock)
         {
+            _ranOut = false;
             _rustPositionBaseSeconds = positionInSeconds;
             float _tempoNow = _tempo <= 0f ? 1f : _tempo;
             _rustProjectBaseSeconds = positionInSeconds / _tempoNow;

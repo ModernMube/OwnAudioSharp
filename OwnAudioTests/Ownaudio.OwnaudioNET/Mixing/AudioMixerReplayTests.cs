@@ -1,0 +1,201 @@
+using FluentAssertions;
+using Ownaudio.Core;
+using OwnaudioNET.Core;
+using OwnaudioNET.Engine;
+using OwnaudioNET.Mixing;
+using OwnaudioNET.Sources;
+using Xunit;
+using AudioEngineFactory = OwnaudioNET.Engine.AudioEngineFactory;
+
+namespace Ownaudio.OwnaudioNET.Tests.Mixing;
+
+/// <summary>
+/// What a source does once it has run out, and what Play, Stop and a seek make of it then. The
+/// end only comes from a real render, hence the device. The bus is muted, the levels we look at
+/// are the track's own.
+/// </summary>
+[Collection("RustNativeChain")]
+public sealed class AudioMixerReplayTests : IDisposable
+{
+    private const int SampleRate = 48000;
+    private const double Brief = 0.3;
+
+    private readonly AudioConfig _config = new AudioConfig { SampleRate = SampleRate, Channels = 2, BufferSize = 512 };
+    private readonly List<string> _wavs = new List<string>();
+    private readonly bool? _priorOverride;
+
+    public AudioMixerReplayTests()
+    {
+        _priorOverride = RustNativeChain.Override;
+        RustNativeChain.Override = true;
+    }
+
+    public void Dispose()
+    {
+        RustNativeChain.Override = _priorOverride;
+        foreach (string wav in _wavs) File.Delete(wav);
+    }
+
+    private static float[] _tone(double seconds)
+    {
+        var _samples = new float[(int)(SampleRate * seconds) * 2];
+        Array.Fill(_samples, 0.25f);
+        return _samples;
+    }
+
+    private FileSource _file(double seconds)
+    {
+        string _path = Path.Combine(Path.GetTempPath(), $"ownaudio_replay_{Guid.NewGuid():N}.wav");
+        _wavs.Add(_path);
+        using (var writer = new WaveFileWriter(_path, _config)) writer.WriteSamples(_tone(seconds));
+        return new FileSource(_path);
+    }
+
+    private GroupSource _group(double seconds)
+    {
+        FileSource _clip = _file(seconds);
+        _clip.Dispose();
+
+        var group = new GroupSource(SampleRate, 2);
+        group.AddClip(_wavs[^1], 0.0);
+        return group;
+    }
+
+    private SampleSource _sample(double seconds) => new SampleSource(_tone(seconds), _config);
+
+    private IEnumerable<BaseAudioSource> _ofEachKind(double seconds)
+    {
+        yield return _file(seconds);
+        yield return _group(seconds);
+        yield return _sample(seconds);
+    }
+
+    private AudioMixer _muted(IAudioEngine engine) => new AudioMixer(engine, 512) { MasterVolume = 0f };
+
+    private static void _waitForTheEnd(BaseAudioSource source)
+        => SpinWait.SpinUntil(() => source.State == AudioState.EndOfStream, TimeSpan.FromSeconds(5)).Should().BeTrue("it has to run out");
+
+    [DeviceFact]
+    public void ASourceThatRanOut_StandsAtItsEnd_AndPlayStartsItOver()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (BaseAudioSource source in _ofEachKind(Brief))
+        {
+            string _kind = source.GetType().Name;
+            using var mixer = _muted(engine);
+            mixer.AddSource(source);
+            mixer.Start();
+            _waitForTheEnd(source);
+            Thread.Sleep(200);
+
+            source.Position.Should().Be(source.Duration, _kind);
+            source.IsEndOfStream.Should().BeTrue(_kind);
+
+            source.Play();
+            Thread.Sleep(120);
+
+            source.State.Should().Be(AudioState.Playing, _kind);
+            source.Position.Should().BeInRange(0.02, 0.25, _kind);
+            source.OutputLevels.left.Should().BeGreaterThan(0f, _kind);
+
+            _waitForTheEnd(source);
+        }
+    }
+
+    /// <summary>
+    /// A host pausing and resuming everything it has. The short one was over long before that.
+    /// </summary>
+    [DeviceFact]
+    public void ResumingEveryTrack_DoesNotSetOffTheOnesThatAreOver()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (BaseAudioSource brief in _ofEachKind(Brief))
+        {
+            string _kind = brief.GetType().Name;
+            using var mixer = _muted(engine);
+            using var song = _file(5.0);
+            mixer.AddSource(brief);
+            mixer.AddSource(song);
+            mixer.Start();
+            _waitForTheEnd(brief);
+
+            brief.Pause();
+            song.Pause();
+            brief.Play();
+            song.Play();
+            Thread.Sleep(120);
+
+            brief.OutputLevels.left.Should().Be(0f, _kind);
+            brief.Position.Should().Be(brief.Duration, _kind);
+            song.Position.Should().BeGreaterThan(Brief, "the song goes on");
+        }
+    }
+
+    /// <summary>
+    /// The native end latch outlives the rewind until something renders, a stopped track used to
+    /// fall back into EndOfStream on it and the next Start left the clock behind.
+    /// </summary>
+    [DeviceFact]
+    public void StoppedAfterTheEnd_ItStaysStopped()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (BaseAudioSource source in _ofEachKind(Brief))
+        {
+            using var mixer = _muted(engine);
+            mixer.AddSource(source);
+            mixer.Start();
+            _waitForTheEnd(source);
+
+            mixer.Stop();
+            Thread.Sleep(100);
+
+            source.State.Should().Be(AudioState.Stopped, source.GetType().Name);
+            source.Position.Should().Be(0.0, source.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// The same latch while the prefetch is still seeking, about every fifth replay of a file
+    /// claimed to be over as soon as it began.
+    /// </summary>
+    [DeviceFact]
+    public void AReplayedFile_IsNotOverStraightAway()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+        using var mixer = _muted(engine);
+        using var source = _file(Brief);
+        mixer.AddSource(source);
+        mixer.Start();
+
+        for (int i = 0; i < 25; i++)
+        {
+            _waitForTheEnd(source);
+            Thread.Sleep(i);
+            source.Seek(0.0);
+            source.Play();
+            Thread.Sleep(100);
+            source.State.Should().Be(AudioState.Playing, $"round {i}");
+        }
+    }
+
+    [Fact]
+    public void Stop_WorksOnAPausedMixerToo()
+    {
+        using var engine = AudioEngineFactory.CreateMockEngine(_config);
+        using var mixer = new AudioMixer(engine, 512);
+        using var source = _file(2.0);
+        mixer.AddSource(source);
+        mixer.Start();
+        source.Play();
+        mixer.Seek(1.0);
+
+        mixer.Pause();
+        mixer.Stop();
+
+        source.State.Should().Be(AudioState.Stopped);
+        source.Position.Should().Be(0.0);
+    }
+}

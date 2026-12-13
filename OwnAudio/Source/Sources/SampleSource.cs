@@ -40,7 +40,7 @@ public sealed partial class SampleSource : BaseAudioSource
     {
         get
         {
-            if (_inMixer) return _rustPosition;
+            if (_inMixer) return _ranOut && !Loop ? Duration : _rustPosition;
 
             lock (_dataLock)
             {
@@ -60,7 +60,15 @@ public sealed partial class SampleSource : BaseAudioSource
     /// </summary>
     public override bool IsEndOfStream
     {
-        get { lock (_dataLock) return _readPosition >= (_sampleData?.Length ?? 0) && !Loop; }
+        get
+        {
+            bool _native = _inMixer;
+            lock (_dataLock)
+            {
+                int _length = _sampleData?.Length ?? 0;
+                return !Loop && (_native && _length > 0 ? _ranOut : _readPosition >= _length);
+            }
+        }
     }
 
     /// <summary>

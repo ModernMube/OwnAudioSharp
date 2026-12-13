@@ -163,6 +163,7 @@ public sealed partial class AudioMixer
             //The source decides its own decode width; unset means the session's, as always
             FileTrack _track = fs.OpenRustFileTrack(_rustSession, (ushort)(fs.DecodeChannels ?? _config.Channels));
             fs.AttachRustTrack(_track.Track, _track);
+            ((IRustClockedSource)fs).ReplayEnded = () => _replayEnded(fs);
 
             _applyRoutingAtAttach(source, fs.Id, fs.RustTrack);
             _rememberRustTrack(fs.Id, fs.RustTrack);
@@ -185,6 +186,7 @@ public sealed partial class AudioMixer
 
             GroupTrack _track = _rustSession.AddGroupTrack((ushort)gs.Channels);
             gs.AttachRustTrack(_track);
+            ((IRustClockedSource)gs).ReplayEnded = () => _replayEnded(gs);
 
             _applyRoutingAtAttach(source, gs.Id, gs.RustTrack);
             _rememberRustTrack(gs.Id, gs.RustTrack);
@@ -341,6 +343,7 @@ public sealed partial class AudioMixer
                 _rustCapture?.Detach(track);
 
             detach();
+            if (_resolve<IRustClockedSource>(source) is { } _clocked) _clocked.ReplayEnded = null;
 
             if (track is not null && _rustSession is not null)
                 _rustSession.RemoveTrack(track);

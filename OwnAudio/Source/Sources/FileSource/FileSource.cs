@@ -149,9 +149,14 @@ public partial class FileSource : BaseAudioSource, ISynchronizable, IMasterClock
     public override AudioStreamInfo StreamInfo => _streamInfo;
 
     /// <inheritdoc/>
-    public override double Position => _inMixer
-        ? _rustNativePosition
-        : Interlocked.CompareExchange(ref _currentPosition, 0, 0);
+    public override double Position
+    {
+        get
+        {
+            if (!_inMixer) return Interlocked.CompareExchange(ref _currentPosition, 0, 0);
+            return _ranOut && !Loop && Duration > 0.0 ? Duration : _rustNativePosition;
+        }
+    }
 
     /// <inheritdoc/>
     public override double Duration => _streamInfo.Duration.TotalSeconds;

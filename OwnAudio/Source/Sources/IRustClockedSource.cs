@@ -41,7 +41,14 @@ internal interface IRustClockedSource : IMasterClockSource
     double? ArmRustNativeStop(ulong id, double atContent);
 
     /// <summary>
+    /// Called by Play on a track that has run out. The mixer sets it, only that knows whether
+    /// the rest of the song is still going.
+    /// </summary>
+    Action? ReplayEnded { get; set; }
+
+    /// <summary>
     /// The source's own content position, seconds — what an armed jump's frame is counted on.
+    /// Past the end it still counts.
     /// </summary>
     double RustNativeContentPosition { get; }
 

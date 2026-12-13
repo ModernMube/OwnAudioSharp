@@ -28,6 +28,18 @@ public sealed class FileTrack : IDisposable
     private Timer? _finishPoll;
     private bool _loop;
     private bool _completedRaised;
+
+    /// <summary>
+    /// A seek went out. The native end latch only clears once audio flows from the new place, so
+    /// on a stopped track, or with the prefetch still on its way, it tells the end we have left.
+    /// </summary>
+    private bool _latchStale;
+
+    /// <summary>
+    /// Rendered that much since the seek and still at the end: it was a seek to the end.
+    /// </summary>
+    private const double StaleLatchSeconds = 0.25;
+
     private bool _disposed;
 
     #endregion
@@ -197,6 +209,7 @@ public sealed class FileTrack : IDisposable
 
             int code = OwnAudioNative.ownaudio_v1_file_source_seek(_sourceHandle.DangerousGetHandle(), frame);
             ErrorCodeMapper.ThrowIfError(code, nameof(Seek));
+            _latchStale = true;
 
             //The poll stopped itself when it last fired, so a seek after EOS has to wind it back up
             _completedRaised = false;
@@ -219,8 +232,11 @@ public sealed class FileTrack : IDisposable
             int code = OwnAudioNative.ownaudio_v1_file_source_is_finished(
                 _sourceHandle.DangerousGetHandle(),
                 out byte finished);
-            if (code != 0 || finished == 0) { return; }
+            if (code != 0) { return; }
+            if (finished == 0) { _latchStale = false; return; }
+            if (_latchStale && _track.RenderedFrames < StaleLatchSeconds * _sampleRate) { return; }
 
+            _latchStale = false;
             _completedRaised = true;
             args = new TrackFeedCompletedEventArgs(TrackFeedEndReason.EndOfStream, null);
 

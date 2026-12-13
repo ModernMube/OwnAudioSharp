@@ -33,6 +33,7 @@ public sealed partial class AudioMixer
         }
 
         _isRunning = true;
+        _isPaused = false;
         _pauseEvent.Set();
 
         _rewindStoppedClock();
@@ -77,6 +78,7 @@ public sealed partial class AudioMixer
         _dropIdleOutput();
 
         _isRunning = false;
+        _isPaused = true;
         _pauseEvent.Reset();
 
         Log.Info($"[Mixer] Paused at {_masterClock.CurrentTimestamp:F3}s");
@@ -90,9 +92,10 @@ public sealed partial class AudioMixer
     {
         _throwIfDisposed();
 
-        if (!_isRunning)
+        if (!_isRunning && !_isPaused)
             return;
 
+        _isPaused = false;
         _pauseEvent.Reset();
 
         _stopRustOutput();
@@ -110,6 +113,11 @@ public sealed partial class AudioMixer
         _stoppedAt = _masterClock.CurrentTimestamp;
         Log.Info($"[Mixer] Stopped at {_stoppedAt:F3}s");
     }
+
+    /// <summary>
+    /// Between a Pause and whatever ends it. Stop has work to do then, too.
+    /// </summary>
+    private bool _isPaused;
 
     /// <summary>
     /// Where the last Stop left the clock, null once something has moved on from there.
@@ -258,8 +266,13 @@ public sealed partial class AudioMixer
         if (_rustNative) lock (_rustSessionLock) { _rustSession?.ArmResumeGate(); }
 
         int _started = 0;
+        bool _joining = _sources.Values.Any(s => s.State is AudioState.Playing or AudioState.Paused
+            && FollowsTransport(s) && _resolve<BaseAudioSource>(s) is FileSource or GroupSource or SampleSource);
         foreach (var source in _sources.Values.ToArray())
         {
+            //The new ones join a song that is going, what is over in it stays over
+            if (_joining && source.State == AudioState.EndOfStream) continue;
+
             if (source.State != AudioState.Playing && FollowsTransport(source))
             {
                 try { source.Play(); _started++; }

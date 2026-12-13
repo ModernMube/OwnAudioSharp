@@ -98,7 +98,7 @@ public sealed partial class GroupSource : BaseAudioSource, IMasterClockSource, I
     /// <summary>
     /// Content position in seconds.
     /// </summary>
-    public override double Position => _rustNativePosition;
+    public override double Position => _ranOut ? Duration : _rustNativePosition;
 
     /// <summary>
     /// End of the last clip in content seconds, zero while the group is empty.
@@ -203,6 +203,7 @@ public sealed partial class GroupSource : BaseAudioSource, IMasterClockSource, I
             lock (_rustBackendLock)
             {
                 if (clip.NativeId is ulong _id) _rustGroupTrack?.RemoveClip(_id);
+                _ranOut = false;
             }
 
             clip.Orphan();
@@ -225,6 +226,7 @@ public sealed partial class GroupSource : BaseAudioSource, IMasterClockSource, I
             lock (_rustBackendLock)
             {
                 if (clip.NativeId is ulong _id) _rustGroupTrack?.MoveClip(_id, TimeSpan.FromSeconds(_start));
+                _ranOut = false;
             }
         }
     }
@@ -243,6 +245,7 @@ public sealed partial class GroupSource : BaseAudioSource, IMasterClockSource, I
             try
             {
                 clip.NativeId = _rustGroupTrack.AddClip(clip.Data, TimeSpan.FromSeconds(clip.StartSeconds));
+                _ranOut = false;
             }
             catch (Exception ex)
             {

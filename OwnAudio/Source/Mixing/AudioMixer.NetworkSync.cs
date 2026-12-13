@@ -38,7 +38,7 @@ public sealed partial class AudioMixer
             if (_fs.StartOffset > 0.0 && (_fs.RustTrack?.RenderedFrames ?? 0UL) == 0UL) continue;
 
             float _tempo = _fs.Tempo <= 0f ? 1f : _fs.Tempo;
-            double _p = _fs.StartOffset + _fs.Position / _tempo;
+            double _p = _fs.StartOffset + _fs.RustNativeContentPosition / _tempo;
             if (_p > position) position = _p;
         }
 

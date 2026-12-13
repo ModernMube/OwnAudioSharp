@@ -176,6 +176,7 @@ public sealed partial class SampleSource : IRustNativeChainSource
             _rustTrack = null;
             _rustMemoryTrack = null;
             _rustBackendAttached = false;
+            _ranOut = false;
             _rustPositionBase = 0.0;
         }
 
@@ -200,6 +201,8 @@ public sealed partial class SampleSource : IRustNativeChainSource
     {
         if (_disposed || Loop) return;
 
+        lock (_rustBackendLock) _ranOut = _rustTrack is { RenderedFrames: > 0 };
+        _pausedAtEnd = false;
         State = AudioState.EndOfStream;
     }
 
@@ -278,10 +281,24 @@ public sealed partial class SampleSource : IRustNativeChainSource
     }
 
     /// <summary>
-    /// Rust-native Play, builds the standalone backend on demand.
+    /// The native track has played the buffer out and hasn't been seeked or reloaded since.
+    /// </summary>
+    private volatile bool _ranOut;
+
+    /// <summary>
+    /// Pause() came after the end. A host that pauses and resumes everything it has would
+    /// otherwise set off every sample that is long over.
+    /// </summary>
+    private bool _pausedAtEnd;
+
+    /// <summary>
+    /// Rust-native Play, builds the standalone backend on demand. One that has run out starts over.
     /// </summary>
     private void _rustPlay()
     {
+        if (_ranOut && !_pausedAtEnd) _rustSeek(0.0);
+        _pausedAtEnd = false;
+
         bool _needBackend;
         lock (_rustBackendLock) _needBackend = _rustTrack == null && !_rustBackendAttached;
         if (_needBackend) EnsureStandaloneRustBackend();
@@ -301,6 +318,7 @@ public sealed partial class SampleSource : IRustNativeChainSource
     private void _rustPause()
     {
         lock (_rustBackendLock) _rustTrack?.Pause();
+        _pausedAtEnd = _ranOut;
 
         base.Pause();
     }
@@ -314,6 +332,7 @@ public sealed partial class SampleSource : IRustNativeChainSource
         {
             _rustTrack?.Stop();
             _rustMemoryTrack?.Seek(TimeSpan.Zero);
+            _ranOut = false;
             _rustPositionBase = 0.0;
         }
 
@@ -329,6 +348,7 @@ public sealed partial class SampleSource : IRustNativeChainSource
     {
         lock (_rustBackendLock)
         {
+            _ranOut = false;
             _rustPositionBase = positionInSeconds;
             _rustMemoryTrack?.Seek(TimeSpan.FromSeconds(positionInSeconds));
             _rustTrack?.Seek(TimeSpan.FromSeconds(positionInSeconds));
@@ -359,6 +379,7 @@ public sealed partial class SampleSource : IRustNativeChainSource
         lock (_rustBackendLock)
         {
             _rustMemoryTrack?.Reload(samples);
+            _ranOut = false;
             _rustPositionBase = 0.0;
         }
     }

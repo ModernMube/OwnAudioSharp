@@ -32,6 +32,13 @@ public sealed class MemoryTrack : IDisposable
     private Timer? _finishPoll;
     private bool _loop;
     private bool _completedRaised;
+
+    /// <summary>
+    /// A seek went out and nothing has rendered since. The native end latch only clears with the
+    /// next block, so on a stopped track it still tells the end we have just left.
+    /// </summary>
+    private bool _latchStale;
+
     private bool _disposed;
 
     #endregion
@@ -146,6 +153,7 @@ public sealed class MemoryTrack : IDisposable
 
             int code = OwnAudioNative.ownaudio_v1_memory_source_seek(_sourceHandle.DangerousGetHandle(), frame);
             ErrorCodeMapper.ThrowIfError(code, nameof(Seek));
+            _latchStale = true;
 
             //Same as Reload: the poll shut itself off when it fired, a seek has to wake it up
             _completedRaised = false;
@@ -205,7 +213,9 @@ public sealed class MemoryTrack : IDisposable
                 _sourceHandle.DangerousGetHandle(),
                 out byte finished);
             if (code != 0 || finished == 0) { return; }
+            if (_latchStale && _track.RenderedFrames == 0) { return; }
 
+            _latchStale = false;
             _completedRaised = true;
             args = new TrackFeedCompletedEventArgs(TrackFeedEndReason.EndOfStream, null);
 

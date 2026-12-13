@@ -167,6 +167,35 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
+    /// Play on a track that has run out. With nothing else left of the song it starts over and the
+    /// clock goes with it. Otherwise it only joins when the song has started over ahead of it — a
+    /// host resuming all its tracks mustn't set off the short ones that are over. The clock trails
+    /// the end by a tick or two, so being short of it proves nothing, half way does.
+    /// </summary>
+    private void _replayEnded(IRustClockedSource ended)
+    {
+        if (!_songGoing(ended) && !_masterClock.IsNetworkControlled) _masterClock.SeekTo(0.0);
+
+        double _local = (_masterClock.CurrentTimestamp - ended.StartOffset) * ended.Tempo;
+        if (_local < ended.Duration / 2) AlignRustSourceToClock(ended);
+    }
+
+    /// <summary>
+    /// Is another clocked track playing, or paused in the middle?
+    /// </summary>
+    private bool _songGoing(IRustClockedSource besides)
+    {
+        foreach (IAudioSource source in _sources.Values)
+        {
+            IRustClockedSource? _fs = _resolve<IRustClockedSource>(source);
+            if (_fs is not null && !ReferenceEquals(_fs, besides) && _fs.State is AudioState.Playing or AudioState.Paused)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Realigns any track whose StartOffset changed since it was last applied, so a live
     /// offset edit lands without an explicit seek. Untouched offsets are left alone.
     /// </summary>

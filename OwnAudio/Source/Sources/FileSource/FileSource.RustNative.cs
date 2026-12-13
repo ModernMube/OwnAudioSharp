@@ -129,6 +129,17 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     private double _rustPositionBaseSeconds;
 
     /// <summary>
+    /// The native track has come to its end and hasn't been seeked since. It goes on counting
+    /// silence there, so Position stops listening to it.
+    /// </summary>
+    private volatile bool _ranOut;
+
+    /// <inheritdoc/>
+    Action? IRustClockedSource.ReplayEnded { get => _replayEnded; set => _replayEnded = value; }
+
+    private Action? _replayEnded;
+
+    /// <summary>
     /// Project (wall clock) time of the last seek, content base divided by tempo.
     /// Keeps the two timelines coherent across seeks at non-unity tempo.
     /// </summary>
@@ -276,6 +287,7 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
             _rustTrack = null;
             _rustFileTrack = null;
             _rustBackendAttached = false;
+            _ranOut = false;
             _rustPositionBaseSeconds = 0.0;
             _rustProjectBaseSeconds = 0.0;
         }
@@ -300,6 +312,8 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     {
         if (_disposed || Loop) return;
 
+        //A seek may have come in between, then nothing has rendered yet
+        lock (_rustBackendLock) { _ranOut = _rustTrack is { RenderedFrames: > 0 }; }
         _isEndOfStream = true;
         State = AudioState.EndOfStream;
     }
@@ -341,6 +355,7 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     private void _rustNativePlay()
     {
         _ensureRustBackendForTransport();
+        if (_ranOut) _replayEnded?.Invoke();
         _isEndOfStream = false;
 
         lock (_rustBackendLock)
@@ -380,6 +395,7 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     {
         lock (_rustBackendLock)
         {
+            _ranOut = false;
             _rustPositionBaseSeconds = positionInSeconds;
             float _tempoNow = _tempo <= 0f ? 1f : _tempo;
             _rustProjectBaseSeconds = positionInSeconds / _tempoNow;
