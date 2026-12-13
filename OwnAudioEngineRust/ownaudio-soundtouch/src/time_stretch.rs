@@ -334,7 +334,7 @@ impl TimeStretch {
         // back by half a seek window, expecting the search to land there. Join at 0 and every
         // sequence after it replays that half window, so the track runs 9 ms behind its clock.
         if (self.tempo - 1.0).abs() < 1e-6 {
-            return (self.seek_length + 1) / 2;
+            return self.seek_length.div_ceil(2);
         }
         if self.quick_seek {
             self.seek_best_overlap_position_quick(ref_pos)

@@ -997,7 +997,7 @@ impl Track {
     /// No source counts as ready: there is nothing to wait for.
     #[inline]
     pub(crate) fn source_ready(&mut self) -> bool {
-        self.source.as_mut().map_or(true, |s| s.ready())
+        self.source.as_mut().is_none_or(|s| s.ready())
     }
 
     /// Sets this track's plugin delay compensation in frames (the mixer computes

@@ -382,6 +382,9 @@ pub struct GroupTrackSource {
     control: Arc<GroupSourceControl>,
     commands: Consumer<GroupCommand>,
     retired: Producer<Box<GroupClip>>,
+    /// Boxed on purpose: a clip comes and goes in the box the control thread made, unpacking it
+    /// here would free that box on the audio thread.
+    #[allow(clippy::vec_box)]
     clips: Vec<Box<GroupClip>>,
     channels: usize,
     cursor: u64,
@@ -896,7 +899,7 @@ mod tests {
 
     #[test]
     fn a_clip_of_another_width_is_refused() {
-        let mono = TempWav::write(1, RATE, &vec![1_000i16; 100]);
+        let mono = TempWav::write(1, RATE, &[1_000i16; 100]);
         let data = GroupClipData::open(mono.path_str(), RATE, 1, u64::MAX).unwrap();
         let (_src, ctl) = GroupTrackSource::new(RATE, 2);
         assert!(ctl.add_clip(&data, 0).is_err());

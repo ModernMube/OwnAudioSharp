@@ -72,6 +72,12 @@ impl FadeShared {
     }
 }
 
+impl Default for FadeShared {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The audio-thread side: the ramp in flight. Owned by whoever renders, never shared.
 pub struct FadeStage {
     seen: u32,
@@ -161,6 +167,12 @@ impl FadeStage {
     /// Where the fade stands right now.
     pub fn level(&self) -> f32 {
         self.level
+    }
+}
+
+impl Default for FadeStage {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
