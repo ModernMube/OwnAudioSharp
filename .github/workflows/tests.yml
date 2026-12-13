@@ -55,7 +55,7 @@ jobs:
         run: cargo test --workspace
 
   managed:
-    name: .NET / OwnaudioNET suite
+    name: .NET / OwnaudioNET + engine binding
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,7 +94,56 @@ jobs:
       - name: Restore
         run: dotnet restore OwnAudioTests/Ownaudio.OwnaudioNET/Ownaudio.Test.OwnaudioNET.csproj
 
-      - name: Run tests
+      - name: Run the OwnaudioNET suite
         run: >
           dotnet test OwnAudioTests/Ownaudio.OwnaudioNET/Ownaudio.Test.OwnaudioNET.csproj
           --no-restore --verbosity normal --logger "console;verbosity=normal"
+
+      # The runner has no sound card, so the classes that open a real device stay out. The rest is
+      # the config validation, the FFI struct layouts and the native session.
+      - name: Run the engine suite
+        run: >
+          dotnet test OwnAudioTests/Ownaudio.EngineTest/Ownaudio.Test.Engine.csproj
+          -p:GeneratePackageOnBuild=false --filter "TestCategory!=Device"
+          --verbosity normal --logger "console;verbosity=normal"
+
+  # macOS on purpose: CoreMIDI gives us virtual ports, the Linux runners have no ALSA sequencer
+  midi:
+    name: MIDI / Rust + .NET
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            OwnAudio/Midi/rust-midi/target
+          key: ${{ runner.os }}-cargo-midi-test-${{ hashFiles('OwnAudio/Midi/rust-midi/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-midi-test-
+
+      - name: Run Rust tests
+        working-directory: OwnAudio/Midi/rust-midi
+        run: cargo test --workspace
+
+      # Same reason as above, the committed runtimes/ binary may be older than this commit
+      - name: Build native MIDI from this commit
+        working-directory: OwnAudio/Midi/rust-midi
+        run: |
+          cargo build --release -p ownaudio-midi-ffi
+          cp target/release/libownaudio_midi_ffi.dylib ../runtimes/osx-arm64/native/libownaudio_midi_ffi.dylib
+
+      - name: Run .NET tests
+        run: >
+          dotnet test OwnAudioTests/OwnAudio.MidiTest/OwnAudio.MidiTest.csproj
+          -p:GeneratePackageOnBuild=false --verbosity normal --logger "console;verbosity=normal"
