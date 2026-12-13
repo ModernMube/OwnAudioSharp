@@ -33,9 +33,10 @@ public sealed partial class StreamingSource : IRustNativeChainSource
     private AudioTrack? _rustTrack;
 
     /// <summary>
-    /// True when the track belongs to a mixer's shared session.
+    /// True when the track belongs to a mixer's shared session. Position and the pump read it
+    /// without the lock.
     /// </summary>
-    private bool _rustBackendAttached;
+    private volatile bool _rustBackendAttached;
 
     /// <summary>
     /// Timeline position (sec) of the last seek target, the base Position counts from.
@@ -107,13 +108,15 @@ public sealed partial class StreamingSource : IRustNativeChainSource
 
     /// <summary>
     /// Hooks us onto a track owned by a mixer's shared session. We only borrow it, so we
-    /// never dispose it.
+    /// never dispose it. The generator goes on from its cursor, so the position does too.
     /// </summary>
     /// <param name="track"></param>
     internal void AttachRustTrack(AudioTrack track)
     {
         lock (_rustBackendLock)
         {
+            _rustPositionBase = Position;
+
             if (_ownedRustSession != null)
             {
                 _ownedRustSession.Dispose();
@@ -127,6 +130,8 @@ public sealed partial class StreamingSource : IRustNativeChainSource
 
             if (State == AudioState.Playing) _rustTrack.Play();
         }
+
+        _wake.Set();
     }
 
     /// <summary>

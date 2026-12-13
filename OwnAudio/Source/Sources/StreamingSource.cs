@@ -61,7 +61,7 @@ public sealed partial class StreamingSource : BaseAudioSource
     private int _lookAheadFrames;
 
     /// <summary>
-    /// Frame index the next render call gets. Pump thread only.
+    /// Frame index the next render call gets. The pump moves it in a mixer, ReadSamples without one.
     /// </summary>
     private long _renderFrame;
 
@@ -73,8 +73,8 @@ public sealed partial class StreamingSource : BaseAudioSource
     private int _pendingOffset;
 
     /// <summary>
-    /// Seek handoff: Seek() sets it, the pump consumes it, so only one thread moves the
-    /// cursor. Under _pumpLock.
+    /// Seek handoff: Seek() sets it, whoever renders consumes it, so only one thread moves
+    /// the cursor. Under _pumpLock.
     /// </summary>
     private bool _seekRequested;
     private long _seekTargetFrame;
@@ -93,9 +93,19 @@ public sealed partial class StreamingSource : BaseAudioSource
         duration: TimeSpan.Zero);
 
     /// <summary>
-    /// Playback pos in seconds. Native path asks the rust track.
+    /// Playback pos in seconds. In a mixer that's the native track's, otherwise where
+    /// ReadSamples goes on from.
     /// </summary>
-    public override double Position => _rustNative ? _rustPosition : _renderFrame / (double)_config.SampleRate;
+    public override double Position
+    {
+        get
+        {
+            if (_rustBackendAttached) return _rustPosition;
+
+            lock (_pumpLock)
+                return (_seekRequested ? _seekTargetFrame : _renderFrame) / (double)_config.SampleRate;
+        }
+    }
 
     /// <summary>
     /// Infinite - a generator has no end.
@@ -188,7 +198,8 @@ public sealed partial class StreamingSource : BaseAudioSource
 
     /// <summary>
     /// Jumps the generator. The pump does the actual move and drops the stale look-ahead,
-    /// so audio after the seek is generated for the new spot. Negatives clamp to zero.
+    /// so audio after the seek is generated for the new spot. Without a mixer the next
+    /// ReadSamples does it. Negatives clamp to zero.
     /// </summary>
     /// <param name="positionInSeconds"></param>
     public override bool Seek(double positionInSeconds)
@@ -203,7 +214,7 @@ public sealed partial class StreamingSource : BaseAudioSource
     }
 
     /// <summary>
-    /// Parks a seek target for the pump to pick up.
+    /// Parks a seek target for the next render to pick up.
     /// </summary>
     /// <param name="frame"></param>
     private void _requestSeek(long frame)
@@ -216,8 +227,8 @@ public sealed partial class StreamingSource : BaseAudioSource
     }
 
     /// <summary>
-    /// Renders straight into the caller's buffer. Managed path only, the native chain lets
-    /// the pump drive the generator instead.
+    /// Renders straight into the caller's buffer. Only without a mixer, in one the pump drives
+    /// the generator instead.
     /// </summary>
     /// <param name="buffer"></param>
     /// <param name="frameCount"></param>
@@ -233,6 +244,7 @@ public sealed partial class StreamingSource : BaseAudioSource
             return frameCount;
         }
 
+        _consumeSeekRequest();
         _render(buffer.Slice(0, _sampleCount), frameCount, _renderFrame);
         _renderFrame += frameCount;
 
@@ -281,8 +293,8 @@ public sealed partial class StreamingSource : BaseAudioSource
     }
 
     /// <summary>
-    /// Keeps the native feed topped up to LookAheadSeconds while playing. Not playing means an
-    /// untimed wait, not polling - Play/Seek/Stop all signal the handle, so an idle source
+    /// Keeps the native feed topped up to LookAheadSeconds while playing in a mixer. Otherwise it's
+    /// an untimed wait, not polling - Play/Seek/Stop/attach all signal the handle, so an idle source
     /// burns no CPU. The timed wait is only for a feed that's momentarily full, and the target
     /// is re-read every chunk so lowering it takes effect without a restart.
     /// </summary>
@@ -292,7 +304,7 @@ public sealed partial class StreamingSource : BaseAudioSource
 
         while (!_stopRequested)
         {
-            if (_consumeSeekRequest()) continue;
+            if (_rustBackendAttached && _consumeSeekRequest()) continue;
 
             int _lookAhead = Volatile.Read(ref _lookAheadFrames);
 
@@ -339,14 +351,15 @@ public sealed partial class StreamingSource : BaseAudioSource
     /// <summary>
     /// Renders + writes one chunk under the backend lock, so a detach on another thread can't
     /// free the track between the null check and the native Write. Detach nulls the track under
-    /// the same lock, so after that we just see null here and back off.
+    /// the same lock, so after that we just see null here and back off. The standalone track gets
+    /// nothing: it never plays, and the cursor is ReadSamples' then.
     /// </summary>
     private PumpStep _feedStep(int targetSamples, int channels)
     {
         lock (_rustBackendLock)
         {
             var _track = _rustTrack;
-            if(_track == null || State != AudioState.Playing) return PumpStep.Idle;
+            if(_track == null || !_rustBackendAttached || State != AudioState.Playing) return PumpStep.Idle;
 
             if (_pendingSamples == 0)
             {
@@ -370,26 +383,26 @@ public sealed partial class StreamingSource : BaseAudioSource
     }
 
     /// <summary>
-    /// Applies a pending seek on the pump thread: dumps the queued look-ahead, moves the
-    /// cursor. True means restart the loop and re-check state.
+    /// Applies a pending seek on the rendering thread: dumps the queued look-ahead, moves the
+    /// cursor. True means there was one, the pump restarts its loop and re-checks state.
     /// </summary>
     private bool _consumeSeekRequest()
     {
-        long _target;
-        lock (_pumpLock)
-        {
-            if (!_seekRequested) return false;
-
-            _target = _seekTargetFrame;
-            _seekRequested = false;
-        }
-
-        _renderFrame = _target;
-        _pendingSamples = 0;
-        _pendingOffset = 0;
-
         lock (_rustBackendLock)
         {
+            long _target;
+            lock (_pumpLock)
+            {
+                if (!_seekRequested) return false;
+
+                _target = _seekTargetFrame;
+                _seekRequested = false;
+                _renderFrame = _target;
+            }
+
+            _pendingSamples = 0;
+            _pendingOffset = 0;
+
             try
             {
                 _rustTrack?.ResetFeed();
