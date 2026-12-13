@@ -40,6 +40,11 @@ public sealed class FileTrack : IDisposable
     /// </summary>
     private const double StaleLatchSeconds = 0.25;
 
+    /// <summary>
+    /// The native lib is older than the round length.
+    /// </summary>
+    private bool _noRoundFrames;
+
     private bool _disposed;
 
     #endregion
@@ -118,6 +123,35 @@ public sealed class FileTrack : IDisposable
                     out byte finished);
                 ErrorCodeMapper.ThrowIfError(code, nameof(IsFinished));
                 return finished != 0;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Exact length of one round of the loop in seconds, 0 until the first is over. The duration
+    /// is whole milliseconds, a position folded with that drifts.
+    /// </summary>
+    public double RoundSeconds
+    {
+        get
+        {
+            lock (_sync)
+            {
+                if (_disposed || _noRoundFrames) { return 0.0; }
+
+                try
+                {
+                    int code = OwnAudioNative.ownaudio_v1_file_source_get_round_frames(
+                        _sourceHandle.DangerousGetHandle(),
+                        out ulong frames);
+                    ErrorCodeMapper.ThrowIfError(code, nameof(RoundSeconds));
+                    return frames / (double)_sampleRate;
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    _noRoundFrames = true;
+                    return 0.0;
+                }
             }
         }
     }

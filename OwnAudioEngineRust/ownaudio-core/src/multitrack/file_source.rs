@@ -52,12 +52,15 @@ struct Lanes {
 /// finished latch, seeking, armed jumps — lives here behind atomics.
 pub struct FileSourceControl {
     /// When `true`, reaching end-of-stream rewinds to the start and keeps
-    /// playing instead of finishing.
-    loop_enabled: AtomicBool,
+    /// playing instead of finishing. The lanes' prefetch threads read it too,
+    /// they decode the next round ahead.
+    loop_enabled: Arc<AtomicBool>,
     /// Latched `true` once the source reaches end-of-stream without looping;
     /// polled by the control side to raise its completion event. Cleared as soon
     /// as audio flows again (after a seek).
     finished: AtomicBool,
+    /// Length of the last full round of a loop in output frames, 0 before the first.
+    round_frames: AtomicU64,
     /// The lane playing, published by the audio thread when a jump swaps them.
     active: AtomicUsize,
     /// Bumped by every seek, so the audio thread takes `seek_frame` as its cursor.
@@ -93,6 +96,13 @@ impl FileSourceControl {
         self.finished.load(Ordering::Relaxed)
     }
 
+    /// Length of the file as the loop last measured it, in output frames, 0 before its first
+    /// round is over. The duration of the stream info is whole milliseconds, too coarse to fold a
+    /// position with for long.
+    pub fn round_frames(&self) -> u64 {
+        self.round_frames.load(Ordering::Relaxed)
+    }
+
     /// Requests a seek of the lane playing to `frame_position` (output frames). Non-blocking —
     /// the decoder's prefetch thread performs the reposition on its next iteration, and the
     /// finished latch clears once audio flows from the new position.
@@ -122,11 +132,12 @@ impl FileSourceControl {
 
         if lanes.seeks[spare].is_none() {
             let o = &self.opening;
-            let track = StreamingTrack::open(
+            let track = StreamingTrack::open_looping(
                 o.media.clone(),
                 o.sample_rate,
                 o.channels,
                 o.prefetch_frames,
+                Arc::clone(&self.loop_enabled),
             )?;
             lanes.seeks[spare] = Some(track.seek_state());
             if lanes.spare_tx.push(track).is_err() {
@@ -229,18 +240,21 @@ impl FileTrackSource {
         prefetch_frames: usize,
     ) -> Result<(Self, Arc<FileSourceControl>)> {
         let media = media.into();
-        let streaming = StreamingTrack::open(
+        let loop_enabled = Arc::new(AtomicBool::new(false));
+        let streaming = StreamingTrack::open_looping(
             media.clone(),
             target_sample_rate,
             target_channels,
             prefetch_frames,
+            Arc::clone(&loop_enabled),
         )?;
         let info = streaming.stream_info();
         let (spare_tx, spare_rx) = RingBuffer::new(1);
 
         let control = Arc::new(FileSourceControl {
-            loop_enabled: AtomicBool::new(false),
+            loop_enabled,
             finished: AtomicBool::new(false),
+            round_frames: AtomicU64::new(0),
             active: AtomicUsize::new(0),
             seek_epoch: AtomicU64::new(0),
             seek_frame: AtomicU64::new(0),
@@ -330,17 +344,16 @@ impl FileTrackSource {
         self.control.active.store(self.active, Ordering::Release);
 
         let got_new = self.playing_mut().read(after);
-        after[got_new..].fill(0.0);
 
         self.crossfade = Some(0);
-        self.blend(after);
+        self.blend(&mut after[..got_new]);
 
         self.cursor = to + (got_new / ch) as u64;
         self.jumped += to as i64 - at as i64;
         self.taken = id;
         self.control.jump_taken.store(id, Ordering::Release);
         self.control.finished.store(false, Ordering::Relaxed);
-        out.len()
+        k * ch + got_new
     }
 
     /// The running crossfade over the start of `out`: the new stream rising, what `fade` holds of
@@ -391,28 +404,10 @@ impl FileTrackSource {
         self.cursor += (k + left) as u64;
         out.len()
     }
-}
 
-impl TrackSource for FileTrackSource {
-    fn read(&mut self, out: &mut [f32]) -> usize {
-        if self.lanes[1 - self.active].is_none() {
-            if let Ok(spare) = self.spare_rx.pop() {
-                self.lanes[1 - self.active] = Some(spare);
-            }
-        }
-
-        let epoch = self.control.seek_epoch.load(Ordering::Acquire);
-        if epoch != self.seen_epoch {
-            self.seen_epoch = epoch;
-            self.stop_ramp = None;
-            self.crossfade = None;
-            self.cursor = self.control.seek_frame.load(Ordering::Relaxed);
-            // a seek that crossed a jump's swap went to the lane that stopped playing
-            if self.playing().seek_target() != self.cursor {
-                self.playing().seek(self.cursor);
-            }
-        }
-
+    /// Fills `out` up to the end of the loop's round at most, carrying out the jump or the stop
+    /// that falls inside.
+    fn read_round(&mut self, out: &mut [f32]) -> usize {
         if self.stop_ramp.is_some() {
             return self.ramp_down(out, 0);
         }
@@ -451,19 +446,53 @@ impl TrackSource for FileTrackSource {
         }
 
         // No samples: either a transient prefetch underrun or true end-of-stream.
-        if self.playing().is_eof() {
-            if self.control.loop_enabled.load(Ordering::Relaxed) {
-                // Seamless loop: rewind and keep feeding. The reposition is
-                // applied by the prefetch thread; reads return silence for the
-                // brief refill window.
-                self.playing().seek(0);
-                self.cursor = 0;
-            } else {
-                self.control.finished.store(true, Ordering::Relaxed);
-            }
+        if self.playing().is_eof() && !self.control.loop_enabled() {
+            self.control.finished.store(true, Ordering::Relaxed);
         }
 
         read
+    }
+
+    /// On into the next round of the loop, if the last read got to the end of this one.
+    fn wrap(&mut self) -> bool {
+        if !self.playing_mut().wrap() {
+            return false;
+        }
+        self.control
+            .round_frames
+            .store(self.cursor, Ordering::Relaxed);
+        self.cursor = 0;
+        true
+    }
+}
+
+impl TrackSource for FileTrackSource {
+    fn read(&mut self, out: &mut [f32]) -> usize {
+        if self.lanes[1 - self.active].is_none() {
+            if let Ok(spare) = self.spare_rx.pop() {
+                self.lanes[1 - self.active] = Some(spare);
+            }
+        }
+
+        let epoch = self.control.seek_epoch.load(Ordering::Acquire);
+        if epoch != self.seen_epoch {
+            self.seen_epoch = epoch;
+            self.stop_ramp = None;
+            self.crossfade = None;
+            self.cursor = self.control.seek_frame.load(Ordering::Relaxed);
+            // a seek that crossed a jump's swap went to the lane that stopped playing
+            if self.playing().seek_target() != self.cursor {
+                self.playing().seek(self.cursor);
+            }
+        }
+
+        // The seam of a loop is wherever the file ends, hardly ever where a block does. At the
+        // very end of one it waits for the next, which may have a jump armed on it.
+        let mut filled = self.read_round(out);
+        while filled < out.len() && self.wrap() {
+            filled += self.read_round(&mut out[filled..]);
+        }
+        filled
     }
 
     #[inline]
@@ -803,6 +832,168 @@ mod tests {
         assert_eq!(control.jump_taken(), 0);
         assert_eq!(heard[0], ramp(10 * 512));
     }
+
+    /// Reads until `frames` came, in blocks that never line up with the file, and panics on a dry
+    /// spell: the prefetch is let catch up before every block, so a short read can only be a seam.
+    fn play_gapless(source: &mut FileTrackSource, frames: usize) -> Vec<f32> {
+        let mut heard = Vec::with_capacity(frames + 333);
+        let mut buf = vec![0.0f32; 333 * 2];
+        while heard.len() < frames {
+            settle(source);
+            assert_eq!(source.read(&mut buf), buf.len(), "after {}", heard.len());
+            heard.extend(buf.iter().step_by(2));
+        }
+        heard
+    }
+
+    /// The ring holds several rounds of this one, and none of the blocks ends where it does.
+    #[test]
+    fn a_loop_has_no_gap_between_its_rounds() {
+        const ROUND: usize = 2_500;
+        let wav = ramp_wav(ROUND);
+        let (mut source, control) =
+            FileTrackSource::open(wav.path_str(), 44_100, 2, 16_384).unwrap();
+        control.set_loop(true);
+
+        let heard = play_gapless(&mut source, ROUND * 20);
+        for (f, &s) in heard.iter().enumerate() {
+            assert_eq!(s, ramp((f % ROUND) as u64), "frame {f}");
+        }
+        assert_eq!(control.round_frames(), ROUND as u64);
+        assert_eq!(source.cursor as usize, heard.len() % ROUND);
+        assert!(!control.is_finished());
+    }
+
+    /// The prefetch has gone rounds ahead by then, none of that may be heard. Loop coming back
+    /// later takes it on from there.
+    #[test]
+    fn a_loop_turned_off_ends_with_its_round() {
+        const ROUND: usize = 2_500;
+        let wav = ramp_wav(ROUND);
+        let (mut source, control) =
+            FileTrackSource::open(wav.path_str(), 44_100, 2, 16_384).unwrap();
+        control.set_loop(true);
+        let before = play_gapless(&mut source, ROUND + 500).len();
+        control.set_loop(false);
+
+        let mut buf = vec![0.0f32; ROUND * 2 * 2];
+        let left = ROUND * 2 - before;
+        assert_eq!(source.read(&mut buf), left * 2);
+        assert_eq!(buf[(left - 1) * 2], ramp(ROUND as u64 - 1));
+        assert!(!control.is_finished());
+        assert_eq!(source.read(&mut buf), 0);
+        assert!(control.is_finished() && source.is_eof());
+
+        control.set_loop(true);
+        let again = play_gapless(&mut source, ROUND);
+        assert_eq!(again[..3], [ramp(0), ramp(1), ramp(2)]);
+        assert!(!control.is_finished());
+    }
+
+    /// With the rounds of the old place still in the ring, seams and all.
+    #[test]
+    fn a_seek_in_a_loop_leaves_the_old_seams_behind() {
+        const ROUND: usize = 2_500;
+        let wav = ramp_wav(ROUND);
+        let (mut source, control) =
+            FileTrackSource::open(wav.path_str(), 44_100, 2, 16_384).unwrap();
+        control.set_loop(true);
+
+        for target in [2_000usize, 0, ROUND - 1, 777] {
+            play_gapless(&mut source, 900);
+            control.seek_frames(target as u64);
+            let heard = play_gapless(&mut source, ROUND * 3);
+            for (f, &s) in heard.iter().enumerate() {
+                assert_eq!(s, ramp(((target + f) % ROUND) as u64), "{target} + {f}");
+            }
+            assert_eq!(source.cursor as usize, (target + heard.len()) % ROUND);
+        }
+    }
+
+    /// Loop switched on with the decoder done but its last frames still to be played.
+    #[test]
+    fn loop_turned_on_late_still_closes_the_gap() {
+        const ROUND: usize = 9_000;
+        let wav = ramp_wav(ROUND);
+        let (mut source, control) =
+            FileTrackSource::open(wav.path_str(), 44_100, 2, 32_768).unwrap();
+        play_gapless(&mut source, 1_000);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        control.set_loop(true);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+
+        let start = source.cursor as usize;
+        let heard = play_gapless(&mut source, ROUND * 2);
+        for (f, &s) in heard.iter().enumerate() {
+            assert_eq!(s, ramp(((start + f) % ROUND) as u64), "frame {f}");
+        }
+    }
+
+    /// A jump armed on the second round, a few frames behind the seam and in the same block.
+    #[test]
+    fn a_jump_right_after_the_seam_is_taken() {
+        const ROUND: usize = 9_000;
+        let wav = ramp_wav(ROUND);
+        let (mut source, control) =
+            FileTrackSource::open(wav.path_str(), 44_100, 2, 16_384).unwrap();
+        control.set_loop(true);
+        let start = play_gapless(&mut source, ROUND - 300).len();
+        assert!(start < ROUND);
+        control.arm_jump(1, 20, 5_000).unwrap();
+        settle(&mut source);
+
+        let heard = play_gapless(&mut source, 1_500);
+        let at = ROUND - start + 20;
+        let fade = (44_100 * JUMP_FADE_MS / 1000) as usize;
+        assert_eq!(control.jump_taken(), 1);
+        assert_eq!(heard[at - 1], ramp(19));
+        assert_eq!(heard[at + fade], ramp(5_000 + fade as u64));
+    }
+
+    /// Nothing to play in it, so nothing to loop: the prefetch must not spin on it.
+    #[test]
+    fn an_empty_file_does_not_loop() {
+        let wav = ramp_wav(0);
+        let Ok((mut source, control)) = FileTrackSource::open(wav.path_str(), 44_100, 2, 8_192)
+        else {
+            return;
+        };
+        control.set_loop(true);
+        settle(&mut source);
+        assert_eq!(source.read(&mut [0.0; 64]), 0);
+        assert!(source.is_eof());
+    }
+
+    /// A sine with whole periods in the file, played at another rate: the seam must go through the
+    /// resampler like any other frame. Padding shows as a dent in the envelope, a lost frame or
+    /// two as a jump of the phase.
+    #[test]
+    fn a_resampled_loop_is_as_smooth_as_the_sine_in_it() {
+        use std::f64::consts::TAU;
+
+        const ROUND: usize = 22_000;
+        let step = TAU * 441.0 / 44_100.0;
+        let sine: Vec<i16> = (0..ROUND)
+            .flat_map(|f| [((f as f64 * step).sin() * 16_000.0) as i16; 2])
+            .collect();
+        let wav = TempWav::write(2, 44_100, &sine);
+        let (mut source, control) =
+            FileTrackSource::open(wav.path_str(), 48_000, 2, 32_768).unwrap();
+        control.set_loop(true);
+
+        let heard = play_gapless(&mut source, 24_000 * 5);
+        // 23945.58 of them really, the seams are where they should be on the long run
+        assert!((23_945..=23_946).contains(&control.round_frames()));
+
+        // x[n+1] + x[n-1] = 2 cos(w) x[n] holds for a sine of any phase, and for nothing else
+        let twice_cos = 2.0 * (TAU * 441.0 / 48_000.0).cos();
+        let worst = heard[2_000..]
+            .windows(3)
+            .map(|w| (w[0] as f64 + w[2] as f64 - twice_cos * w[1] as f64).abs())
+            .fold(0.0, f64::max);
+        assert!(worst < 5e-4, "off the sine by {worst}");
+    }
+
     /// On a stretched track (90 %), where the pinned SoundTouch stage pulls the source ahead of
     /// the output: the jump leaves no hole — the stage is not flushed, it just gets the spliced
     /// stream — and the project position moves by the jump at the tempo's rate.

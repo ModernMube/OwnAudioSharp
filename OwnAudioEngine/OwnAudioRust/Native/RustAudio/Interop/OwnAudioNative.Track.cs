@@ -618,6 +618,12 @@ internal static partial class OwnAudioNative
     [LibraryImport(NativeLibraryLoader.LogicalName)]
     internal static partial int ownaudio_v1_file_source_is_finished(IntPtr source, out byte outFinished);
 
+    /// <summary>
+    /// How long the last round of a loop was, output frames. 0 before the first one is over.
+    /// </summary>
+    [LibraryImport(NativeLibraryLoader.LogicalName)]
+    internal static partial int ownaudio_v1_file_source_get_round_frames(IntPtr source, out ulong outFrames);
+
     /// <summary>Asks for a seek, position is in output frames.</summary>
     /// <param name="source"></param>
     /// <param name="framePosition"></param>

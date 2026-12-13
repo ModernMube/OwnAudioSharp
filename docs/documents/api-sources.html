@@ -88,7 +88,7 @@ source.Dispose();</code></pre></div>
 
 <p>The <a href="api-sync.html#two-times">mixer's clock</a> counts the time that passes instead, whatever the tempo, and doesn't go back when a source loops.</p>
 
-<p>With files under a second or so that loop for a long time, <code>Position</code> gets ahead of what you hear by a few milliseconds in each round. A <code>SampleSource</code> at its normal tempo stays exact.</p>
+<p>A loop has no gap between its rounds. An M4A file, or an MP3 without gapless data, can still have up to some 50 ms of silence at its ends, left there by the encoder. Use WAV or FLAC if a loop has to be seamless.</p>
 
 <p>A <code>StreamingSource</code> has no length, and its <code>Position</code> doesn't follow <code>Tempo</code>. Leave that at 1 and generate the audio at the speed you need.</p>
 

@@ -22,6 +22,10 @@ pub(crate) struct StreamResampler {
     in_chunk: Vec<Vec<f32>>,
     /// Reused per-channel output scratch, sized to `output_frames_max`.
     out_scratch: Vec<Vec<f32>>,
+
+    /// Input frames taken and output frames given since the last reset.
+    taken: u64,
+    given: u64,
 }
 
 impl StreamResampler {
@@ -37,6 +41,8 @@ impl StreamResampler {
             in_acc: vec![Vec::with_capacity(CHUNK_FRAMES * 2); channels],
             in_chunk: vec![vec![0.0f32; CHUNK_FRAMES]; channels],
             out_scratch: vec![vec![0.0f32; out_max]; channels],
+            taken: 0,
+            given: 0,
         })
     }
 
@@ -44,6 +50,7 @@ impl StreamResampler {
     /// output that can be produced so far to `out`.
     pub(crate) fn push_interleaved(&mut self, interleaved: &[f32], out: &mut Vec<f32>) {
         let frames = interleaved.len() / self.channels;
+        self.taken += frames as u64;
         for f in 0..frames {
             let base = f * self.channels;
             for c in 0..self.channels {
@@ -67,26 +74,30 @@ impl StreamResampler {
                 .inner
                 .process(&self.in_chunk, &mut self.out_scratch)
                 .unwrap_or(0);
+            self.given += written as u64;
             interleave_append(&self.out_scratch, self.channels, written, out);
         }
     }
 
+    /// Output frames the input taken so far still owes: what waits for a full chunk, here and
+    /// inside the FFT.
+    pub(crate) fn held_frames(&self) -> u64 {
+        let (from, to) = (self.inner.input_rate(), self.inner.output_rate());
+        let due = (self.taken as u128 * to as u128 + from as u128 / 2) / from as u128;
+        (due as u64).saturating_sub(self.given)
+    }
+
     /// Flushes any remaining buffered input by zero-padding to a full chunk.
     ///
-    /// Call once at end-of-stream so the trailing samples are not lost.
+    /// Call once at end-of-stream so the trailing samples are not lost. Nothing is held after it.
     pub(crate) fn flush(&mut self, out: &mut Vec<f32>) {
-        let remaining = self.in_acc[0].len();
-        if remaining == 0 {
-            return;
+        if !self.in_acc[0].is_empty() {
+            for acc in &mut self.in_acc {
+                acc.resize(CHUNK_FRAMES, 0.0);
+            }
+            self.drain_full_chunks(out);
         }
-        for c in 0..self.channels {
-            self.in_acc[c].resize(CHUNK_FRAMES, 0.0);
-        }
-        self.drain_full_chunks(out);
-        // Discard any partial chunk left after padding.
-        for acc in &mut self.in_acc {
-            acc.clear();
-        }
+        self.reset();
     }
 
     /// Drops all buffered input/output state after a seek.
@@ -94,6 +105,9 @@ impl StreamResampler {
         for acc in &mut self.in_acc {
             acc.clear();
         }
+        self.inner.reset();
+        self.taken = 0;
+        self.given = 0;
     }
 }
 

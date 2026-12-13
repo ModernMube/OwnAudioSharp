@@ -380,3 +380,66 @@ fn aac_seek_leaves_exact_tail() {
 fn alac_seek_leaves_exact_tail() {
     assert_seek_leaves_exact_tail(&fixture_path("alac_mono.m4a"));
 }
+
+/// Rewound at its end, a file has to give the very same round again: the same length, whatever the
+/// encoder put in front and behind, and the same audio.
+fn assert_rewinds_to_the_same_round(path: &str) {
+    let mut backend = SymphoniaBackend::open(path, 0, 0).expect("open");
+    backend.set_looping(true);
+    let first = drain_backend(&mut backend);
+
+    for round in 2..4 {
+        assert_eq!(backend.rewind().expect("rewind"), 0);
+        let again = drain_backend(&mut backend);
+        assert_eq!(again.len(), first.len(), "round {round}");
+        let off = first
+            .iter()
+            .zip(&again)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(off < 1e-3, "round {round} is off by {off}");
+    }
+}
+
+#[test]
+fn aac_rewinds_to_the_same_round() {
+    assert_rewinds_to_the_same_round(&fixture_path("aac_mono.m4a"));
+}
+
+#[test]
+fn alac_rewinds_to_the_same_round() {
+    assert_rewinds_to_the_same_round(&fixture_path("alac_mono.m4a"));
+}
+
+/// Play it to the end, then back into the middle. The MP4 reader used to be dead after that.
+#[test]
+fn an_m4a_that_has_ended_can_be_seeked_back() {
+    for name in ["aac_mono.m4a", "alac_mono.m4a"] {
+        let mut backend = SymphoniaBackend::open(fixture_path(name).as_str(), 0, 0).expect("open");
+        let full = drain_backend(&mut backend).len();
+        backend.seek(20_000).expect("seek");
+        let rest = drain_backend(&mut backend).len();
+        assert!(
+            rest.abs_diff(full - 20_000) <= 2,
+            "{name}: {rest} of {full}"
+        );
+    }
+}
+
+/// The resampler holds back a part of every chunk. After a seek nothing of the old place may come
+/// out of it, nor shift the new one.
+#[test]
+fn a_resampled_seek_does_not_depend_on_where_the_file_was() {
+    let wav = TempWav::write(1, SR, &linear_ramp(30_000));
+    let after_seek = |read_first: usize| {
+        let mut backend = SymphoniaBackend::open(wav.path_str(), 48_000, 0).expect("open");
+        let _ = backend.read_frames(&mut vec![0.0f32; read_first]);
+        backend.seek(20_000).expect("seek");
+        drain_backend(&mut backend)
+    };
+
+    let fresh = after_seek(0);
+    for read_first in [1_500, 5_000, 11_111] {
+        assert_eq!(after_seek(read_first), fresh, "after {read_first} frames");
+    }
+}

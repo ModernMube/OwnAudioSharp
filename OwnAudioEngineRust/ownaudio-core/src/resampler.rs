@@ -128,6 +128,11 @@ impl Resampler {
         self.inner.output_frames_max()
     }
 
+    /// Forgets the audio still inside, as if freshly made.
+    pub fn reset(&mut self) {
+        self.inner.reset();
+    }
+
     /// Source sample rate in Hz.
     pub fn input_rate(&self) -> u32 {
         self.input_rate

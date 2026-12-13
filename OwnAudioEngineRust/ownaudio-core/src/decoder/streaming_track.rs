@@ -1,10 +1,13 @@
 //! Prefetching streaming track: a background thread decodes ahead into a
 //! lock-free ring buffer so the real-time consumer never blocks on I/O.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
+
+use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::decoder::backend::create_backend;
 use crate::decoder::stream_info::AudioStreamInfo;
@@ -23,8 +26,14 @@ const DECODE_CHUNK_SAMPLES: usize = 8_192;
 /// whole ring (two seconds by default) took 30 tracks a third of a second to decode.
 const PRIMED_FRAMES: usize = 8_192;
 
+/// Loop seams the prefetch may have under way, the cold end of a file only a few frames long.
+const MAX_WRAPS: usize = 2_048;
+
 /// Idle sleep when the ring buffer is full (avoids busy-spinning the CPU).
 const FULL_SLEEP: Duration = Duration::from_micros(500);
+
+/// The same at the end of the file, where only a seek or a loop gets it going again.
+const END_SLEEP: Duration = Duration::from_millis(10);
 
 /// Shared seek-request state between the control side and the prefetch thread.
 ///
@@ -86,9 +95,16 @@ pub struct StreamingTrack {
     stop_signal: Arc<AtomicBool>,
     /// Set by the prefetch thread once the source is fully decoded.
     eof_reached: Arc<AtomicBool>,
-    /// Stale samples the consumer must drop from the ring after a seek, set by
-    /// the prefetch thread once it has repositioned the backend.
-    discard_samples: Arc<AtomicU64>,
+    /// Where the last seek's audio begins, in samples ever written to the ring; what lies before
+    /// it is stale. Set by the prefetch thread once it has repositioned the backend.
+    fresh_from: Arc<AtomicU64>,
+    /// Samples ever taken out of the ring, read or dropped.
+    taken: u64,
+    /// While on, the prefetch goes on with the start of the file after its end.
+    looping: Arc<AtomicBool>,
+    /// Where a new round of the loop begins, counted as `fresh_from`. [`read`](Self::read) stops
+    /// there until [`wrap`](Self::wrap) steps over.
+    wraps: Consumer<u64>,
     /// Fresh samples in the ring at which the prefetch counts as caught up: [`PRIMED_FRAMES`],
     /// or as full as the prefetch keeps a smaller ring.
     primed_samples: u64,
@@ -111,7 +127,25 @@ impl StreamingTrack {
         target_channels: u32,
         prefetch_frames: usize,
     ) -> Result<Self> {
-        let backend = create_backend(media.into(), target_sample_rate, target_channels)?;
+        Self::open_looping(
+            media.into(),
+            target_sample_rate,
+            target_channels,
+            prefetch_frames,
+            Arc::default(),
+        )
+    }
+
+    /// Same, and the owner of `looping` can have the file start over at its end at any time, with
+    /// no gap as long as it says so before the prefetch has run dry.
+    pub(crate) fn open_looping(
+        media: Media,
+        target_sample_rate: u32,
+        target_channels: u32,
+        prefetch_frames: usize,
+        looping: Arc<AtomicBool>,
+    ) -> Result<Self> {
+        let backend = create_backend(media, target_sample_rate, target_channels)?;
         let stream_info = backend.stream_info();
         let channels = stream_info.channels.max(1) as usize;
 
@@ -123,24 +157,37 @@ impl StreamingTrack {
         let seek = Arc::new(SeekState::new());
         let stop_signal = Arc::new(AtomicBool::new(false));
         let eof_reached = Arc::new(AtomicBool::new(false));
-        let discard_samples = Arc::new(AtomicU64::new(0));
+        let fresh_from = Arc::new(AtomicU64::new(0));
+        let (wraps_tx, wraps) = RingBuffer::new(MAX_WRAPS);
 
-        let prefetch_thread = spawn_prefetch_thread(
+        let prefetch = Prefetch {
             backend,
             writer,
-            capacity_samples,
-            Arc::clone(&seek),
-            Arc::clone(&stop_signal),
-            Arc::clone(&eof_reached),
-            Arc::clone(&discard_samples),
-        );
+            channels: channels as u64,
+            written: 0,
+            wraps: wraps_tx,
+            ahead: VecDeque::new(),
+            last_wrap: None,
+            seek: Arc::clone(&seek),
+            looping: Arc::clone(&looping),
+            stop_signal: Arc::clone(&stop_signal),
+            eof_reached: Arc::clone(&eof_reached),
+            fresh_from: Arc::clone(&fresh_from),
+        };
+        let prefetch_thread = std::thread::Builder::new()
+            .name("ownaudio-prefetch".to_string())
+            .spawn(move || prefetch.run())
+            .expect("failed to spawn prefetch thread");
 
         Ok(Self {
             reader,
             seek,
             stop_signal,
             eof_reached,
-            discard_samples,
+            fresh_from,
+            taken: 0,
+            looping,
+            wraps,
             primed_samples: (PRIMED_FRAMES * channels).min(
                 capacity_samples
                     .saturating_sub(DECODE_CHUNK_SAMPLES)
@@ -155,7 +202,8 @@ impl StreamingTrack {
     ///
     /// Returns the number of samples written.  Real-time safe: never blocks or
     /// allocates.  A return value smaller than `dst.len()` indicates either EOF
-    /// or a transient prefetch underrun; the caller should silence the rest.
+    /// or a transient prefetch underrun; the caller should silence the rest. In a
+    /// loop it may be the end of a round too, see [`wrap`](Self::wrap).
     #[inline]
     pub fn read(&mut self, dst: &mut [f32]) -> usize {
         // While a seek is in flight, suppress reads so the consumer never sees
@@ -165,15 +213,40 @@ impl StreamingTrack {
         }
 
         self.drop_stale();
-        self.reader.read(dst)
+        // counted before looking for a seam: one is published ahead of the samples behind it
+        let mut n = self.reader.available().min(dst.len());
+        if let Ok(&at) = self.wraps.peek() {
+            n = n.min((at - self.taken) as usize);
+        }
+        let read = self.reader.read(&mut dst[..n]);
+        self.taken += read as u64;
+        read
+    }
+
+    /// Steps over into the next round if the last read got to the end of this one and looping is
+    /// on; with it off the stream ends there, whatever has been prefetched behind it.
+    pub(crate) fn wrap(&mut self) -> bool {
+        if self.seek.is_pending() || !self.looping.load(Ordering::Relaxed) {
+            return false;
+        }
+        self.drop_stale();
+        self.at_seam() && self.wraps.pop().is_ok()
+    }
+
+    fn at_seam(&self) -> bool {
+        self.taken >= self.fresh_from.load(Ordering::Acquire)
+            && self.wraps.peek().is_ok_and(|&at| at == self.taken)
     }
 
     /// Drops what a seek left behind in the ring, so the next read is from the new position.
     fn drop_stale(&mut self) {
-        let stale = self.discard_samples.load(Ordering::Acquire);
-        if stale > 0 {
-            let dropped = self.reader.skip(stale as usize) as u64;
-            self.discard_samples.fetch_sub(dropped, Ordering::Release);
+        let fresh = self.fresh_from.load(Ordering::Acquire);
+        if self.taken >= fresh {
+            return;
+        }
+        self.taken += self.reader.skip((fresh - self.taken) as usize) as u64;
+        while self.wraps.peek().is_ok_and(|&at| at < fresh) {
+            let _ = self.wraps.pop();
         }
     }
 
@@ -209,18 +282,20 @@ impl StreamingTrack {
             return false;
         }
         self.drop_stale();
-        let fresh = (self.reader.available() as u64)
-            .saturating_sub(self.discard_samples.load(Ordering::Acquire));
-        fresh >= self.primed_samples || self.eof_reached.load(Ordering::Acquire)
+        self.reader.available() as u64 >= self.primed_samples
+            || self.eof_reached.load(Ordering::Acquire)
     }
 
     /// Returns `true` once the source has been fully decoded and the ring
-    /// buffer has been drained. Never while a seek is in flight — the latch from
+    /// buffer has been drained, or at the end of a round after looping was
+    /// turned off. Never while a seek is in flight — the latch from
     /// before the seek is stale until the prefetch thread takes it on.
     pub fn is_eof(&self) -> bool {
-        !self.seek.is_pending()
-            && self.eof_reached.load(Ordering::Acquire)
-            && self.reader.available() == 0
+        if self.seek.is_pending() {
+            return false;
+        }
+        (self.eof_reached.load(Ordering::Acquire) && self.reader.available() == 0)
+            || (!self.looping.load(Ordering::Relaxed) && self.at_seam())
     }
 }
 
@@ -233,94 +308,117 @@ impl Drop for StreamingTrack {
     }
 }
 
-/// Spawns the background prefetch thread that owns the decoder backend.
-#[allow(clippy::too_many_arguments)]
-fn spawn_prefetch_thread(
-    mut backend: Box<dyn AudioDecoderBackend>,
-    mut writer: RingBufferWriter,
-    capacity_samples: usize,
+/// What the prefetch thread owns: the decoder and the write side of the ring.
+struct Prefetch {
+    backend: Box<dyn AudioDecoderBackend>,
+    writer: RingBufferWriter,
+    channels: u64,
+    /// Samples ever written to the ring.
+    written: u64,
+    wraps: Producer<u64>,
+    /// Seams the ring hasn't got to yet: the resampler still owes the end of the round before.
+    ahead: VecDeque<u64>,
+    /// The seam made last since a seek.
+    last_wrap: Option<u64>,
+
     seek: Arc<SeekState>,
+    looping: Arc<AtomicBool>,
     stop_signal: Arc<AtomicBool>,
     eof_reached: Arc<AtomicBool>,
-    discard_samples: Arc<AtomicU64>,
-) -> JoinHandle<()> {
-    std::thread::Builder::new()
-        .name("ownaudio-prefetch".to_string())
-        .spawn(move || {
-            let mut decode_buf = vec![0.0f32; DECODE_CHUNK_SAMPLES];
-            // Samples decoded but not yet accepted by the ring buffer.
-            let mut leftover: Vec<f32> = Vec::new();
+    fresh_from: Arc<AtomicU64>,
+}
 
-            loop {
-                if stop_signal.load(Ordering::Acquire) {
-                    break;
-                }
+impl Prefetch {
+    fn run(mut self) {
+        let mut decode_buf = vec![0.0f32; DECODE_CHUNK_SAMPLES];
 
-                // Pending seek takes priority and invalidates buffered data.
-                if seek.requested.swap(false, Ordering::AcqRel) {
-                    let frame = seek.frame.load(Ordering::Acquire);
-                    leftover.clear();
-                    eof_reached.store(false, Ordering::Release);
-                    if let Err(e) = backend.seek(frame) {
-                        log::error!("prefetch: seek to frame {frame} failed: {e}");
-                    }
-                    // Everything still sitting in the ring is pre-seek data; tell
-                    // the consumer to discard exactly that many samples so the next
-                    // read returns audio from the new position.
-                    let stale = (capacity_samples - writer.free()) as u64;
-                    discard_samples.store(stale, Ordering::Release);
-                    // Release the consumer now that the new position is in effect.
-                    seek.pending.store(false, Ordering::Release);
-                    continue;
-                }
-
-                // Flush any leftover from a previous iteration first.
-                if !leftover.is_empty() {
-                    let n = writer.write(&leftover);
-                    if n > 0 {
-                        leftover.drain(..n);
-                    }
-                    if !leftover.is_empty() {
-                        std::thread::sleep(FULL_SLEEP);
-                    }
-                    continue;
-                }
-
-                // Don't decode if the ring buffer can't take a full chunk.
-                if writer.free() < decode_buf.len() {
-                    std::thread::sleep(FULL_SLEEP);
-                    continue;
-                }
-
-                match backend.read_frames(&mut decode_buf) {
-                    Ok(result) => {
-                        if result.samples_written > 0 {
-                            let n = writer.write(&decode_buf[..result.samples_written]);
-                            if n < result.samples_written {
-                                leftover.extend_from_slice(&decode_buf[n..result.samples_written]);
-                            }
-                        }
-                        if result.is_eof {
-                            eof_reached.store(true, Ordering::Release);
-                            // Wait for either a stop or a seek request.
-                            while !stop_signal.load(Ordering::Acquire)
-                                && !seek.requested.load(Ordering::Acquire)
-                            {
-                                std::thread::sleep(Duration::from_millis(10));
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        log::error!("prefetch: decode error: {e}");
-                        eof_reached.store(true, Ordering::Release);
-                        while !stop_signal.load(Ordering::Acquire)
-                            && !seek.requested.load(Ordering::Acquire)
-                        {
-                            std::thread::sleep(Duration::from_millis(10));
-                        }
-                    }
-                }
+        while !self.stopped() {
+            // Pending seek takes priority and invalidates buffered data.
+            if self.seek.requested.swap(false, Ordering::AcqRel) {
+                self.carry_out_seek();
+                continue;
             }
-        })
-        .expect("failed to spawn prefetch thread")
+
+            // Don't decode if the ring buffer can't take a full chunk, or the seams in it.
+            if self.writer.free() < decode_buf.len() || self.wraps.slots() <= self.ahead.len() {
+                std::thread::sleep(FULL_SLEEP);
+                continue;
+            }
+
+            let looping = self.looping.load(Ordering::Relaxed);
+            self.backend.set_looping(looping);
+            let ended = match self.backend.read_frames(&mut decode_buf) {
+                Ok(result) => {
+                    self.push(&decode_buf[..result.samples_written]);
+                    result.is_eof
+                }
+                Err(e) => {
+                    log::error!("prefetch: decode error: {e}");
+                    true
+                }
+            };
+            if !ended || (looping && self.rewind()) {
+                continue;
+            }
+
+            // A file that could not start over ends for good, otherwise Loop may still come on.
+            self.eof_reached.store(true, Ordering::Release);
+            while !self.stopped()
+                && !self.seek.requested.load(Ordering::Acquire)
+                && (looping || !self.looping.load(Ordering::Relaxed))
+            {
+                std::thread::sleep(END_SLEEP);
+            }
+        }
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop_signal.load(Ordering::Acquire)
+    }
+
+    fn carry_out_seek(&mut self) {
+        let frame = self.seek.frame.load(Ordering::Acquire);
+        self.ahead.clear();
+        self.last_wrap = None;
+        self.eof_reached.store(false, Ordering::Release);
+        if let Err(e) = self.backend.seek(frame) {
+            log::error!("prefetch: seek to frame {frame} failed: {e}");
+        }
+        // Everything still sitting in the ring is pre-seek data, the consumer drops it up to here.
+        self.fresh_from.store(self.written, Ordering::Release);
+        // Release the consumer now that the new position is in effect.
+        self.seek.pending.store(false, Ordering::Release);
+    }
+
+    /// Writes `samples`, which the ring has room for. The seams they run past go first, and only
+    /// then: one made before a seek is always behind the seek's `fresh_from`, one after it never.
+    fn push(&mut self, samples: &[f32]) {
+        let end = self.written + samples.len() as u64;
+        while self.ahead.front().is_some_and(|&at| at < end) {
+            if let Some(at) = self.ahead.pop_front() {
+                let _ = self.wraps.push(at);
+            }
+        }
+        self.writer.write(samples);
+        self.written = end;
+    }
+
+    /// Takes the decoder back to the start for another round. `false` if it can't, or if the
+    /// round before had nothing in it and this would go on forever.
+    fn rewind(&mut self) -> bool {
+        let held = match self.backend.rewind() {
+            Ok(frames) => frames * self.channels,
+            Err(e) => {
+                log::error!("prefetch: the loop could not start over: {e}");
+                return false;
+            }
+        };
+        let at = self.written + held;
+        if self.last_wrap.replace(at) == Some(at) {
+            return false;
+        }
+        self.ahead.push_back(at);
+        self.eof_reached.store(false, Ordering::Release);
+        true
+    }
 }

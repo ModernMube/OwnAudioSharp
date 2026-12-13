@@ -80,6 +80,14 @@ pub(crate) trait AudioDecoderBackend: Send {
     ///
     /// `frame_position` is expressed in **output** frames (after resampling).
     fn seek(&mut self, frame_position: u64) -> Result<()>;
+
+    /// While on, the end of the stream leaves the resampler's tail inside instead of padding it
+    /// out with silence, for [`rewind`](Self::rewind) to go on from.
+    fn set_looping(&mut self, looping: bool);
+
+    /// Back to the start at the end of the stream, with the resampler running on across the seam.
+    /// Returns how many output frames of the round that ended are still to come.
+    fn rewind(&mut self) -> Result<u64>;
 }
 
 /// Opens an audio file, selects a backend and wraps it in a [`StreamingTrack`]

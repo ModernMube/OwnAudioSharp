@@ -160,7 +160,7 @@ public partial class FileSource : BaseAudioSource, ISynchronizable, IMasterClock
             if (Duration <= 0.0) return _rustNativePosition;
             if (_ranOut && !Loop) return Duration;
 
-            return _looped ? _rustNativePosition % Duration : _rustNativePosition;
+            return _looped ? _loopPosition : _rustNativePosition;
         }
     }
 

@@ -10,6 +10,7 @@ use symphonia::core::audio::{AudioSpec, GenericAudioBufferRef};
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::well_known::FORMAT_ID_ISOMP4;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
@@ -24,6 +25,7 @@ use super::resample::StreamResampler;
 
 /// Symphonia-backed streaming decoder.
 pub(crate) struct SymphoniaBackend {
+    media: Media,
     format: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
     track_id: u32,
@@ -57,6 +59,10 @@ pub(crate) struct SymphoniaBackend {
     output_frame_pos: u64,
     /// `true` once the source stream is exhausted.
     eof: bool,
+    /// The reader ran into the end of the file, or a seek sent it there. An MP4 reader has to be
+    /// opened again after that, see [`reposition`](Self::reposition).
+    spent: bool,
+    looping: bool,
 
     /// Track timestamp the last seek asked for. Decoded frames before it are dropped,
     /// cleared once a packet reaches it.
@@ -70,21 +76,7 @@ impl SymphoniaBackend {
         target_channels: u32,
     ) -> Result<Self> {
         let media = media.into();
-        let mss = MediaSourceStream::new(media.source()?, Default::default());
-
-        let mut hint = Hint::new();
-        if let Some(ext) = media.extension() {
-            hint.with_extension(ext);
-        }
-
-        let mut format = symphonia::default::get_probe()
-            .probe(
-                &hint,
-                mss,
-                FormatOptions::default(),
-                MetadataOptions::default(),
-            )
-            .map_err(map_sym_err_open)?;
+        let mut format = probe(&media)?;
 
         let no_track =
             || AudioError::DecoderUnsupported(format!("{media}: no decodable audio track"));
@@ -166,6 +158,7 @@ impl SymphoniaBackend {
         };
 
         let mut this = Self {
+            media,
             format,
             decoder,
             track_id,
@@ -182,6 +175,8 @@ impl SymphoniaBackend {
             residual_pos: 0,
             output_frame_pos: 0,
             eof: peeked.is_none(),
+            spent: peeked.is_none(),
+            looping: false,
             seek_ts: None,
         };
 
@@ -211,7 +206,8 @@ impl SymphoniaBackend {
             let Some(packet) =
                 next_track_packet(self.format.as_mut(), self.decoder.as_mut(), self.track_id)?
             else {
-                return Ok(drain_tail(self.resampler.as_mut(), &mut self.residual));
+                self.spent = true;
+                return Ok(self.drain_tail());
             };
 
             // pts belongs to the first decoded frame, the decoder trims `trim_start` off it.
@@ -225,7 +221,7 @@ impl SymphoniaBackend {
                 // Decode errors on a single packet are recoverable: skip it.
                 Err(SymError::DecodeError(_)) => continue,
                 Err(SymError::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
-                    return Ok(drain_tail(self.resampler.as_mut(), &mut self.residual));
+                    return Ok(self.drain_tail());
                 }
                 Err(e) => return Err(map_sym_err_read(e)),
             };
@@ -260,6 +256,56 @@ impl SymphoniaBackend {
         }
 
         Ok(false)
+    }
+
+    /// End of stream: pushes whatever the resampler still holds onto `residual`, unless a loop
+    /// carries it into the next round. Returns `true` when that left nothing to play.
+    fn drain_tail(&mut self) -> bool {
+        if let Some(rs) = self.resampler.as_mut().filter(|_| !self.looping) {
+            rs.flush(&mut self.residual);
+        }
+        self.residual.is_empty()
+    }
+
+    /// Moves the reader to `frame_position` and drops what was decoded before; the resampler is
+    /// the caller's business.
+    ///
+    /// Symphonia's MP4 reader (0.6.1) gives no more packets once it has been at the end, wherever
+    /// it is seeked: "no atom pending read". A fresh one does.
+    fn reposition(&mut self, frame_position: u64) -> Result<()> {
+        let seconds = frame_position as f64 / self.output_rate as f64;
+        let time = Time::try_from_secs_f64(seconds).ok_or_else(|| {
+            AudioError::DecoderSeek(format!("frame {frame_position} is out of range"))
+        })?;
+
+        if self.spent && self.format.format_info().format == FORMAT_ID_ISOMP4 {
+            self.format = probe(&self.media)?;
+        }
+
+        // Only a seek that went through leaves it fit to read on
+        self.spent = true;
+        let seeked = self
+            .format
+            .seek(
+                SeekMode::Accurate,
+                SeekTo::Time {
+                    time,
+                    track_id: Some(self.track_id),
+                },
+            )
+            .map_err(map_sym_err_seek)?;
+
+        // The reader lands on a packet at or before the target (MP3 even backs up a few
+        // for the bit reservoir); `refill_residual` drops the frames up to `required_ts`.
+        self.seek_ts = Some(seeked.required_ts.get());
+
+        self.decoder.reset();
+        self.residual.clear();
+        self.residual_pos = 0;
+        self.output_frame_pos = frame_position;
+        self.eof = false;
+        self.spent = false;
+        Ok(())
     }
 }
 
@@ -309,36 +355,39 @@ impl AudioDecoderBackend for SymphoniaBackend {
     }
 
     fn seek(&mut self, frame_position: u64) -> Result<()> {
-        let seconds = frame_position as f64 / self.output_rate as f64;
-        let time = Time::try_from_secs_f64(seconds).ok_or_else(|| {
-            AudioError::DecoderSeek(format!("frame {frame_position} is out of range"))
-        })?;
-
-        let seeked = self
-            .format
-            .seek(
-                SeekMode::Accurate,
-                SeekTo::Time {
-                    time,
-                    track_id: Some(self.track_id),
-                },
-            )
-            .map_err(map_sym_err_seek)?;
-
-        // The reader lands on a packet at or before the target (MP3 even backs up a few
-        // for the bit reservoir); `refill_residual` drops the frames up to `required_ts`.
-        self.seek_ts = Some(seeked.required_ts.get());
-
-        self.decoder.reset();
+        self.reposition(frame_position)?;
         if let Some(rs) = self.resampler.as_mut() {
             rs.reset();
         }
-        self.residual.clear();
-        self.residual_pos = 0;
-        self.output_frame_pos = frame_position;
-        self.eof = false;
         Ok(())
     }
+
+    fn set_looping(&mut self, looping: bool) {
+        self.looping = looping;
+    }
+
+    fn rewind(&mut self) -> Result<u64> {
+        self.reposition(0)?;
+        Ok(self.resampler.as_ref().map_or(0, |rs| rs.held_frames()))
+    }
+}
+
+fn probe(media: &Media) -> Result<Box<dyn FormatReader>> {
+    let mss = MediaSourceStream::new(media.source()?, Default::default());
+
+    let mut hint = Hint::new();
+    if let Some(ext) = media.extension() {
+        hint.with_extension(ext);
+    }
+
+    symphonia::default::get_probe()
+        .probe(
+            &hint,
+            mss,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .map_err(map_sym_err_open)
 }
 
 /// Next packet of `track_id`, `None` once the stream ends. A truncated tail
@@ -390,15 +439,6 @@ fn peek_first_packet(
 fn copy_interleaved(decoded: &GenericAudioBufferRef<'_>, out: &mut Vec<f32>) {
     out.resize(decoded.samples_interleaved(), 0.0);
     decoded.copy_to_slice_interleaved(out.as_mut_slice());
-}
-
-/// End of stream: pushes whatever the resampler still holds onto `residual`.
-/// Returns `true` when that left nothing to play.
-fn drain_tail(resampler: Option<&mut StreamResampler>, residual: &mut Vec<f32>) -> bool {
-    if let Some(rs) = resampler {
-        rs.flush(residual);
-    }
-    residual.is_empty()
 }
 
 /// Track timestamp ticks to source frames. Audio containers mostly tick at

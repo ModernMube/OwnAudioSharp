@@ -1037,9 +1037,9 @@ mod track_source {
 mod file_source {
     use ownaudio_ffi::error_code::OwnAudioErrorCode;
     use ownaudio_ffi::ffi_file_source::{
-        ownaudio_v1_file_source_destroy, ownaudio_v1_file_source_is_finished,
-        ownaudio_v1_file_source_seek, ownaudio_v1_file_source_set_loop,
-        ownaudio_v1_track_open_file,
+        ownaudio_v1_file_source_destroy, ownaudio_v1_file_source_get_round_frames,
+        ownaudio_v1_file_source_is_finished, ownaudio_v1_file_source_seek,
+        ownaudio_v1_file_source_set_loop, ownaudio_v1_track_open_file,
     };
     use ownaudio_ffi::ffi_source::ownaudio_v1_track_clear_source;
     use ownaudio_ffi::ffi_track::{
@@ -1213,6 +1213,17 @@ mod file_source {
                 OwnAudioErrorCode::Success as i32
             );
             assert_eq!(finished, 0);
+
+            let mut round: u64 = 9;
+            assert_eq!(
+                ownaudio_v1_file_source_get_round_frames(source, &mut round),
+                OwnAudioErrorCode::Success as i32
+            );
+            assert_eq!(round, 0, "no round is over yet");
+            assert_eq!(
+                ownaudio_v1_file_source_get_round_frames(source, std::ptr::null_mut()),
+                OwnAudioErrorCode::NullPointer as i32
+            );
 
             assert_eq!(
                 ownaudio_v1_file_source_set_loop(source, 1),

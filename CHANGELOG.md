@@ -35,6 +35,13 @@ Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com
 
 ### Fixed
 
+- **A looping `FileSource` has no gap between its rounds.** There was a hole of 3 to 20 ms at each one,
+  and `Position` counted it, so it got ahead of the sound. The silence some encoders leave at the ends
+  of an M4A or MP3 file is still there; use WAV or FLAC for a seamless loop.
+- An M4A file can be played again after its end. It stayed silent after a `Seek` or `Play`, and a
+  looping one from its second round on.
+- A `Seek` in a file with another sample rate than the engine's always lands on the same place. It could
+  be up to 13 ms off, depending on where the file had been, with a little of that mixed into the start.
 - **A source starts where its `Position` says.** A `SampleSource` sought before `AddSource`, and a file
   or a group added to a mixer that stood further on, told the right position but played from the
   beginning. A track that ended before that point stays silent.

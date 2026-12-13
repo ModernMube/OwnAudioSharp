@@ -466,6 +466,20 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     }
 
     /// <summary>
+    /// The same folded into the file, by the length the native side measured on the last round.
+    /// </summary>
+    private double _loopPosition
+    {
+        get
+        {
+            double _round = RustFileTrack?.RoundSeconds ?? 0.0;
+            if (_round <= 0.0) _round = Duration;
+
+            return Math.Min(_rustNativePosition % _round, Duration);
+        }
+    }
+
+    /// <summary>
     /// Project (wall clock) position, this feeds the shared MasterClock so a stretched
     /// track does not run the clock at content rate.
     /// </summary>

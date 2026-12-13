@@ -1380,6 +1380,26 @@ int32_t ownaudio_v1_file_source_is_finished(struct OwnAudioFileSourceHandle *sou
                                             uint8_t *out_finished);
 
 /**
+ * Writes the length of one round of the loop in output frames to `*out_frames`, as the audio
+ * thread measured it on the last one; `0` until the first round is over.
+ *
+ * The stream info has the same length in whole milliseconds only. Folding a running position with
+ * that drifts by the rest in every round.
+ *
+ * - `source` — valid handle from `ownaudio_v1_track_open_file`.
+ * - `out_frames` — receives the frame count on success.
+ *
+ * Returns `OwnAudioErrorCode::Success` (0) on success.
+ *
+ * # Safety
+ * - `source` must be a live handle from `ownaudio_v1_track_open_file` that has not been destroyed.
+ * - `out_frames` must point to a writable `u64`.
+ * - Null pointers are rejected with an error code rather than dereferenced.
+ */
+int32_t ownaudio_v1_file_source_get_round_frames(struct OwnAudioFileSourceHandle *source,
+                                                 uint64_t *out_frames);
+
+/**
  * Requests a seek to `frame_position` (output frames) on a file source.
  *
  * Non-blocking: the native prefetch thread repositions the decoder on its next

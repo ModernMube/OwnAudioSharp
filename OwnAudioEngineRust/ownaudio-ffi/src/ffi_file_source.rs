@@ -275,6 +275,46 @@ pub unsafe extern "C" fn ownaudio_v1_file_source_is_finished(
     crate::error_code::finish_catch_unwind(result)
 }
 
+/// Writes the length of one round of the loop in output frames to `*out_frames`, as the audio
+/// thread measured it on the last one; `0` until the first round is over.
+///
+/// The stream info has the same length in whole milliseconds only. Folding a running position with
+/// that drifts by the rest in every round.
+///
+/// - `source` — valid handle from `ownaudio_v1_track_open_file`.
+/// - `out_frames` — receives the frame count on success.
+///
+/// Returns `OwnAudioErrorCode::Success` (0) on success.
+///
+/// # Safety
+/// - `source` must be a live handle from `ownaudio_v1_track_open_file` that has not been destroyed.
+/// - `out_frames` must point to a writable `u64`.
+/// - Null pointers are rejected with an error code rather than dereferenced.
+#[no_mangle]
+pub unsafe extern "C" fn ownaudio_v1_file_source_get_round_frames(
+    source: *mut OwnAudioFileSourceHandle,
+    out_frames: *mut u64,
+) -> i32 {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if out_frames.is_null() {
+            return OwnAudioErrorCode::NullPointer as i32;
+        }
+
+        let wrapper = match unsafe { file_source_from_ptr(source) } {
+            Some(w) => w,
+            None => return OwnAudioErrorCode::InvalidHandle as i32,
+        };
+
+        unsafe {
+            *out_frames = wrapper.control.round_frames();
+        }
+
+        OwnAudioErrorCode::Success as i32
+    }));
+
+    crate::error_code::finish_catch_unwind(result)
+}
+
 /// Requests a seek to `frame_position` (output frames) on a file source.
 ///
 /// Non-blocking: the native prefetch thread repositions the decoder on its next
