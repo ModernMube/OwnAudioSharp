@@ -16,8 +16,8 @@ namespace Ownaudio.OwnaudioNET.Tests.Sources;
 /// </summary>
 /// <remarks>
 /// The tests build the standalone backend and assert control state on the native track without
-/// opening an output device, so they are hardware-free. Rendered <see cref="FileSource.Position"/>
-/// growth is not asserted because no output stream renders the track here; only the seek base is.
+/// opening an output device, so they are hardware-free. Nothing renders the track here, so
+/// <see cref="FileSource.Position"/> only moves with what the test itself reads.
 /// </remarks>
 [Collection("RustNativeChain")]
 public sealed class FileSourceRustNativeControlTests : IDisposable
@@ -153,6 +153,27 @@ public sealed class FileSourceRustNativeControlTests : IDisposable
 
         ok.Should().BeTrue();
         source.Position.Should().BeApproximately(1.5, 0.05);
+    }
+
+    /// <summary>
+    /// Play builds a native track that no mixer ever renders, the position used to stick to it.
+    /// </summary>
+    [Fact]
+    public void Position_FollowsReadSamples_WithoutAMixer()
+    {
+        using var source = new FileSource(_wavPath);
+        var buffer = new float[4800 * Channels];
+        source.Play();
+
+        source.ReadSamples(buffer, 4800).Should().Be(4800);
+        source.Position.Should().BeApproximately(0.1, 1e-6);
+
+        source.Seek(1.5).Should().BeTrue();
+        source.ReadSamples(buffer, 4800).Should().Be(4800);
+        source.Position.Should().BeApproximately(1.6, 1e-6);
+
+        source.Stop();
+        source.Position.Should().Be(0.0);
     }
 
     /// <summary>

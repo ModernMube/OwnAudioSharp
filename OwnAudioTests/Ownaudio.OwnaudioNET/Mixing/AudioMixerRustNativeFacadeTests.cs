@@ -79,6 +79,29 @@ public sealed class AudioMixerRustNativeFacadeTests : IDisposable
     }
 
     /// <summary>
+    /// Under a mock engine the native track never moves, so a position other than zero could only
+    /// come from what was read before the mixer took the source over.
+    /// </summary>
+    [Fact]
+    public void FileSourcePosition_IsTheNativeTracks_OnceInAMixer()
+    {
+        using var mixer = new AudioMixer(_engine, MixerBufferFrames);
+        using var source = new FileSource(_wavPath);
+        source.Play();
+        source.ReadSamples(new float[2400 * Channels], 2400);
+        source.Position.Should().BeGreaterThan(0.0);
+
+        mixer.AddSource(source);
+        source.Position.Should().Be(0.0);
+
+        source.Seek(0.5).Should().BeTrue();
+        source.Position.Should().BeApproximately(0.5, 1e-6);
+
+        mixer.RemoveSource(source.Id);
+        source.Position.Should().Be(0.0);
+    }
+
+    /// <summary>
     /// targetChannels 1 reaches the native decode, and the mono track gets both sides of the bus.
     /// </summary>
     [Fact]

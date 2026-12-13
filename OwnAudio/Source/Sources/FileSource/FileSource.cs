@@ -149,7 +149,7 @@ public partial class FileSource : BaseAudioSource, ISynchronizable, IMasterClock
     public override AudioStreamInfo StreamInfo => _streamInfo;
 
     /// <inheritdoc/>
-    public override double Position => RustTrack is not null
+    public override double Position => _inMixer
         ? _rustNativePosition
         : Interlocked.CompareExchange(ref _currentPosition, 0, 0);
 

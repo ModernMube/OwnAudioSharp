@@ -153,6 +153,14 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     }
 
     /// <summary>
+    /// A mixer renders us. The standalone backend doesn't count, nothing ever plays that one.
+    /// </summary>
+    private bool _inMixer
+    {
+        get { lock (_rustBackendLock) { return _rustBackendAttached; } }
+    }
+
+    /// <summary>
     /// Native file source or null.
     /// </summary>
     internal FileTrack? RustFileTrack
