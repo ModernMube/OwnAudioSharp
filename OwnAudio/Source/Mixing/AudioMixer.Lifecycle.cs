@@ -35,6 +35,7 @@ public sealed partial class AudioMixer
         _isRunning = true;
         _pauseEvent.Set();
 
+        _rewindStoppedClock();
         _startRustOutput();
         _openIdleOutput();
         _followNativeStart();
@@ -82,8 +83,8 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
-    /// Stops the mixer. Sources are stopped but stay registered. They rewind and the clock goes
-    /// with them, or the next Start would put the ones with a StartOffset where we stopped.
+    /// Stops the mixer. Sources are stopped but stay registered, and they rewind. The clock still
+    /// tells where we stopped, until the next Start or AddSource takes it back to zero as well.
     /// </summary>
     public void Stop()
     {
@@ -106,9 +107,25 @@ public sealed partial class AudioMixer
         }
 
         _isRunning = false;
-        Log.Info($"[Mixer] Stopped at {_masterClock.CurrentTimestamp:F3}s");
+        _stoppedAt = _masterClock.CurrentTimestamp;
+        Log.Info($"[Mixer] Stopped at {_stoppedAt:F3}s");
+    }
 
-        if (!_masterClock.IsNetworkControlled) _masterClock.SeekTo(0.0);
+    /// <summary>
+    /// Where the last Stop left the clock, null once something has moved on from there.
+    /// </summary>
+    private double? _stoppedAt;
+
+    /// <summary>
+    /// Takes the clock back to the sources Stop has rewound, or the ones with a StartOffset and the
+    /// new ones would go where we stopped. A clock somebody has moved since stays put.
+    /// </summary>
+    private void _rewindStoppedClock()
+    {
+        if (_stoppedAt == _masterClock.CurrentTimestamp && !_masterClock.IsNetworkControlled)
+            _masterClock.SeekTo(0.0);
+
+        _stoppedAt = null;
     }
 
     /// <summary>
@@ -158,6 +175,7 @@ public sealed partial class AudioMixer
         _throwIfDisposed();
 
         if (positionInSeconds < 0) positionInSeconds = 0;
+        _stoppedAt = null;
 
         //No managed MixThread on the rust chain, so every native track has to be moved by hand
         if (_rustNative)
@@ -203,7 +221,8 @@ public sealed partial class AudioMixer
 
     /// <summary>
     /// Parks the clock at startPosition and kicks off every source that isn't playing yet.
-    /// Pair it with AddSourcePrepared + PreBuffer for a drift-free multitrack start.
+    /// Pair it with AddSourcePrepared + PreBuffer for a drift-free multitrack start. Zero leaves
+    /// the tracks where they stand, so a Seek ahead of it holds.
     /// </summary>
     /// <param name="startPosition"></param>
     public void StartPreparedSources(double startPosition = 0.0)
@@ -233,8 +252,9 @@ public sealed partial class AudioMixer
 
     private void _startPrepared(double startPosition)
     {
+        _stoppedAt = null;
         _masterClock.SeekTo(startPosition);
-        _alignPreparedSources();
+        if (startPosition > 0.0) _alignPreparedSources();
         if (_rustNative) lock (_rustSessionLock) { _rustSession?.ArmResumeGate(); }
 
         int _started = 0;

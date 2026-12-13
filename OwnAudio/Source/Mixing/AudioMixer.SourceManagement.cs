@@ -144,6 +144,8 @@ public sealed partial class AudioMixer
     /// <param name="source"></param>
     private void _attachOrForget(IAudioSource source)
     {
+        _rewindStoppedClock();
+
         if (source is IMasterClockSource clockSource)
             clockSource.AttachToClock(_masterClock);
 

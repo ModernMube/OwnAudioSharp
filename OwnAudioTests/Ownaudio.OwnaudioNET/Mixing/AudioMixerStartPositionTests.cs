@@ -163,19 +163,56 @@ public sealed class AudioMixerStartPositionTests : IDisposable
         _enteredAt(lateTap).Should().BeApproximately(0.0, Tolerance);
     }
 
+    /// <summary>
+    /// Old code reads the clock after a Stop to go on from there later, so it has to stay readable.
+    /// </summary>
     [Fact]
-    public void Stop_TakesTheClockBackToo()
+    public void AfterAStop_TheClockHoldsUntilTheNextStartOrAdd()
     {
         using var engine = AudioEngineFactory.CreateMockEngine(_config);
         using var mixer = new AudioMixer(engine, 512);
-        using var source = new SampleSource(_ramp, _config);
-        mixer.AddSource(source);
+
+        void stopAt2()
+        {
+            mixer.Start();
+            mixer.Seek(2.0);
+            mixer.Stop();
+            mixer.MasterClock.CurrentTimestamp.Should().Be(2.0);
+        }
+
+        stopAt2();
         mixer.Start();
-        mixer.Seek(2.0);
-
-        mixer.Stop();
-
         mixer.MasterClock.CurrentTimestamp.Should().Be(0.0);
+
+        stopAt2();
+        var late = _file();
+        mixer.AddSource(late);
+        late.Position.Should().Be(0.0);
+
+        stopAt2();
+        mixer.Seek(mixer.MasterClock.CurrentTimestamp);
+        mixer.Start();
+        mixer.MasterClock.CurrentTimestamp.Should().Be(2.0, "that one was asked for");
+    }
+
+    /// <summary>
+    /// Seek, then StartPreparedSources() without a position: it has always gone from the seek.
+    /// </summary>
+    [Fact]
+    public void APreparedStartWithoutAPosition_KeepsTheSeek()
+    {
+        using var engine = AudioEngineFactory.CreateMockEngine(_config);
+        using var mixer = new AudioMixer(engine, 512);
+        var file = _file();
+        var group = _group();
+        mixer.AddSourcePrepared(file);
+        mixer.AddSourcePrepared(group);
+
+        mixer.Seek(1.0);
+        mixer.StartPreparedSources();
+
+        file.Position.Should().Be(1.0);
+        group.Position.Should().Be(1.0);
     }
 
     /// <summary>
