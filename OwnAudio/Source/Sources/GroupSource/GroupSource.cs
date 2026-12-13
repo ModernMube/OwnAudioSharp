@@ -316,8 +316,8 @@ public sealed partial class GroupSource : BaseAudioSource, IMasterClockSource, I
         DetachFromClock();
         _masterClock = clock;
 
-        double _target = _masterClock.CurrentTimestamp - _startOffset;
-        if (!(_target > 0 && Seek(_target))) Seek(0);
+        double _local = Math.Max(0.0, _masterClock.CurrentTimestamp - _startOffset);
+        Seek(Math.Min(_local * _tempo, Duration));
     }
 
     /// <inheritdoc/>

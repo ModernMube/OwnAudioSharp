@@ -134,6 +134,7 @@ public sealed partial class SampleSource : IRustNativeChainSource
 
     /// <summary>
     /// Attaches us to a track living in a mixer's shared session. We reference but don't own it, so we won't dispose it.
+    /// A Seek from before the mixer is done over on it.
     /// </summary>
     /// <param name="track"></param>
     /// <param name="memoryTrack"></param>
@@ -156,6 +157,7 @@ public sealed partial class SampleSource : IRustNativeChainSource
             _rustMemoryTrack = memoryTrack;
             _rustBackendAttached = true;
             _applyControlState();
+            if (_rustPositionBase > 0.0) _rustSeek(_rustPositionBase);
 
             if (State == AudioState.Playing) _rustTrack.Play();
         }

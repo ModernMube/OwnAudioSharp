@@ -147,9 +147,23 @@ public sealed partial class AudioMixer
 
         lock (_rustSessionLock)
         {
-            try { _applyRustStartOffset(_fs, _masterClock.CurrentTimestamp); }
+            try { _applyRustStartOffset(_fs, _masterClock.CurrentTimestamp, _rustPreRollFrames); }
             catch (Exception ex) { Log.Error($"[Mixer] Hot-swapped source '{_fs.Id}' could not be put on the clock", ex); }
         }
+    }
+
+    /// <summary>
+    /// Puts every track on the clock ahead of a prepared start. Not when one is playing already,
+    /// the clock is that one's then.
+    /// </summary>
+    private void _alignPreparedSources()
+    {
+        IAudioSource[] _all = _sources.Values.ToArray();
+
+        foreach (IAudioSource source in _all)
+            if (_resolve<IRustClockedSource>(source)?.State == AudioState.Playing) return;
+
+        foreach (IAudioSource source in _all) AlignRustSourceToClock(source);
     }
 
     /// <summary>

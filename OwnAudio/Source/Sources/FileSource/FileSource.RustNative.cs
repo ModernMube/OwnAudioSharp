@@ -230,7 +230,8 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
 
     /// <summary>
     /// Attaches this source to a track living in a mixer's shared session, the source
-    /// references but never disposes it.
+    /// references but never disposes it. AttachToClock has already seeked us by now, the new
+    /// track has to go there too.
     /// </summary>
     /// <param name="track"></param>
     /// <param name="fileTrack"></param>
@@ -255,6 +256,7 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
             _rustFileTrack = fileTrack;
             _rustBackendAttached = true;
             _applyControlStateToTrack();
+            if (_rustPositionBaseSeconds > 0.0) _rustNativeSeek(_rustPositionBaseSeconds);
 
             //We keep it audible if the source was already playing before attach
             if (State == AudioState.Playing) _rustTrack.Play();

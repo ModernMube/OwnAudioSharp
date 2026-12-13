@@ -24,17 +24,9 @@ public partial class FileSource
 
         _masterClock = clock;
 
-        double _target = _masterClock.CurrentTimestamp - _startOffset;
-
-        if (_target > 0 && Seek(_target))
-        {
-            _trackLocalTime = _target;
-        }
-        else
-        {
-            Seek(0);
-            _trackLocalTime = 0.0;
-        }
+        //The clock runs in wall time, Seek wants content
+        _trackLocalTime = Math.Max(0.0, _masterClock.CurrentTimestamp - _startOffset);
+        Seek(Math.Min(_trackLocalTime * _tempo, Duration));
 
         IsSynchronized = true;
     }

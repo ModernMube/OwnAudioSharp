@@ -82,7 +82,8 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
-    /// Stops the mixer. Sources are stopped but stay registered.
+    /// Stops the mixer. Sources are stopped but stay registered. They rewind and the clock goes
+    /// with them, or the next Start would put the ones with a StartOffset where we stopped.
     /// </summary>
     public void Stop()
     {
@@ -106,6 +107,8 @@ public sealed partial class AudioMixer
 
         _isRunning = false;
         Log.Info($"[Mixer] Stopped at {_masterClock.CurrentTimestamp:F3}s");
+
+        if (!_masterClock.IsNetworkControlled) _masterClock.SeekTo(0.0);
     }
 
     /// <summary>
@@ -231,6 +234,7 @@ public sealed partial class AudioMixer
     private void _startPrepared(double startPosition)
     {
         _masterClock.SeekTo(startPosition);
+        _alignPreparedSources();
         if (_rustNative) lock (_rustSessionLock) { _rustSession?.ArmResumeGate(); }
 
         int _started = 0;

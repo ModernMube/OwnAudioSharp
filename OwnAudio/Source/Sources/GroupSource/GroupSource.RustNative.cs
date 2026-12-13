@@ -145,7 +145,7 @@ public sealed partial class GroupSource : IRustNativeChainSource
 
     /// <summary>
     /// Attaches this source to a group living in a mixer's shared session, which we reference
-    /// but never dispose. Every clip goes onto it.
+    /// but never dispose. Every clip goes onto it, and it goes where AttachToClock put us.
     /// </summary>
     internal void AttachRustTrack(GroupTrack groupTrack)
     {
@@ -164,6 +164,7 @@ public sealed partial class GroupSource : IRustNativeChainSource
 
             _bindGroupTrack(groupTrack);
             _rustBackendAttached = true;
+            if (_rustPositionBaseSeconds > 0.0) _rustNativeSeek(_rustPositionBaseSeconds);
 
             //We keep it audible if the source was already playing before attach
             if (State == AudioState.Playing) _rustTrack!.Play();
