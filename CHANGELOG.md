@@ -3,7 +3,7 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
-## 4.0.14-preview.7 — unreleased
+## 4.0.14-preview.7 — 2026-12-13
 
 ### Added
 
