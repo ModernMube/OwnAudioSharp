@@ -255,4 +255,27 @@ public sealed class AudioMixerRustNativeSampleSourceTests : IDisposable
 
         mixer.RustSession!.Tracks.Count.Should().Be(0);
     }
+
+    /// <summary>
+    /// Under a mock engine the native track never moves, so a position other than zero could only
+    /// come from what was read before the mixer took the source over.
+    /// </summary>
+    [Fact]
+    public void Position_IsTheNativeTracks_OnceInAMixer()
+    {
+        using var mixer = new AudioMixer(_engine, MixerBufferFrames);
+        using var source = CreateSampleSource(SampleRate);
+        source.Play();
+        source.ReadSamples(new float[4800], 2400);
+        source.Position.Should().BeGreaterThan(0.0);
+
+        mixer.AddSource(source);
+        source.Position.Should().Be(0.0);
+
+        source.Seek(0.5).Should().BeTrue();
+        source.Position.Should().Be(0.5);
+
+        mixer.RemoveSource(source.Id);
+        source.Position.Should().Be(0.0);
+    }
 }

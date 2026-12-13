@@ -182,23 +182,55 @@ public class SampleSourceTests : IDisposable
         _source.IsEndOfStream.Should().BeFalse(); // Should not end when looping
     }
 
-    [Fact(Skip = "Known bug: without a mixer Position reads the native track, which ReadSamples never moves")]
-    public void Position_ShouldTrackPlaybackPosition()
+    /// <summary>
+    /// Half a second of stereo where every sample says which frame it sits in.
+    /// </summary>
+    private SampleSource _numberedFrames() =>
+        new SampleSource(Enumerable.Range(0, 48000).Select(i => (float)(i / 2)).ToArray(), _testConfig);
+
+    private static float _nextFrame(SampleSource source)
     {
-        // Arrange
-        var samples = new float[48000]; // 0.5 seconds at 48kHz stereo
-        _source = new SampleSource(samples, _testConfig);
+        var _frame = new float[2];
+        source.ReadSamples(_frame, 1);
+        return _frame[0];
+    }
+
+    [Fact]
+    public void Position_FollowsReadSamples()
+    {
+        _source = _numberedFrames();
         _source.Play();
 
-        var buffer = new float[2400]; // 0.025 seconds
+        _source.ReadSamples(new float[2400], 1200);
 
-        // Act
-        _source.ReadSamples(buffer, 1200);
-        var position = _source.Position;
+        _source.Position.Should().BeApproximately(0.025, 1e-9);
+    }
 
-        // Assert
-        position.Should().BeGreaterThan(0.0);
-        position.Should().BeLessThanOrEqualTo(_source.Duration);
+    [Fact]
+    public void Seek_MovesWhereReadSamplesReads()
+    {
+        _source = _numberedFrames();
+        _source.Play();
+        _source.ReadSamples(new float[200], 100);
+
+        _source.Seek(0.25).Should().BeTrue();
+
+        _source.Position.Should().BeApproximately(0.25, 1e-9);
+        _nextFrame(_source).Should().Be(12000);
+    }
+
+    [Fact]
+    public void Stop_RewindsReadSamples()
+    {
+        _source = _numberedFrames();
+        _source.Play();
+        _source.ReadSamples(new float[200], 100);
+
+        _source.Stop();
+        _source.Position.Should().Be(0.0);
+
+        _source.Play();
+        _nextFrame(_source).Should().Be(0);
     }
 
     [Fact]

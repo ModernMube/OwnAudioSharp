@@ -66,6 +66,14 @@ public sealed partial class SampleSource : IRustNativeChainSource
     }
 
     /// <summary>
+    /// A mixer renders us. The standalone backend doesn't count, nothing ever plays that one.
+    /// </summary>
+    private bool _inMixer
+    {
+        get { lock (_rustBackendLock) return _rustBackendAttached; }
+    }
+
+    /// <summary>
     /// The native memory source driving our track, null on legacy or before build.
     /// </summary>
     internal MemoryTrack? RustMemoryTrack
@@ -168,6 +176,8 @@ public sealed partial class SampleSource : IRustNativeChainSource
             _rustBackendAttached = false;
             _rustPositionBase = 0.0;
         }
+
+        lock (_dataLock) _readPosition = 0;
     }
 
     /// <summary>

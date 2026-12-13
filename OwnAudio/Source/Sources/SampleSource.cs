@@ -33,13 +33,14 @@ public sealed partial class SampleSource : BaseAudioSource
         duration: TimeSpan.FromSeconds(_duration));
 
     /// <summary>
-    /// Playback pos in seconds. Native path asks the rust track.
+    /// Playback pos in seconds. In a mixer the native track knows it, on our own it's where
+    /// ReadSamples got to.
     /// </summary>
     public override double Position
     {
         get
         {
-            if (_rustNative) return _rustPosition;
+            if (_inMixer) return _rustPosition;
 
             lock (_dataLock)
             {
@@ -220,26 +221,28 @@ public sealed partial class SampleSource : BaseAudioSource
     }
 
     /// <summary>
-    /// Jumps to positionInSeconds. Native path hands off to the rust track.
+    /// Jumps to positionInSeconds, false when it's outside the buffer. Moves the native track, and
+    /// the ReadSamples cursor too unless a mixer plays us.
     /// </summary>
-    /// <param name="positionInSeconds"></param>
-    /// <returns></returns>
     public override bool Seek(double positionInSeconds)
     {
         ThrowIfDisposed();
 
         if (positionInSeconds < 0 || positionInSeconds > Duration) return false;
 
-        if (_rustNative) return _rustSeek(positionInSeconds);
-
-        lock (_dataLock)
+        if (!_inMixer)
         {
-            if (_sampleData == null) return false;
+            lock (_dataLock)
+            {
+                //Dispose drops the buffer first, then Stop still rewinds
+                if (_sampleData == null) return false;
 
-            long _targetFrame = (long)(positionInSeconds * _config.SampleRate);
-            _readPosition = Math.Clamp((int)(_targetFrame * _config.Channels), 0, _sampleData.Length);
-            return true;
+                long _targetFrame = (long)(positionInSeconds * _config.SampleRate);
+                _readPosition = (int)Math.Clamp(_targetFrame * _config.Channels, 0, _sampleData.Length);
+            }
         }
+
+        return !_rustNative || _rustSeek(positionInSeconds);
     }
 
     /// <inheritdoc/>
@@ -266,6 +269,8 @@ public sealed partial class SampleSource : BaseAudioSource
     public override void Stop()
     {
         ThrowIfDisposed();
+
+        lock (_dataLock) _readPosition = 0;
 
         if (_rustNative) { _rustStop(); return; }
 
