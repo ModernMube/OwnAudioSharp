@@ -49,17 +49,12 @@ public sealed class CorpusEvaluationTests
 
     /// <summary>
     /// Evaluates every annotated song of the configured corpus and reports WCSR scores.
-    /// Without the environment variable the test is a no-op, so CI stays unaffected.
+    /// Skipped without the environment variable, so CI stays unaffected.
     /// </summary>
-    [Fact]
+    [CorpusFact]
     public void EvaluateCorpus_WhenConfigured()
     {
-        string? corpusDirectory = Environment.GetEnvironmentVariable(CorpusVariable);
-        if (string.IsNullOrEmpty(corpusDirectory) || !Directory.Exists(corpusDirectory))
-        {
-            _output.WriteLine($"{CorpusVariable} not set or missing; corpus evaluation skipped.");
-            return;
-        }
+        string corpusDirectory = Environment.GetEnvironmentVariable(CorpusVariable)!;
 
         var report = new StringBuilder();
         report.AppendLine($"WCSR corpus evaluation — {DateTime.Now:yyyy-MM-dd HH:mm}");
@@ -92,11 +87,7 @@ public sealed class CorpusEvaluationTests
                 $"{majMin.Score,8:P1} {sevenths.Score,9:P1} {majMin.ScoredDuration,9:F1}");
         }
 
-        if (evaluatedCount == 0)
-        {
-            _output.WriteLine("No audio+.lab pairs found in the corpus directory.");
-            return;
-        }
+        evaluatedCount.Should().BeGreaterThan(0, "the corpus directory has to hold audio+.lab pairs");
 
         float aggregateMajMin = totalScoredMajMin > 0f ? totalMatchedMajMin / totalScoredMajMin : 0f;
         float aggregateSevenths = totalScoredSevenths > 0f ? totalMatchedSevenths / totalScoredSevenths : 0f;
@@ -134,5 +125,14 @@ public sealed class CorpusEvaluationTests
 
         paths.Sort(StringComparer.OrdinalIgnoreCase);
         return paths;
+    }
+
+    private sealed class CorpusFactAttribute : FactAttribute
+    {
+        public CorpusFactAttribute()
+        {
+            if (!Directory.Exists(Environment.GetEnvironmentVariable(CorpusVariable)))
+                Skip = $"{CorpusVariable} doesn't point to a corpus";
+        }
     }
 }

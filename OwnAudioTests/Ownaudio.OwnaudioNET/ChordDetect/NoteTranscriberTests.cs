@@ -5,60 +5,10 @@ using Xunit;
 namespace Ownaudio.OwnaudioNET.Tests.ChordDetect;
 
 /// <summary>
-/// The transcriber seam that lets MT3 replace BasicPitch without ChordDetect knowing.
-/// No model files and no audio hardware needed — that's the whole point of the interface.
+/// What the note transcribers promise ChordDetect: the BasicPitch rate and the labels on a note.
 /// </summary>
 public class NoteTranscriberTests
 {
-    /// <summary>
-    /// Hands back a canned note list and records what it was asked for.
-    /// </summary>
-    private sealed class FakeTranscriber : INoteTranscriber
-    {
-        private readonly List<Note> _notes;
-
-        public FakeTranscriber(int sampleRate, params Note[] notes)
-        {
-            PreferredSampleRate = sampleRate;
-            _notes = new List<Note>(notes);
-        }
-
-        public int PreferredSampleRate { get; }
-
-        public int SeenSampleRate { get; private set; }
-
-        public double LastProgress { get; private set; }
-
-        public IReadOnlyList<Note> Transcribe(float[] samples, int sampleRate, Action<double>? progress = null)
-        {
-            SeenSampleRate = sampleRate;
-            progress?.Invoke(1.0);
-            LastProgress = 1.0;
-            return _notes;
-        }
-    }
-
-    [Fact]
-    public void Transcriber_gets_the_rate_it_asked_for()
-    {
-        var fake = new FakeTranscriber(16000);
-
-        fake.Transcribe(new float[16000], fake.PreferredSampleRate);
-
-        fake.SeenSampleRate.Should().Be(16000);
-    }
-
-    [Fact]
-    public void Progress_callback_is_forwarded()
-    {
-        var fake = new FakeTranscriber(22050);
-        double seen = 0;
-
-        fake.Transcribe(new float[100], 22050, p => seen = p);
-
-        seen.Should().Be(1.0);
-    }
-
     [Fact]
     public void BasicPitch_transcriber_still_runs_at_22050()
     {

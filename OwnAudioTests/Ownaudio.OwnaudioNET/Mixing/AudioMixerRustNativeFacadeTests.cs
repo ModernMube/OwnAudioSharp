@@ -299,25 +299,6 @@ public sealed class AudioMixerRustNativeFacadeTests : IDisposable
     }
 
     /// <summary>
-    /// In legacy mode the mixer never creates a session and reports non-Rust-native.
-    /// </summary>
-    [Fact]
-    public void LegacyMixer_HasNoSession()
-    {
-        RustNativeChain.Override = false;
-
-        using var mixer = new AudioMixer(_engine, MixerBufferFrames);
-        var legacyConfig = new AudioConfig { SampleRate = SampleRate, Channels = Channels, BufferSize = MixerBufferFrames };
-        using var legacyEngine = AudioEngineFactory.CreateMockEngine(legacyConfig);
-
-        mixer.IsRustNative.Should().BeFalse();
-
-        mixer.AddSource(new FileSource(_wavPath)).Should().BeTrue();
-
-        mixer.RustSession.Should().BeNull();
-    }
-
-    /// <summary>
     /// No device, no load reading — and asking to reset one is not an error either.
     /// </summary>
     [Fact]

@@ -117,16 +117,6 @@ public class AudioEngineFactoryTests
     }
 
     [Fact]
-    public void IsNativeEngineAvailable_ShouldReturnBooleanValue()
-    {
-        // Arrange & Act
-        var isAvailable = AudioEngineFactory.IsNativeEngineAvailable();
-
-        // Assert
-        (isAvailable == true || isAvailable == false).Should().BeTrue();
-    }
-
-    [Fact]
     public void CreateMockEngine_MultipleInstances_ShouldNotInterfere()
     {
         // Arrange

@@ -24,11 +24,10 @@ public sealed class AudioMixerIdleOutputTests : IDisposable
 
     public void Dispose() => RustNativeChain.Override = _priorOverride;
 
-    [Fact]
+    [DeviceFact]
     public void EmptyStart_OpensAhead_OnLinuxOnly()
     {
-        if (_startedEngine() is not { } _engine) return;
-        using (_engine)
+        using (RustAudioEngine _engine = DeviceTest.StartEngine(Config))
         {
             _engine.CanLendOutput.Should().Be(OperatingSystem.IsLinux());
 
@@ -40,11 +39,10 @@ public sealed class AudioMixerIdleOutputTests : IDisposable
         }
     }
 
-    [Fact]
+    [DeviceFact]
     public void Push_TakesTheDeviceBackFromAnIdleMixer()
     {
-        if (_startedEngine() is not { } _engine) return;
-        using (_engine)
+        using (RustAudioEngine _engine = DeviceTest.StartEngine(Config))
         {
             using var mixer = new AudioMixer(_engine, 512);
             mixer.Start();
@@ -53,11 +51,10 @@ public sealed class AudioMixerIdleOutputTests : IDisposable
         }
     }
 
-    [Fact]
+    [DeviceFact]
     public void Push_StillPlays_AfterTheMixerIsGone()
     {
-        if (_startedEngine() is not { } _engine) return;
-        using (_engine)
+        using (RustAudioEngine _engine = DeviceTest.StartEngine(Config))
         {
             using (var mixer = new AudioMixer(_engine, 512))
             {
@@ -70,11 +67,10 @@ public sealed class AudioMixerIdleOutputTests : IDisposable
         }
     }
 
-    [Fact]
+    [DeviceFact]
     public void AppThatPushes_KeepsItsOutput_WhenAnEmptyMixerStarts()
     {
-        if (_startedEngine() is not { } _engine) return;
-        using (_engine)
+        using (RustAudioEngine _engine = DeviceTest.StartEngine(Config))
         {
             _engine.TrySend(new float[256]);
 
@@ -84,20 +80,5 @@ public sealed class AudioMixerIdleOutputTests : IDisposable
             _engine.OutputRingFrames.Should().BePositive("the push stream is the one with a ring");
             _engine.TrySend(new float[256]).Should().Be(256);
         }
-    }
-
-    private static RustAudioEngine? _startedEngine()
-    {
-        if (!AudioEngineFactory.IsNativeEngineAvailable()) return null;
-
-        try
-        {
-            if (AudioEngineFactory.CreateEngine(Config) is not RustAudioEngine _engine) return null;
-            if (_engine.Start() == 0) return _engine;
-            _engine.Dispose();
-        }
-        catch { }
-
-        return null;
     }
 }

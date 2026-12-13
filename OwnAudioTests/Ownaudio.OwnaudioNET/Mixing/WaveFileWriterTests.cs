@@ -10,28 +10,22 @@ namespace Ownaudio.OwnaudioNET.Tests.Mixing;
 
 /// <summary>
 /// WaveFileWriter: the header it lays down, the samples it streams, and the "bounce a source to
-/// WAV" loop the docs hand out — pinned to the legacy chain so ReadSamples decodes here rather
-/// than natively.
+/// WAV" loop the docs hand out.
 /// </summary>
 [Collection("RustNativeChain")]
 public class WaveFileWriterTests : IDisposable
 {
-    private readonly bool? _priorOverride;
     private readonly string _path;
     private readonly AudioConfig _config;
 
     public WaveFileWriterTests()
     {
-        _priorOverride = RustNativeChain.Override;
-        RustNativeChain.Override = false;
-
         _path = Path.Combine(Path.GetTempPath(), $"ownaudio-wav-{Guid.NewGuid():N}.wav");
         _config = new AudioConfig { SampleRate = 48000, Channels = 2, BufferSize = 512 };
     }
 
     public void Dispose()
     {
-        RustNativeChain.Override = _priorOverride;
         if (File.Exists(_path)) File.Delete(_path);
     }
 

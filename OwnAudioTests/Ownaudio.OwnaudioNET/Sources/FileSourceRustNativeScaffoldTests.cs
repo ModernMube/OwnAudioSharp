@@ -9,10 +9,8 @@ using Xunit;
 namespace Ownaudio.OwnaudioNET.Tests.Sources;
 
 /// <summary>
-/// D.2.b (plan 14 / WS2) tests for the <see cref="FileSource"/> Rust-native backend scaffold:
-/// the mode is captured from <see cref="RustNativeChain"/> at construction, a standalone source
-/// can lazily build (and idempotently reuse) a private single-track backend, and disposal tears
-/// the backend down. The legacy path stays inert (no backend) so its behavior is unchanged.
+/// The private single-track backend of a standalone <see cref="FileSource"/>: built lazily, reused
+/// on the next call, torn down with the source.
 /// </summary>
 /// <remarks>
 /// These tests exercise the native mixer/track via the loaded <c>ownaudio_ffi</c> library but
@@ -53,35 +51,6 @@ public sealed class FileSourceRustNativeScaffoldTests : IDisposable
         {
             // best-effort cleanup
         }
-    }
-
-    /// <summary>
-    /// With the chain disabled, the source reports legacy mode and never builds a backend.
-    /// </summary>
-    [Fact]
-    public void LegacyMode_ReportsDisabled_AndHasNoBackend()
-    {
-        RustNativeChain.Override = false;
-
-        using var source = new FileSource(_wavPath);
-
-        source.IsRustNativeChain.Should().BeFalse();
-        source.RustTrack.Should().BeNull();
-        Action ensure = () => source.EnsureStandaloneRustBackend();
-        ensure.Should().Throw<InvalidOperationException>();
-    }
-
-    /// <summary>
-    /// The mode is captured at construction and does not follow a later switch flip.
-    /// </summary>
-    [Fact]
-    public void Mode_IsCapturedAtConstruction()
-    {
-        RustNativeChain.Override = true;
-        using var source = new FileSource(_wavPath);
-        RustNativeChain.Override = false;
-
-        source.IsRustNativeChain.Should().BeTrue();
     }
 
     /// <summary>

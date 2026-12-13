@@ -57,14 +57,9 @@ public sealed class AudioMixerRustNativeEffectAudibilityTests : IDisposable
     /// A strong all-band equalizer cut inserted on the native master bus must audibly attenuate the
     /// rendered master output, proving the built-in effect is processed natively in the signal path.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void MasterEqualizerCut_AudiblyAttenuatesNativeMasterOutput()
     {
-        if (!AudioEngineFactory.IsNativeEngineAvailable())
-        {
-            return;
-        }
-
         var config = new AudioConfig
         {
             SampleRate = SampleRate,
@@ -74,15 +69,7 @@ public sealed class AudioMixerRustNativeEffectAudibilityTests : IDisposable
             EnableInput = false,
         };
 
-        IAudioEngine engine;
-        try
-        {
-            engine = AudioEngineFactory.CreateEngine(config);
-        }
-        catch
-        {
-            return;
-        }
+        IAudioEngine engine = AudioEngineFactory.CreateEngine(config);
 
         try
         {

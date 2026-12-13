@@ -8,15 +8,13 @@ using AudioEngineFactory = OwnaudioNET.Engine.AudioEngineFactory;
 namespace Ownaudio.OwnaudioNET.Tests.Mixing;
 
 /// <summary>
-/// Tests for the AudioMixer class. These exercise the legacy managed mix path (the mock engine
-/// and the <c>MixThread</c> peak metering), so the class pins the chain to legacy mode; the
-/// Rust-native facade has its own coverage in <c>AudioMixerRustNativeFacadeTests</c>.
+/// The mixer's public contract on a mock engine: guards, lifecycle, source list, volume clamp.
+/// What happens on the native side is in <c>AudioMixerRustNativeFacadeTests</c>.
 /// </summary>
 [Collection("RustNativeChain")]
 public class AudioMixerTests : IDisposable
 {
     private readonly AudioConfig _testConfig;
-    private readonly bool? _priorRustNativeOverride;
     private IAudioEngine? _engine;
     private AudioMixer? _mixer;
 
@@ -28,11 +26,6 @@ public class AudioMixerTests : IDisposable
             Channels = 2,
             BufferSize = 512
         };
-
-        // Pin the legacy managed mix path: these tests assert MixThread peak metering, which the
-        // Rust-native chain (default as of 4.0) bypasses.
-        _priorRustNativeOverride = global::OwnaudioNET.Engine.RustNativeChain.Override;
-        global::OwnaudioNET.Engine.RustNativeChain.Override = false;
     }
 
     public void Dispose()
@@ -40,7 +33,6 @@ public class AudioMixerTests : IDisposable
         _mixer?.Dispose();
         _engine?.Dispose();
         OwnaudioNet.Shutdown();
-        global::OwnaudioNET.Engine.RustNativeChain.Override = _priorRustNativeOverride;
     }
 
     [Fact]
@@ -202,55 +194,6 @@ public class AudioMixerTests : IDisposable
     }
 
     [Fact]
-    public void TotalMixedFrames_ShouldIncreaseWhileRunning()
-    {
-        // Arrange
-        _engine = AudioEngineFactory.CreateMockEngine(_testConfig);
-        _mixer = new AudioMixer(_engine);
-
-        var samples = new float[4800];
-        var source = new SampleSource(samples, _testConfig);
-        source.Play();
-        _mixer.AddSource(source);
-
-        // Act
-        _mixer.Start();
-        Thread.Sleep(200);
-        var frames = _mixer.TotalMixedFrames;
-    }
-
-    [Fact]
-    public void AddMultipleSources_AndMix_ShouldCombineAudio()
-    {
-        // Arrange
-        _engine = AudioEngineFactory.CreateMockEngine(_testConfig);
-        _mixer = new AudioMixer(_engine);
-
-        var samples1 = new float[4800];
-        var samples2 = new float[4800];
-        for (int i = 0; i < 4800; i++)
-        {
-            samples1[i] = 0.5f;
-            samples2[i] = 0.3f;
-        }
-
-        var source1 = new SampleSource(samples1, _testConfig);
-        var source2 = new SampleSource(samples2, _testConfig);
-        source1.Play();
-        source2.Play();
-
-        // Act
-        _mixer.AddSource(source1);
-        _mixer.AddSource(source2);
-        _mixer.Start();
-        Thread.Sleep(100);
-
-        // Assert
-        _mixer.SourceCount.Should().Be(2);
-        _mixer.IsRunning.Should().BeTrue();
-    }
-
-    [Fact]
     public void Dispose_ShouldStopMixerAndCleanup()
     {
         // Arrange
@@ -331,13 +274,10 @@ public class AudioMixerTests : IDisposable
     }
 
     /// <summary>
-    /// A four channel mixer. Its width comes from the global engine, not from the one it is handed,
-    /// and only the native chain routes anything.
+    /// A four channel mixer. Its width comes from the global engine, not from the one it is handed.
     /// </summary>
     private AudioMixer _fourChannelMixer(bool mock)
     {
-        global::OwnaudioNET.Engine.RustNativeChain.Override = true;
-
         OwnaudioNet.Shutdown();
         OwnaudioNet.Initialize(new AudioConfig { SampleRate = 48000, Channels = 4, BufferSize = 512 }, useMockEngine: mock);
 
@@ -379,17 +319,13 @@ public class AudioMixerTests : IDisposable
     }
 
     /// <summary>
-    /// Reads back what was really mixed, so it needs an output device and passes without one.
+    /// Reads back what was really mixed, so it needs an output device.
     /// The levels are too low to hear.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void AddSource_WithOutputChannelMapping_ShouldMixIntoDedicatedChannels()
     {
-        if (!AudioEngineFactory.IsNativeEngineAvailable()) return;
-
-        AudioMixer mixer;
-        try { mixer = _fourChannelMixer(mock: false); }
-        catch (Exception) when (!OwnaudioNet.IsInitialized) { return; }
+        var mixer = _fourChannelMixer(mock: false);
 
         var source1 = _stereoSource(0.001f, 0.002f);
         var source2 = _stereoSource(0.003f, 0.004f);

@@ -98,36 +98,6 @@ public class IntegrationTests : IDisposable
     }
 
     [Fact]
-    public void MultipleSourcesWithVolumeControl_ShouldMixCorrectly()
-    {
-        // Arrange
-        var config = OwnaudioNet.CreateDefaultConfig();
-        var engine = AudioEngineFactory.CreateMockEngine(config);
-        using var mixer = new AudioMixer(engine);
-
-        var samples = GenerateSineWave(48000, 440, config.SampleRate, config.Channels);
-        using var source1 = new SampleSource(samples, config);
-        using var source2 = new SampleSource(samples, config);
-
-        source1.Volume = 1.0f;
-        source2.Volume = 0.5f;
-
-        // Act
-        mixer.AddSource(source1);
-        mixer.AddSource(source2);
-        source1.Play();
-        source2.Play();
-        mixer.Start();
-
-        Thread.Sleep(100);
-
-        // Assert
-        mixer.SourceCount.Should().Be(2);
-        source1.Volume.Should().Be(1.0f);
-        source2.Volume.Should().Be(0.5f);
-    }
-
-    [Fact]
     public void SourcePlayPauseStopCycle_ShouldWorkCorrectly()
     {
         // Arrange

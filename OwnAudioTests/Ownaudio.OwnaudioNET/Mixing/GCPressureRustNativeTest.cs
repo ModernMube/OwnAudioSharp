@@ -69,14 +69,9 @@ public sealed class GCPressureRustNativeTest : IDisposable
         }
     }
 
-    [Fact]
+    [DeviceFact]
     public void RustNativeMultitrackPlayback_SteadyState_ManagedSideIsAllocationFree()
     {
-        if (!AudioEngineFactory.IsNativeEngineAvailable())
-        {
-            return;
-        }
-
         var config = new AudioConfig
         {
             SampleRate = SampleRate,
@@ -86,15 +81,7 @@ public sealed class GCPressureRustNativeTest : IDisposable
             EnableInput = false,
         };
 
-        IAudioEngine engine;
-        try
-        {
-            engine = AudioEngineFactory.CreateEngine(config);
-        }
-        catch
-        {
-            return;
-        }
+        IAudioEngine engine = AudioEngineFactory.CreateEngine(config);
 
         int durationSeconds = ResolveDurationSeconds();
         var sources = new List<FileSource>(TrackCount);

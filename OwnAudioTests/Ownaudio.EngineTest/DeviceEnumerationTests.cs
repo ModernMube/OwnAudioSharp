@@ -11,6 +11,7 @@ namespace Ownaudio.EngineTest
     /// Platform-independent tests using AudioEngineFactory.
     /// </summary>
     [TestClass]
+    [TestCategory("Device")]
     public class DeviceEnumerationTests
     {
         [TestMethod]

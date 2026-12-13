@@ -109,23 +109,4 @@ public sealed class AudioMixerRustNativeReleaseTests : IDisposable
 
         mixer.MasterClock.CurrentTimestamp.Should().Be(12.5);
     }
-
-    [Fact]
-    public void TheManagedMixRefusesAPreRoll()
-    {
-        RustNativeChain.Override = false;
-        using var mixer = new AudioMixer(_engine, 512);
-
-        mixer.Invoking(m => m.StartPreparedSources(0.0, TimeSpan.FromSeconds(2))).Should().Throw<NotSupportedException>();
-    }
-
-    [Fact]
-    public async Task TheManagedMixRefusesToSay()
-    {
-        RustNativeChain.Override = false;
-        using var mixer = new AudioMixer(_engine, 512);
-
-        await mixer.Awaiting(m => m.WhenEffectReleasedAsync(new CompressorEffect()))
-            .Should().ThrowAsync<NotSupportedException>();
-    }
 }

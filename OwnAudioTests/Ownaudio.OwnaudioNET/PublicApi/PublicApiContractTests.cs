@@ -15,8 +15,8 @@ namespace Ownaudio.OwnaudioNET.Tests.PublicApi;
 /// assembly, then compares it against the version-controlled
 /// <c>OwnaudioNET.PublicApi.approved.txt</c> baseline. After the phase-6 cut-over this same
 /// baseline proved the Rust-backed surface is byte-for-byte identical to the pre-refactor API.
-/// To intentionally update the baseline, delete the <c>.approved.txt</c> file and re-run the
-/// test (it regenerates), or copy the emitted <c>.received.txt</c> content over it.
+/// To intentionally update the baseline, copy the emitted <c>.received.txt</c> content over it.
+/// A missing baseline fails too, it never regenerates by itself.
 /// </remarks>
 public sealed class PublicApiContractTests
 {
@@ -44,13 +44,7 @@ public sealed class PublicApiContractTests
         string approvedPath = GetApprovedFilePath();
         string receivedPath = Path.ChangeExtension(approvedPath, ".received.txt");
 
-        if (!File.Exists(approvedPath))
-        {
-            File.WriteAllText(approvedPath, actual);
-            return;
-        }
-
-        string approved = Normalize(File.ReadAllText(approvedPath));
+        string approved = File.Exists(approvedPath) ? Normalize(File.ReadAllText(approvedPath)) : "";
 
         if (!string.Equals(approved, actual, StringComparison.Ordinal))
         {

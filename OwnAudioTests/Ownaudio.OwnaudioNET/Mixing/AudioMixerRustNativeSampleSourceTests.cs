@@ -255,18 +255,4 @@ public sealed class AudioMixerRustNativeSampleSourceTests : IDisposable
 
         mixer.RustSession!.Tracks.Count.Should().Be(0);
     }
-
-    [Fact]
-    public void LegacyMixer_NoSessionForSampleSource()
-    {
-        RustNativeChain.Override = false;
-
-        using var mixer = new AudioMixer(_engine, MixerBufferFrames);
-        mixer.IsRustNative.Should().BeFalse();
-
-        using var source = CreateSampleSource(SampleRate);
-        mixer.AddSource(source).Should().BeTrue();
-
-        mixer.RustSession.Should().BeNull();
-    }
 }

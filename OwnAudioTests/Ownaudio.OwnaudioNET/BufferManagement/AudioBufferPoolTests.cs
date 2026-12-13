@@ -48,38 +48,14 @@ public class AudioBufferPoolTests
     }
 
     [Fact]
-    public void Return_WithNullBuffer_ShouldHandleGracefully()
+    public void Return_DropsWhatDoesNotFit()
     {
-        // Arrange
-        var pool = new AudioBufferPool(bufferSize: 1024, initialPoolSize: 4, maxPoolSize: 16);
+        var pool = new AudioBufferPool(bufferSize: 1024, initialPoolSize: 0, maxPoolSize: 16);
 
-        // Act & Assert - May throw, that's implementation specific
-        try
-        {
-            pool.Return(null!);
-        }
-        catch (ArgumentNullException)
-        {
-            // This is acceptable behavior
-        }
-    }
+        pool.Return(null!);
+        pool.Return(new float[512]);
 
-    [Fact]
-    public void Return_WithWrongSizeBuffer_ShouldHandleGracefully()
-    {
-        // Arrange
-        var pool = new AudioBufferPool(bufferSize: 1024, initialPoolSize: 4, maxPoolSize: 16);
-        var wrongSizeBuffer = new float[512];
-
-        // Act & Assert - May throw, that's implementation specific
-        try
-        {
-            pool.Return(wrongSizeBuffer);
-        }
-        catch (ArgumentException)
-        {
-            // This is acceptable behavior
-        }
+        pool.PoolSize.Should().Be(0, "a wrong sized buffer would come back out of the next Rent");
     }
 
     [Fact]
@@ -102,17 +78,12 @@ public class AudioBufferPoolTests
     [Fact]
     public void Clear_ShouldEmptyPool()
     {
-        // Arrange
         var pool = new AudioBufferPool(bufferSize: 1024, initialPoolSize: 4, maxPoolSize: 16);
-        var buffer = pool.Rent();
-        pool.Return(buffer);
+        pool.PoolSize.Should().Be(4);
 
-        // Act
         pool.Clear();
 
-        // Assert - Next rent should create a new buffer (not from pool)
-        var newBuffer = pool.Rent();
-        newBuffer.Should().NotBeNull();
+        pool.PoolSize.Should().Be(0);
     }
 
     [Fact]

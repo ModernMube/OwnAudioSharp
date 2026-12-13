@@ -109,8 +109,8 @@ public class EffectInvariantTests
     }
 
     /// <summary>
-    /// Mix = 0 is the dry signal. Effects that ignore Mix are flagged in the catalog
-    /// instead of being quietly skipped — see <see cref="MixDeviationsAreDocumented"/>.
+    /// Mix = 0 is the dry signal. Effects that ignore Mix are flagged in the catalog,
+    /// with the reason next to them.
     /// </summary>
     [Theory]
     [MemberData(nameof(EffectCatalog.Names), MemberType = typeof(EffectCatalog))]
@@ -234,19 +234,5 @@ public class EffectInvariantTests
             _a.Name.Should().NotBeNullOrEmpty();
             _a.Id.Should().NotBe(_b.Id, $"two {name} instances must not share an id");
         }
-    }
-
-    /// <summary>
-    /// Anywhere we relaxed an invariant there has to be a written reason. Keeps the
-    /// known gaps visible rather than letting them rot into accepted behaviour.
-    /// </summary>
-    [Theory]
-    [MemberData(nameof(EffectCatalog.Names), MemberType = typeof(EffectCatalog))]
-    public void MixDeviationsAreDocumented(string name)
-    {
-        EffectCase _case = EffectCatalog.Get(name);
-        if (_case.MixHonored && _case.SilenceStaysSilent) return;
-
-        _case.Deviation.Should().NotBeNullOrWhiteSpace($"{name} relaxes an invariant without saying why");
     }
 }

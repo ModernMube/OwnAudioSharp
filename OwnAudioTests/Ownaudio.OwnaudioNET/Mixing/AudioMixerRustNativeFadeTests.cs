@@ -86,15 +86,6 @@ public sealed class AudioMixerRustNativeFadeTests : IDisposable
         await wait;
     }
 
-    [Fact]
-    public void TheManagedMixRefusesAFade()
-    {
-        RustNativeChain.Override = false;
-        using var mixer = new AudioMixer(_engine, 512);
-
-        mixer.Invoking(m => m.FadeMaster(0f, TimeSpan.FromSeconds(1))).Should().Throw<NotSupportedException>();
-    }
-
     /// <summary>
     /// A tenth of a second of 16-bit stereo silence.
     /// </summary>

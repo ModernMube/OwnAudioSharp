@@ -5,13 +5,12 @@ using FluentAssertions;
 using Ownaudio.Core;
 using OwnaudioNET.Engine;
 using Xunit;
-using AudioEngineFactory = OwnaudioNET.Engine.AudioEngineFactory;
 
 namespace Ownaudio.OwnaudioNET.Tests.Engine;
 
 /// <summary>
-/// An ALSA listing that never comes back must not take the engine with it. Linux only, passes
-/// silently elsewhere and without a device, like the other device tests.
+/// An ALSA listing that never comes back must not take the engine with it. Linux only, and it
+/// needs a device.
 /// </summary>
 [Collection("RustNativeChain")]
 public sealed class StuckListingTests : IDisposable
@@ -21,10 +20,10 @@ public sealed class StuckListingTests : IDisposable
 
     public void Dispose() => _letGo.Set();
 
-    [Fact]
+    [DeviceFact(LinuxOnly = true)]
     public void LostDefault_ComesBack_WhileAListingIsStuck()
     {
-        if (_engineWithStuckListing() is not { } _engine) return;
+        var _engine = _engineWithStuckListing();
 
         _engine.DeviceLost(output: true);
         _engine.Status.Should().Be(EngineStatus.DeviceDisconnected);
@@ -35,10 +34,10 @@ public sealed class StuckListingTests : IDisposable
         _engine.Dispose();
     }
 
-    [Fact]
+    [DeviceFact(LinuxOnly = true)]
     public void Dispose_GivesUpOnAStuckListing()
     {
-        if (_engineWithStuckListing() is not { } _engine) return;
+        var _engine = _engineWithStuckListing();
 
         var _watch = Stopwatch.StartNew();
         _engine.Stop().Should().Be(0);
@@ -50,10 +49,10 @@ public sealed class StuckListingTests : IDisposable
         Thread.Sleep(300);
     }
 
-    [Fact]
+    [DeviceFact(LinuxOnly = true)]
     public void LostDefault_IsNotListedFor_AndStillReported()
     {
-        if (_startedEngine() is not { } _engine) return;
+        var _engine = _startedEngine();
 
         using (_engine)
         {
@@ -76,9 +75,9 @@ public sealed class StuckListingTests : IDisposable
     /// <summary>
     /// A listener makes the watcher list every second, and that one gets stuck.
     /// </summary>
-    private RustAudioEngine? _engineWithStuckListing()
+    private RustAudioEngine _engineWithStuckListing()
     {
-        if (_startedEngine() is not { } _engine) return null;
+        var _engine = _startedEngine();
 
         _engine.BeforeListing = () =>
         {
@@ -91,19 +90,6 @@ public sealed class StuckListingTests : IDisposable
         return _engine;
     }
 
-    private static RustAudioEngine? _startedEngine()
-    {
-        if (!OperatingSystem.IsLinux() || !AudioEngineFactory.IsNativeEngineAvailable()) return null;
-
-        try
-        {
-            var _engine = AudioEngineFactory.CreateEngine(new AudioConfig { SampleRate = 48000, Channels = 2, BufferSize = 512 }) as RustAudioEngine;
-            _engine?.Start();
-            return _engine;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+    private static RustAudioEngine _startedEngine() =>
+        DeviceTest.StartEngine(new AudioConfig { SampleRate = 48000, Channels = 2, BufferSize = 512 });
 }

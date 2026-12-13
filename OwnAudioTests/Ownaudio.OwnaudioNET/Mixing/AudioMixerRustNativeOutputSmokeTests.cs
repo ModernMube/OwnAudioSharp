@@ -19,9 +19,7 @@ namespace Ownaudio.OwnaudioNET.Tests.Mixing;
 /// real <c>OpenOutput</c>/<c>ReleaseOutput</c> path end-to-end.
 /// </summary>
 /// <remarks>
-/// Requires a working native engine and output device; when none is available the test returns
-/// early (treated as passing), matching the project's device-dependent test convention. It plays a
-/// very short buffer, so it is intentionally kept out of the pure headless suite behavior.
+/// Needs a working output device, skipped without one (<see cref="DeviceFactAttribute"/>).
 /// </remarks>
 [Collection("RustNativeChain")]
 public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
@@ -66,23 +64,16 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
     /// Adding master effects to a Rust-native mixer that is already running on a real engine (as the
     /// player does) must not throw. Reproduction for the "add effects to master → crash" report.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void AddMasterEffects_OnRunningRealEngine_DoesNotThrow()
     {
-        if (!AudioEngineFactory.IsNativeEngineAvailable())
-        {
-            return;
-        }
-
         var config = new AudioConfig
         {
             SampleRate = SampleRate, Channels = Channels, BufferSize = 512,
             EnableOutput = true, EnableInput = false,
         };
 
-        IAudioEngine engine;
-        try { engine = AudioEngineFactory.CreateEngine(config); }
-        catch { return; }
+        IAudioEngine engine = AudioEngineFactory.CreateEngine(config);
 
         try
         {
@@ -145,14 +136,9 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
     /// Starting a Rust-native mixer on a real engine opens the shared session output and runs
     /// without error; stopping and disposing tear it down cleanly.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void Start_OnRealEngine_OpensSessionOutput_AndTearsDownCleanly()
     {
-        if (!AudioEngineFactory.IsNativeEngineAvailable())
-        {
-            return;
-        }
-
         var config = new AudioConfig
         {
             SampleRate = SampleRate,
@@ -162,15 +148,7 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             EnableInput = false,
         };
 
-        IAudioEngine engine;
-        try
-        {
-            engine = AudioEngineFactory.CreateEngine(config);
-        }
-        catch
-        {
-            return;
-        }
+        IAudioEngine engine = AudioEngineFactory.CreateEngine(config);
 
         try
         {
@@ -199,14 +177,9 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
     /// <see cref="Ownaudio.Audio.Tracks.AudioTrack.RenderedFrames"/> as the device consumes the
     /// buffer — proving the in-memory audio reaches the output with no managed audio path.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void SampleSource_OnRealEngine_RendersNatively()
     {
-        if (!AudioEngineFactory.IsNativeEngineAvailable())
-        {
-            return;
-        }
-
         var config = new AudioConfig
         {
             SampleRate = SampleRate,
@@ -216,15 +189,7 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             EnableInput = false,
         };
 
-        IAudioEngine engine;
-        try
-        {
-            engine = AudioEngineFactory.CreateEngine(config);
-        }
-        catch
-        {
-            return;
-        }
+        IAudioEngine engine = AudioEngineFactory.CreateEngine(config);
 
         try
         {
@@ -261,14 +226,9 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
     /// control-rate sync tick (the managed MixThread that legacy uses for this does not run), so the
     /// reported position tracks the audio instead of freezing.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void Playback_AdvancesMasterClock_FromNativeTrack()
     {
-        if (!AudioEngineFactory.IsNativeEngineAvailable())
-        {
-            return;
-        }
-
         var config = new AudioConfig
         {
             SampleRate = SampleRate,
@@ -278,15 +238,7 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             EnableInput = false,
         };
 
-        IAudioEngine engine;
-        try
-        {
-            engine = AudioEngineFactory.CreateEngine(config);
-        }
-        catch
-        {
-            return;
-        }
+        IAudioEngine engine = AudioEngineFactory.CreateEngine(config);
 
         try
         {
@@ -317,23 +269,17 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
     private static bool _rendersPast(AudioTrack? track, ulong frames) =>
         SpinWait.SpinUntil(() => (track?.RenderedFrames ?? 0UL) > frames, DeviceTimeoutMs);
 
-    private static IAudioEngine? _openEngine()
-    {
-        if (!AudioEngineFactory.IsNativeEngineAvailable()) return null;
-
-        try { return AudioEngineFactory.CreateEngine(new AudioConfig { SampleRate = SampleRate, Channels = Channels, BufferSize = 512 }); }
-        catch { return null; }
-    }
+    private static IAudioEngine _openEngine() =>
+        AudioEngineFactory.CreateEngine(new AudioConfig { SampleRate = SampleRate, Channels = Channels, BufferSize = 512 });
 
     /// <summary>
     /// Start sets the native tracks going, so a source added before it has to say Playing without
     /// a Play() of its own — and keep the clock moving, also after a stop.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void SourceAddedBeforeStart_PlaysWithTheMixer()
     {
-        using IAudioEngine? engine = _openEngine();
-        if (engine is null) return;
+        using IAudioEngine engine = _openEngine();
 
         using var mixer = new AudioMixer(engine);
         using var source = new FileSource(_wavPath) { Loop = true };
@@ -357,11 +303,10 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
     /// <summary>
     /// A file with signal on the left only, opened with targetChannels 1: both sides have to get it.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void MonoTarget_IsHeardOnBothSides()
     {
-        using IAudioEngine? engine = _openEngine();
-        if (engine is null) return;
+        using IAudioEngine engine = _openEngine();
 
         float[] _left = new float[SampleRate * Channels];
         for (int i = 0; i < _left.Length; i += Channels) _left[i] = 0.2f * MathF.Sin(i * 0.02f);
@@ -388,7 +333,7 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
     /// <summary>
     /// A lost output: the session reopens on what there is and the tracks go on from where they were.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void LostOutput_IsReopened_AndPlaybackGoesOn()
     {
         using IAudioEngine? engine = _openEngine();
@@ -413,7 +358,7 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
     /// <summary>
     /// With monitoring paused nothing is reopened until it is resumed.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void PausedMonitoring_HoldsTheReopenBack()
     {
         using IAudioEngine? engine = _openEngine();
@@ -436,14 +381,9 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
     /// afterwards. The first added source must lazily open the shared output so audio actually renders
     /// and the master clock advances, rather than staying silent with a frozen position.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void AddSourceAfterStart_OpensOutput_AndAdvancesClock()
     {
-        if (!AudioEngineFactory.IsNativeEngineAvailable())
-        {
-            return;
-        }
-
         var config = new AudioConfig
         {
             SampleRate = SampleRate,
@@ -453,15 +393,7 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             EnableInput = false,
         };
 
-        IAudioEngine engine;
-        try
-        {
-            engine = AudioEngineFactory.CreateEngine(config);
-        }
-        catch
-        {
-            return;
-        }
+        IAudioEngine engine = AudioEngineFactory.CreateEngine(config);
 
         try
         {
@@ -499,14 +431,9 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
     /// mirrors it, toggles its Enabled state, and reloads a speaker preset — none may throw and the
     /// track must keep rendering to the device.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void AddSmartMasterWhileRunning_MirrorsAndKeepsRendering()
     {
-        if (!AudioEngineFactory.IsNativeEngineAvailable())
-        {
-            return;
-        }
-
         var config = new AudioConfig
         {
             SampleRate = SampleRate,
@@ -516,15 +443,7 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             EnableInput = false,
         };
 
-        IAudioEngine engine;
-        try
-        {
-            engine = AudioEngineFactory.CreateEngine(config);
-        }
-        catch
-        {
-            return;
-        }
+        IAudioEngine engine = AudioEngineFactory.CreateEngine(config);
 
         try
         {
@@ -578,14 +497,9 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
     /// in-memory tone through a running Rust-native mixer, records it, and asserts the WAV contains
     /// real (non-zero) audio well beyond the header.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void Recording_OnRealEngine_CapturesNativeMasterOutputToWav()
     {
-        if (!AudioEngineFactory.IsNativeEngineAvailable())
-        {
-            return;
-        }
-
         var config = new AudioConfig
         {
             SampleRate = SampleRate,
@@ -595,15 +509,7 @@ public sealed class AudioMixerRustNativeOutputSmokeTests : IDisposable
             EnableInput = false,
         };
 
-        IAudioEngine engine;
-        try
-        {
-            engine = AudioEngineFactory.CreateEngine(config);
-        }
-        catch
-        {
-            return;
-        }
+        IAudioEngine engine = AudioEngineFactory.CreateEngine(config);
 
         string recordPath = Path.Combine(
             Path.GetTempPath(), $"ownaudio_rustnative_record_{Guid.NewGuid():N}.wav");

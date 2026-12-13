@@ -168,18 +168,14 @@ public sealed class AudioMixerOneShotTests : IDisposable
 
     /// <summary>
     /// Real device, real native EOS: the shot runs out by itself and the mixer cleans it up.
-    /// Plays 50 ms of silence. No device, no test - returns early like the other smoke tests.
+    /// Plays 50 ms of silence. No device, no test.
     /// </summary>
-    [Fact]
+    [DeviceFact]
     public void OnADevice_OneShotEndsByItself_AndIsReleased()
     {
-        if (!AudioEngineFactory.IsNativeEngineAvailable()) return;
-
         var config = new AudioConfig { SampleRate = SampleRate, Channels = Channels, BufferSize = 512, EnableOutput = true, EnableInput = false };
 
-        IAudioEngine engine;
-        try { engine = AudioEngineFactory.CreateEngine(config); }
-        catch { return; }
+        IAudioEngine engine = AudioEngineFactory.CreateEngine(config);
 
         try
         {

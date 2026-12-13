@@ -28,11 +28,10 @@ public sealed class AudioMixerSharedOutputTests : IDisposable
 
     public void Dispose() => RustNativeChain.Override = _priorOverride;
 
-    [Fact]
+    [DeviceFact]
     public void SharedDevice_OpensNextToTheEngine()
     {
-        if (_startedEngine() is not { } _engine) return;
-        using (_engine)
+        using (RustAudioEngine _engine = DeviceTest.StartEngine(Config))
         {
             using var mixer = _mixer(_engine);
             mixer.Start();
@@ -43,11 +42,10 @@ public sealed class AudioMixerSharedOutputTests : IDisposable
         }
     }
 
-    [Fact]
+    [DeviceFact]
     public void BusyDevice_IsTriedAgain_OnceTheEngineLetGo()
     {
-        if (_startedEngine() is not { } _engine) return;
-        using (_engine)
+        using (RustAudioEngine _engine = DeviceTest.StartEngine(Config))
         {
             using var mixer = _mixer(_engine, failing: () => _engine.HoldsOutput);
             mixer.Start();
@@ -58,11 +56,10 @@ public sealed class AudioMixerSharedOutputTests : IDisposable
         }
     }
 
-    [Fact]
+    [DeviceFact]
     public void NoOutputAtAll_ThrowsAndTheEngineGetsItsOwnBack()
     {
-        if (_startedEngine() is not { } _engine) return;
-        using (_engine)
+        using (RustAudioEngine _engine = DeviceTest.StartEngine(Config))
         {
             using var mixer = _mixer(_engine, failing: () => true);
             mixer.Start();
@@ -91,19 +88,4 @@ public sealed class AudioMixerSharedOutputTests : IDisposable
 
     private static void _playsToTheEnd(AudioMixer mixer) =>
         SpinWait.SpinUntil(() => mixer.ActiveOneShots == 0, 5000).Should().BeTrue("the one-shot runs out on a live output");
-
-    private static RustAudioEngine? _startedEngine()
-    {
-        if (!AudioEngineFactory.IsNativeEngineAvailable()) return null;
-
-        try
-        {
-            if (AudioEngineFactory.CreateEngine(Config) is not RustAudioEngine _engine) return null;
-            if (_engine.Start() == 0) return _engine;
-            _engine.Dispose();
-        }
-        catch { }
-
-        return null;
-    }
 }

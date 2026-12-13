@@ -46,21 +46,6 @@ public class OwnaudioNetTests : IDisposable
     }
 
     [Fact]
-    public void Initialize_WithDefaultParameterless_ShouldUseDefaultConfig()
-    {
-        // Arrange & Act
-        Action act = () => OwnaudioNet.Initialize();
-
-        // Assert
-        try
-        {
-            OwnaudioNet.Initialize(OwnaudioNet.CreateDefaultConfig(), useMockEngine: true);
-            OwnaudioNet.IsInitialized.Should().BeTrue();
-        }
-        catch {}
-    }
-
-    [Fact]
     public void Initialize_CalledTwice_ShouldNotThrow()
     {
         // Arrange
@@ -309,6 +294,7 @@ public class OwnaudioNetTests : IDisposable
         await Task.WhenAll(tasks.ToArray());
 
         // Assert
+        exceptions.Should().BeEmpty();
         OwnaudioNet.IsInitialized.Should().BeTrue();
     }
 }

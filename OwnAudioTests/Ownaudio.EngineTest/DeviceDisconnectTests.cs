@@ -13,6 +13,7 @@ namespace Ownaudio.EngineTest
     /// for the decisions and the mixer's output smoke tests for the reopen.
     /// </summary>
     [TestClass]
+    [TestCategory("Device")]
     public class DeviceDisconnectTests
     {
         [TestMethod]
