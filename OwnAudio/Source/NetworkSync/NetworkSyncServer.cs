@@ -95,9 +95,22 @@ public sealed class NetworkSyncServer : IDisposable
     public event EventHandler<ClientDisconnectedEventArgs>? ClientDisconnected;
 
     /// <summary>
-    /// Sent to on top of the broadcast addresses. The tests put loopback here.
+    /// Sent to on top of the broadcast addresses. The tests put loopback here. Setting it makes
+    /// the next announcement rebuild its targets, instead of waiting for the periodic card refresh
+    /// — the tests can only set it after start, once the port is known.
     /// </summary>
-    internal IPEndPoint[] ExtraAnnounceTargets { get; set; } = [];
+    internal IPEndPoint[] ExtraAnnounceTargets
+    {
+        get => _extraAnnounceTargets;
+        set
+        {
+            _extraAnnounceTargets = value;
+            Volatile.Write(ref _announceTargetsChanged, 1);
+        }
+    }
+
+    private IPEndPoint[] _extraAnnounceTargets = [];
+    private int _announceTargetsChanged;
 
     /// <summary>
     /// The port actually bound, 0 asks the OS for one.
@@ -413,7 +426,8 @@ public sealed class NetworkSyncServer : IDisposable
             if (_now >= _nextAnnounce)
             {
                 _nextAnnounce = _now + AnnounceSeconds;
-                if (_announces++ % RefreshCardsEvery == 0) _cards = _announceTargets();
+                bool _changed = Interlocked.Exchange(ref _announceTargetsChanged, 0) == 1;
+                if (_announces++ % RefreshCardsEvery == 0 || _changed) _cards = _announceTargets();
                 _announce(_sock, _out, _cards);
             }
 

@@ -167,6 +167,15 @@ public sealed class NetworkSyncClient : IDisposable
 
                 _server = new IPEndPoint(_ip, _port).Serialize();
             }
+            else
+            {
+                try { _openDiscovery(); }
+                catch (SocketException)
+                {
+                    _discovery?.Close();
+                    _discovery = null;
+                }
+            }
 
             _socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
             _socket.Bind(new IPEndPoint(IPAddress.Any, 0));
@@ -177,6 +186,8 @@ public sealed class NetworkSyncClient : IDisposable
             Log.Error($"[SyncClient] Cannot start against '{_serverAddress ?? "(discovery)"}' on UDP {_port}", ex);
             _socket?.Close();
             _socket = null;
+            _discovery?.Close();
+            _discovery = null;
             throw new InvalidOperationException($"Failed to start network sync client: {ex.Message}", ex);
         }
 
@@ -314,6 +325,17 @@ public sealed class NetworkSyncClient : IDisposable
     }
 
     /// <summary>
+    /// Binds the socket that hears the server announcements (server port + 1).
+    /// </summary>
+    private void _openDiscovery()
+    {
+        _discovery = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+        _discovery.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+        _discovery.Bind(new IPEndPoint(IPAddress.Any, _port + NetworkSyncServer.DiscoveryPortOffset));
+        _discovery.ReceiveTimeout = ReceiveTimeoutMs;
+    }
+
+    /// <summary>
     /// Discovery: listens on the announcement port until a server says hello, then pings that one.
     /// </summary>
     private void _lookForServer(byte[] buffer, SocketAddress from)
@@ -322,10 +344,7 @@ public sealed class NetworkSyncClient : IDisposable
         {
             try
             {
-                _discovery = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-                _discovery.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-                _discovery.Bind(new IPEndPoint(IPAddress.Any, _port + NetworkSyncServer.DiscoveryPortOffset));
-                _discovery.ReceiveTimeout = ReceiveTimeoutMs;
+                _openDiscovery();
             }
             catch (SocketException ex)
             {
@@ -338,7 +357,7 @@ public sealed class NetworkSyncClient : IDisposable
         }
 
         int _n;
-        try { _n = _discovery.ReceiveFrom(buffer, SocketFlags.None, from); }
+        try { _n = _discovery!.ReceiveFrom(buffer, SocketFlags.None, from); }
         catch (SocketException) { return; }
         catch (ObjectDisposedException) { return; }
 
