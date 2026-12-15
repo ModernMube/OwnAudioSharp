@@ -3,6 +3,26 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## 4.0.14 — 2026-12-15
+
+The preview line closes here. Since `4.0.14-preview.8` only the two entries below have landed. What the
+release brings over 4.0.13: playback that survives an unplugged device; a Linux and ALSA output that
+starts fast, plays on a device that takes a single stream and stops without hanging; a looping file with
+no gap between its rounds; and Play, Stop, Seek and `Position` that do what they say around the end of a
+track, at another tempo and in a loop. Several of these change behaviour, they are marked in the sections
+below.
+
+### Changed
+
+- **OwnAudioVst 2.1.2.** An AudioUnit editor opens again after it was closed; on macOS some AUv2 plugins
+  (Plogue sforzando, for one) came back as an empty window. Nothing in OwnAudioSharp changes behaviour.
+
+### Fixed
+
+- **A network sync client finds its server on Windows.** Looking for one by its announcement, the client
+  could get the announcement port for its own socket and then failed to listen there. It opens that port
+  first now. With the default port 9876 it could only happen with a server on a port the system picked.
+
 ## 4.0.14-preview.8 — 2026-12-13
 
 ### Fixed
