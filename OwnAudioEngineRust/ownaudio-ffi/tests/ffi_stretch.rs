@@ -26,7 +26,10 @@ fn stretch_sine(seconds: f64, tempo: f64) -> Vec<f32> {
 
         let mut drain = |h, out: &mut Vec<f32>| loop {
             let mut got = 0usize;
-            assert_eq!(ownaudio_v1_stretch_receive(h, block.as_mut_ptr(), 2048, block.len(), &mut got), OK);
+            assert_eq!(
+                ownaudio_v1_stretch_receive(h, block.as_mut_ptr(), 2048, block.len(), &mut got),
+                OK
+            );
             if got == 0 {
                 break;
             }
@@ -34,7 +37,10 @@ fn stretch_sine(seconds: f64, tempo: f64) -> Vec<f32> {
         };
 
         for chunk in input.chunks(1024 * 2) {
-            assert_eq!(ownaudio_v1_stretch_put(h, chunk.as_ptr(), chunk.len() / 2, chunk.len()), OK);
+            assert_eq!(
+                ownaudio_v1_stretch_put(h, chunk.as_ptr(), chunk.len() / 2, chunk.len()),
+                OK
+            );
             drain(h, &mut out);
         }
         assert_eq!(ownaudio_v1_stretch_flush(h), OK);
@@ -47,7 +53,10 @@ fn stretch_sine(seconds: f64, tempo: f64) -> Vec<f32> {
 fn zero_crossings_per_second(stereo: &[f32]) -> f64 {
     let left: Vec<f32> = stereo.iter().step_by(2).copied().collect();
     let mid = &left[left.len() / 4..left.len() * 3 / 4];
-    let crossings = mid.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+    let crossings = mid
+        .windows(2)
+        .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
+        .count();
     crossings as f64 / (mid.len() as f64 / RATE as f64)
 }
 

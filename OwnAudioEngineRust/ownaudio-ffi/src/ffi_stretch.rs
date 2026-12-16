@@ -7,7 +7,9 @@ use ownaudio_soundtouch::{SettingId, SoundTouchProcessor};
 use crate::error_code::OwnAudioErrorCode;
 use crate::handles::OwnAudioStretchHandle;
 
-unsafe fn stretch_from_ptr<'a>(ptr: *mut OwnAudioStretchHandle) -> Option<&'a mut SoundTouchProcessor> {
+unsafe fn stretch_from_ptr<'a>(
+    ptr: *mut OwnAudioStretchHandle,
+) -> Option<&'a mut SoundTouchProcessor> {
     (ptr as *mut SoundTouchProcessor).as_mut()
 }
 
@@ -29,7 +31,9 @@ pub unsafe extern "C" fn ownaudio_v1_stretch_create(
         }
 
         let mut proc = SoundTouchProcessor::new();
-        if proc.set_sample_rate(sample_rate).is_err() || proc.set_channels(channels as usize).is_err() {
+        if proc.set_sample_rate(sample_rate).is_err()
+            || proc.set_channels(channels as usize).is_err()
+        {
             return OwnAudioErrorCode::UnsupportedConfig as i32;
         }
         proc.set_setting(SettingId::UseQuickSeek, 0);
@@ -50,7 +54,10 @@ pub unsafe extern "C" fn ownaudio_v1_stretch_create(
 /// # Safety
 /// `handle` must be live.
 #[no_mangle]
-pub unsafe extern "C" fn ownaudio_v1_stretch_set_tempo(handle: *mut OwnAudioStretchHandle, tempo: f64) -> i32 {
+pub unsafe extern "C" fn ownaudio_v1_stretch_set_tempo(
+    handle: *mut OwnAudioStretchHandle,
+    tempo: f64,
+) -> i32 {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let Some(proc) = (unsafe { stretch_from_ptr(handle) }) else {
             return OwnAudioErrorCode::InvalidHandle as i32;
