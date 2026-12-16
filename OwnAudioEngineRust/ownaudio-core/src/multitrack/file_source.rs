@@ -890,6 +890,23 @@ mod tests {
         assert!(!control.is_finished());
     }
 
+    /// Loop on right after open, but the prefetch already got through the whole file and sat down
+    /// at its end: it must not count as caught up until it has come back round.
+    #[test]
+    fn loop_turned_on_after_the_decoder_parked_has_no_gap() {
+        const ROUND: usize = 2_500;
+        let wav = ramp_wav(ROUND);
+        let (mut source, control) =
+            FileTrackSource::open(wav.path_str(), 44_100, 2, 16_384).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        control.set_loop(true);
+
+        let heard = play_gapless(&mut source, ROUND * 3);
+        for (f, &s) in heard.iter().enumerate() {
+            assert_eq!(s, ramp((f % ROUND) as u64), "frame {f}");
+        }
+    }
+
     /// With the rounds of the old place still in the ring, seams and all.
     #[test]
     fn a_seek_in_a_loop_leaves_the_old_seams_behind() {

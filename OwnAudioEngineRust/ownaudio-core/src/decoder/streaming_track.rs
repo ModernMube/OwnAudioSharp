@@ -95,6 +95,9 @@ pub struct StreamingTrack {
     stop_signal: Arc<AtomicBool>,
     /// Set by the prefetch thread once the source is fully decoded.
     eof_reached: Arc<AtomicBool>,
+    /// The end came with the loop on, so the file could not start over: Loop coming on changes
+    /// nothing then. Only means anything while `eof_reached` is set.
+    end_is_final: Arc<AtomicBool>,
     /// Where the last seek's audio begins, in samples ever written to the ring; what lies before
     /// it is stale. Set by the prefetch thread once it has repositioned the backend.
     fresh_from: Arc<AtomicU64>,
@@ -157,6 +160,7 @@ impl StreamingTrack {
         let seek = Arc::new(SeekState::new());
         let stop_signal = Arc::new(AtomicBool::new(false));
         let eof_reached = Arc::new(AtomicBool::new(false));
+        let end_is_final = Arc::new(AtomicBool::new(false));
         let fresh_from = Arc::new(AtomicU64::new(0));
         let (wraps_tx, wraps) = RingBuffer::new(MAX_WRAPS);
 
@@ -172,6 +176,7 @@ impl StreamingTrack {
             looping: Arc::clone(&looping),
             stop_signal: Arc::clone(&stop_signal),
             eof_reached: Arc::clone(&eof_reached),
+            end_is_final: Arc::clone(&end_is_final),
             fresh_from: Arc::clone(&fresh_from),
         };
         let prefetch_thread = std::thread::Builder::new()
@@ -184,6 +189,7 @@ impl StreamingTrack {
             seek,
             stop_signal,
             eof_reached,
+            end_is_final,
             fresh_from,
             taken: 0,
             looping,
@@ -282,8 +288,15 @@ impl StreamingTrack {
             return false;
         }
         self.drop_stale();
-        self.reader.available() as u64 >= self.primed_samples
-            || self.eof_reached.load(Ordering::Acquire)
+        self.reader.available() as u64 >= self.primed_samples || self.ended()
+    }
+
+    /// The file has nothing more to give. Not yet if it ended with the loop off and the loop is on
+    /// by now: the prefetch takes it round when it wakes, and until then the ring stops dead at
+    /// a seam it hasn't published.
+    fn ended(&self) -> bool {
+        self.eof_reached.load(Ordering::Acquire)
+            && (self.end_is_final.load(Ordering::Relaxed) || !self.looping.load(Ordering::Relaxed))
     }
 
     /// Returns `true` once the source has been fully decoded and the ring
@@ -294,7 +307,7 @@ impl StreamingTrack {
         if self.seek.is_pending() {
             return false;
         }
-        (self.eof_reached.load(Ordering::Acquire) && self.reader.available() == 0)
+        (self.ended() && self.reader.available() == 0)
             || (!self.looping.load(Ordering::Relaxed) && self.at_seam())
     }
 }
@@ -325,6 +338,7 @@ struct Prefetch {
     looping: Arc<AtomicBool>,
     stop_signal: Arc<AtomicBool>,
     eof_reached: Arc<AtomicBool>,
+    end_is_final: Arc<AtomicBool>,
     fresh_from: Arc<AtomicU64>,
 }
 
@@ -362,6 +376,7 @@ impl Prefetch {
             }
 
             // A file that could not start over ends for good, otherwise Loop may still come on.
+            self.end_is_final.store(looping, Ordering::Relaxed);
             self.eof_reached.store(true, Ordering::Release);
             while !self.stopped()
                 && !self.seek.requested.load(Ordering::Acquire)
