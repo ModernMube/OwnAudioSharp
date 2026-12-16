@@ -548,6 +548,15 @@ typedef struct OwnAudioInputStreamHandle {
     uint8_t _private[0];
 } OwnAudioInputStreamHandle;
 
+/**
+ * Opaque handle to an offline SoundTouch stretcher.
+ *
+ * Create with `ownaudio_v1_stretch_create`; release with `ownaudio_v1_stretch_destroy`.
+ */
+typedef struct OwnAudioStretchHandle {
+    uint8_t _private[0];
+} OwnAudioStretchHandle;
+
 
 
 /**
@@ -2755,6 +2764,68 @@ int32_t ownaudio_v1_input_stream_get_dropped_frames(struct OwnAudioInputStreamHa
  * - Null pointers are rejected with an error code rather than dereferenced.
  */
 void ownaudio_v1_input_stream_destroy(struct OwnAudioInputStreamHandle *stream);
+
+/**
+ * Makes a stretcher for `channels` interleaved channels at `sample_rate`. Set up like the
+ * playback path (no quick seek, anti-alias on), so a rendered copy sounds like a live stretch.
+ * Free it with [`ownaudio_v1_stretch_destroy`].
+ *
+ * # Safety
+ * `out_stretch` must point to a writable pointer slot.
+ */
+int32_t ownaudio_v1_stretch_create(uint32_t channels,
+                                   uint32_t sample_rate,
+                                   struct OwnAudioStretchHandle **out_stretch);
+
+/**
+ * Tempo for whatever is pushed from now on; 1.0 is unchanged, 1.25 plays 25% faster (shorter).
+ * Frames already inside the pipeline keep the old tempo for its latency's worth.
+ *
+ * # Safety
+ * `handle` must be live.
+ */
+int32_t ownaudio_v1_stretch_set_tempo(struct OwnAudioStretchHandle *handle, double tempo);
+
+/**
+ * Pushes `frames` interleaved frames. `sample_count` is how many `f32`s are behind `samples`,
+ * the frames are clipped to it.
+ *
+ * # Safety
+ * `handle` must be live, `samples` readable for `sample_count` values.
+ */
+int32_t ownaudio_v1_stretch_put(struct OwnAudioStretchHandle *handle,
+                                const float *samples,
+                                size_t frames,
+                                size_t sample_count);
+
+/**
+ * Pulls up to `max_frames` stretched frames into `output` (room for `capacity` `f32`s), the
+ * count lands in `*out_frames`. Zero just means nothing is ready yet — push more.
+ *
+ * # Safety
+ * `handle` must be live, `output` writable for `capacity` values, `out_frames` writable.
+ */
+int32_t ownaudio_v1_stretch_receive(struct OwnAudioStretchHandle *handle,
+                                    float *output,
+                                    size_t max_frames,
+                                    size_t capacity,
+                                    size_t *out_frames);
+
+/**
+ * End of input: squeezes the tail out of the pipeline, receive it afterwards.
+ *
+ * # Safety
+ * `handle` must be live.
+ */
+int32_t ownaudio_v1_stretch_flush(struct OwnAudioStretchHandle *handle);
+
+/**
+ * Frees a stretcher. Null is ignored.
+ *
+ * # Safety
+ * `handle` must come from [`ownaudio_v1_stretch_create`] and not be freed yet.
+ */
+void ownaudio_v1_stretch_destroy(struct OwnAudioStretchHandle *handle);
 
 /**
  * Creates a new [`MultiTrackMixer`] and writes its handle to `*out_mixer`.

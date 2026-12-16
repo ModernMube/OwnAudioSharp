@@ -3,6 +3,15 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## 4.0.15-preview.1 — 2026-12-16
+
+### Added
+
+- **Offline time-stretch: `Ownaudio.Safe.TimeStretch`.** The SoundTouch the tracks play through, driven
+  from the caller's thread, for rendering a stretched copy of a file: `Put` frames in, `Receive` them out,
+  change `Tempo` between pushes as often as needed, `Flush` at the end. Set up like the playback path, so a
+  rendered copy sounds like a live stretch. Native side: `ownaudio_v1_stretch_*`.
+
 ## 4.0.14 — 2026-12-15
 
 The preview line closes here. Since `4.0.14-preview.8` only the two entries below have landed. What the

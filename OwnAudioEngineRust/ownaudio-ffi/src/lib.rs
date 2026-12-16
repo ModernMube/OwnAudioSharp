@@ -35,6 +35,7 @@ pub mod ffi_memory_source;
 pub mod ffi_source;
 pub mod ffi_standalone_effect;
 pub mod ffi_stream;
+pub mod ffi_stretch;
 pub mod ffi_track;
 pub mod handles;
 pub mod host_api;

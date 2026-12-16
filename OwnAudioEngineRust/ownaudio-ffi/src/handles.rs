@@ -62,6 +62,14 @@ pub struct OwnAudioBpmHandle {
     _private: [u8; 0],
 }
 
+/// Opaque handle to an offline SoundTouch stretcher.
+///
+/// Create with `ownaudio_v1_stretch_create`; release with `ownaudio_v1_stretch_destroy`.
+#[repr(C)]
+pub struct OwnAudioStretchHandle {
+    _private: [u8; 0],
+}
+
 // Internal wrapper types — never exposed across the FFI boundary
 
 pub(crate) struct EngineWrapper {
