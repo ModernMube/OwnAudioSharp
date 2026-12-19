@@ -218,14 +218,15 @@ public sealed class AudioTrack : IDisposable
 
     /// <summary>
     /// Wall-clock playback position, advancing at the real rate no matter the tempo, plus any jump
-    /// the source made. This is the one to drive a shared master clock with.
+    /// the source made. This is the one to drive a shared master clock with. Counted from the last
+    /// reset, so a jump back behind that point takes it below zero.
     /// </summary>
     public TimeSpan Position
     {
         get
         {
             if (_sampleRate <= 0f) return TimeSpan.Zero;
-            double frames = Math.Max(0.0, (double)RenderedFrames + JumpShiftFrames);
+            double frames = (double)RenderedFrames + JumpShiftFrames;
             return TimeSpan.FromSeconds(frames / _sampleRate);
         }
     }

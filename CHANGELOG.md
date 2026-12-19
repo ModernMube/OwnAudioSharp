@@ -3,6 +3,15 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## 4.0.15-preview.2 — 2026-12-19
+
+### Fixed
+
+- **The master clock follows an armed jump back behind the last seek.** A loop or a repeat whose target lay
+  before the point the tracks were last seeked to (or added at) left the clock standing there until the song
+  had passed it again, though the sound had jumped. A track added meanwhile was put to the wrong place.
+  `AudioTrack.Position` counts from the last reset and goes below zero after such a jump, it was held at zero.
+
 ## 4.0.15-preview.1 — 2026-12-16
 
 ### Added
