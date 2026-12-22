@@ -3,8 +3,8 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
-use std::thread::JoinHandle;
+use std::sync::{Arc, OnceLock};
+use std::thread::{JoinHandle, Thread};
 use std::time::Duration;
 
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -29,15 +29,23 @@ const PRIMED_FRAMES: usize = 8_192;
 /// Loop seams the prefetch may have under way, the cold end of a file only a few frames long.
 const MAX_WRAPS: usize = 2_048;
 
-/// Idle sleep when the ring buffer is full (avoids busy-spinning the CPU).
-const FULL_SLEEP: Duration = Duration::from_micros(500);
+/// Longest the prefetch rests between two looks at a full ring. Every open file has its own
+/// thread doing this, playing or not, so the half millisecond it used to be cost 32 files half
+/// a core. A seek or a dry ring doesn't wait for it, see [`SeekState::wake`].
+const MAX_REST: Duration = Duration::from_millis(10);
 
-/// The same at the end of the file, where only a seek or a loop gets it going again.
-const END_SLEEP: Duration = Duration::from_millis(10);
+/// The rest is this fraction of what the ring holds, so a small one is still looked at in time.
+const RESTS_PER_RING: f64 = 128.0;
+
+/// How long the prefetch may leave a ring of `frames` alone.
+fn rest_for(frames: usize, sample_rate: u32) -> Duration {
+    let ring = frames as f64 / sample_rate.max(1) as f64;
+    Duration::from_secs_f64(ring / RESTS_PER_RING).min(MAX_REST)
+}
 
 /// Shared seek-request state between the control side and the prefetch thread.
 ///
-/// The three atomics are grouped into a single allocation so a control-side
+/// The atomics are grouped into a single allocation so a control-side
 /// owner can keep the ability to reposition the stream even after the
 /// [`StreamingTrack`] itself has been handed off (for example moved into a
 /// mixer track source owned by the audio thread). Obtain a handle with
@@ -51,6 +59,8 @@ pub(crate) struct SeekState {
     pending: AtomicBool,
     /// Target output frame for a pending seek.
     frame: AtomicU64,
+    /// The prefetch thread, there from the moment the stream is open.
+    prefetch: OnceLock<Thread>,
 }
 
 impl SeekState {
@@ -60,6 +70,7 @@ impl SeekState {
             requested: AtomicBool::new(false),
             pending: AtomicBool::new(false),
             frame: AtomicU64::new(0),
+            prefetch: OnceLock::new(),
         }
     }
 
@@ -69,6 +80,15 @@ impl SeekState {
         self.frame.store(frame_position, Ordering::Release);
         self.pending.store(true, Ordering::Release);
         self.requested.store(true, Ordering::Release);
+        self.wake();
+    }
+
+    /// Cuts the prefetch thread's rest short. Never blocks, so the audio thread may call it too,
+    /// though it is a syscall when the thread does rest: for a seek or a dry ring, not every block.
+    fn wake(&self) {
+        if let Some(thread) = self.prefetch.get() {
+            thread.unpark();
+        }
     }
 
     /// Returns `true` while a requested seek has not yet been applied by the
@@ -178,11 +198,13 @@ impl StreamingTrack {
             eof_reached: Arc::clone(&eof_reached),
             end_is_final: Arc::clone(&end_is_final),
             fresh_from: Arc::clone(&fresh_from),
+            rest: rest_for(frames, stream_info.sample_rate),
         };
         let prefetch_thread = std::thread::Builder::new()
             .name("ownaudio-prefetch".to_string())
             .spawn(move || prefetch.run())
             .expect("failed to spawn prefetch thread");
+        let _ = seek.prefetch.set(prefetch_thread.thread().clone());
 
         Ok(Self {
             reader,
@@ -226,6 +248,11 @@ impl StreamingTrack {
         }
         let read = self.reader.read(&mut dst[..n]);
         self.taken += read as u64;
+
+        // Ran dry: whoever reads faster than real time would sit out the whole rest otherwise
+        if read < dst.len() && self.reader.available() == 0 && !self.ended() {
+            self.seek.wake();
+        }
         read
     }
 
@@ -254,6 +281,8 @@ impl StreamingTrack {
         while self.wraps.peek().is_ok_and(|&at| at < fresh) {
             let _ = self.wraps.pop();
         }
+        // the ring was full of it, the prefetch could not start on the new place until now
+        self.seek.wake();
     }
 
     /// Requests a seek to `frame_position` (output frames).  Non-blocking — the
@@ -315,6 +344,7 @@ impl StreamingTrack {
 impl Drop for StreamingTrack {
     fn drop(&mut self) {
         self.stop_signal.store(true, Ordering::Release);
+        self.seek.wake();
         if let Some(handle) = self.prefetch_thread.take() {
             let _ = handle.join();
         }
@@ -340,6 +370,8 @@ struct Prefetch {
     eof_reached: Arc<AtomicBool>,
     end_is_final: Arc<AtomicBool>,
     fresh_from: Arc<AtomicU64>,
+    /// See [`rest_for`].
+    rest: Duration,
 }
 
 impl Prefetch {
@@ -355,7 +387,7 @@ impl Prefetch {
 
             // Don't decode if the ring buffer can't take a full chunk, or the seams in it.
             if self.writer.free() < decode_buf.len() || self.wraps.slots() <= self.ahead.len() {
-                std::thread::sleep(FULL_SLEEP);
+                std::thread::park_timeout(self.rest);
                 continue;
             }
 
@@ -382,7 +414,7 @@ impl Prefetch {
                 && !self.seek.requested.load(Ordering::Acquire)
                 && (looping || !self.looping.load(Ordering::Relaxed))
             {
-                std::thread::sleep(END_SLEEP);
+                std::thread::park_timeout(MAX_REST);
             }
         }
     }
@@ -435,5 +467,35 @@ impl Prefetch {
         self.ahead.push_back(at);
         self.eof_reached.store(false, Ordering::Release);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_big_ring_rests_long_and_a_small_one_short() {
+        assert_eq!(rest_for(88_200, 48_000), MAX_REST);
+        assert!(rest_for(MIN_PREFETCH_FRAMES, 48_000) < Duration::from_millis(1));
+        assert!(rest_for(MIN_PREFETCH_FRAMES, 192_000) > Duration::ZERO);
+    }
+
+    /// Parks with no timeout at all, so this hangs if the request doesn't wake it.
+    #[test]
+    fn a_seek_wakes_a_resting_prefetch() {
+        let seek = Arc::new(SeekState::new());
+        let sleeper = {
+            let seek = Arc::clone(&seek);
+            std::thread::spawn(move || {
+                while !seek.requested.load(Ordering::Acquire) {
+                    std::thread::park();
+                }
+            })
+        };
+        seek.prefetch.set(sleeper.thread().clone()).unwrap();
+
+        seek.request(1_234);
+        sleeper.join().unwrap();
     }
 }
