@@ -7,6 +7,7 @@ pub mod file_source;
 pub mod fx_tap;
 pub mod group_source;
 pub mod memory_source;
+mod seq;
 pub mod stretch;
 pub mod track;
 
@@ -29,6 +30,7 @@ use rtrb::Producer;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use self::seq::Seq;
 use self::track::MAX_EFFECTS_PER_TRACK;
 
 /// Lock-free, atomically-mutable master-bus block shared between the control
@@ -61,10 +63,10 @@ pub struct MixerShared {
     /// the scope existed.
     master_scope_len: AtomicUsize,
     /// Bus channels the master stage is confined to, valid for the first
-    /// `master_scope_len` entries. Written by the control thread (channels first, the
-    /// length last with `Release`) and read length-first with `Acquire` on the audio
-    /// thread, so a half-written scope is never observed.
+    /// `master_scope_len` entries.
     master_scope: [AtomicU32; MAX_ROUTE_CHANNELS],
+    /// Guards the scope and its length, so the audio thread gets the old one or the new one.
+    scope_version: Seq,
     /// The master fade ramp, on top of the master gain and confined to the master scope.
     master_fade: FadeShared,
     /// See [`MixerShared::arm_resume_gate`].
@@ -86,6 +88,7 @@ impl MixerShared {
             master_peak_r_bits: AtomicU32::new(0.0f32.to_bits()),
             master_scope_len: AtomicUsize::new(0),
             master_scope: std::array::from_fn(|_| AtomicU32::new(0)),
+            scope_version: Seq::new(),
             master_fade: FadeShared::new(),
             resume_gate: AtomicBool::new(false),
             gate_held_frames: AtomicU64::new(0),
@@ -140,31 +143,28 @@ impl MixerShared {
     ///
     /// An empty slice restores the default: the master stage owns the whole bus.
     pub fn set_master_channel_scope(&self, channels: &[u32]) {
-        self.master_scope_len.store(0, Ordering::Release);
-        let n = channels.len().min(MAX_ROUTE_CHANNELS);
-        for (i, &c) in channels.iter().take(n).enumerate() {
-            self.master_scope[i].store(c, Ordering::Relaxed);
-        }
-        self.master_scope_len.store(n, Ordering::Release);
+        self.scope_version.write(|| {
+            for (slot, &c) in self.master_scope.iter().zip(channels) {
+                slot.store(c, Ordering::Relaxed);
+            }
+            let n = channels.len().min(MAX_ROUTE_CHANNELS);
+            self.master_scope_len.store(n, Ordering::Relaxed);
+        });
     }
 
     /// Returns the master stage to the whole bus.
     pub fn clear_master_channel_scope(&self) {
-        self.master_scope_len.store(0, Ordering::Release);
+        self.set_master_channel_scope(&[]);
     }
 
-    /// Snapshots the master scope onto the caller's stack, returning `0` when the whole
-    /// bus is in scope. Audio thread, once per block.
+    /// The scope as it stands, or `None` when it was being rewritten and the caller should
+    /// stay with the one it has. Audio thread, once per block.
     #[inline]
-    pub fn load_master_channel_scope(&self, out: &mut [u32; MAX_ROUTE_CHANNELS]) -> usize {
-        let n = self
-            .master_scope_len
-            .load(Ordering::Acquire)
-            .min(MAX_ROUTE_CHANNELS);
-        for (i, slot) in out.iter_mut().enumerate().take(n) {
-            *slot = self.master_scope[i].load(Ordering::Relaxed);
-        }
-        n
+    pub fn load_master_channel_scope(&self) -> Option<MasterScope> {
+        self.scope_version.read(|| MasterScope {
+            channels: std::array::from_fn(|i| self.master_scope[i].load(Ordering::Relaxed)),
+            len: self.master_scope_len.load(Ordering::Relaxed),
+        })
     }
 
     /// Returns the linear master gain.
@@ -218,6 +218,21 @@ impl MixerShared {
 impl Default for MixerShared {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// The bus channels the master stage runs on, see [`MixerShared::set_master_channel_scope`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MasterScope {
+    channels: [u32; MAX_ROUTE_CHANNELS],
+    len: usize,
+}
+
+impl MasterScope {
+    /// Empty when the whole bus is in scope.
+    #[inline]
+    pub fn channels(&self) -> &[u32] {
+        &self.channels[..self.len]
     }
 }
 
@@ -306,6 +321,8 @@ pub struct MultiTrackMixer {
     /// construction and grown only if a bigger block than any seen before arrives, so the
     /// scoped path costs two memcpys per block and no allocation.
     scope_scratch: Vec<f32>,
+    /// The master scope of the last block.
+    master_scope: MasterScope,
     /// Output frames the armed resume gate has held so far.
     gate_held: u64,
 }
@@ -336,6 +353,7 @@ impl MultiTrackMixer {
             master_fade: FadeStage::new(),
             master_fx_tap: None,
             scope_scratch: vec![0.0f32; max_buffer_size.max(1)],
+            master_scope: MasterScope::default(),
             gate_held: 0,
         }
     }
@@ -498,9 +516,11 @@ impl MultiTrackMixer {
         // Where the master stage runs: the whole bus by default, or — when a scope is set —
         // only the named channels, leaving everything else a clean direct out.
         let ch = channels.max(1) as usize;
-        let mut scope_buf = [0u32; MAX_ROUTE_CHANNELS];
-        let scope_len = self.master_shared.load_master_channel_scope(&mut scope_buf);
-        let (peak_l, peak_r) = if scope_len == 0 {
+        if let Some(scope) = self.master_shared.load_master_channel_scope() {
+            self.master_scope = scope;
+        }
+        let scope = self.master_scope;
+        let (peak_l, peak_r) = if scope.channels().is_empty() {
             if let Some(tap) = self.master_fx_tap.as_mut() {
                 tap.write_pre(output);
             }
@@ -510,7 +530,7 @@ impl MultiTrackMixer {
             }
             self.master_stage(output, ch)
         } else {
-            self.mix_scoped_master(output, ch, &scope_buf[..scope_len])
+            self.mix_scoped_master(output, ch, scope.channels())
         };
         self.master_shared.store_master_peaks(peak_l, peak_r);
 
@@ -1331,6 +1351,33 @@ mod tests {
         for &s in &out[out.len() - 4..] {
             assert!((s - 0.5).abs() < 1e-3, "every channel takes the gain: {s}");
         }
+    }
+
+    #[test]
+    fn a_master_scope_is_never_seen_half_changed() {
+        // Not even the whole bus in between: that would run the limiter over the direct outs.
+        const SCOPES: [&[u32]; 3] = [&[0, 1], &[2, 3], &[4, 5, 6]];
+        let shared = Arc::new(MixerShared::new());
+        shared.set_master_channel_scope(SCOPES[0]);
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let writer = {
+            let (shared, stop) = (Arc::clone(&shared), Arc::clone(&stop));
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    SCOPES
+                        .iter()
+                        .for_each(|s| shared.set_master_channel_scope(s));
+                }
+            })
+        };
+
+        let odd = (0..500_000)
+            .filter_map(|_| shared.load_master_channel_scope())
+            .find(|scope| !SCOPES.contains(&scope.channels()));
+        stop.store(true, Ordering::Relaxed);
+        writer.join().unwrap();
+        assert!(odd.is_none(), "nobody asked for {odd:?}");
     }
 
     #[test]

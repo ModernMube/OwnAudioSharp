@@ -2,14 +2,15 @@
 //! an effect chain.
 
 use std::sync::atomic::{
-    fence, AtomicBool, AtomicI32, AtomicI64, AtomicU16, AtomicU32, AtomicU64, AtomicU8,
-    AtomicUsize, Ordering,
+    AtomicBool, AtomicI32, AtomicI64, AtomicU16, AtomicU32, AtomicU64, AtomicU8, AtomicUsize,
+    Ordering,
 };
 use std::sync::Arc;
 
 use crate::effects::{Effect, EffectChain};
 use crate::fade::{FadeShared, FadeStage};
 use crate::multitrack::fx_tap::FxTap;
+use crate::multitrack::seq::Seq;
 use crate::ringbuffer::RingBufferReader;
 use crate::smoothing::SmoothedParam;
 
@@ -34,11 +35,6 @@ pub const ROUTE_UNBOUND: i32 = -1;
 
 /// No start silence is waiting to be taken.
 const NO_START_SILENCE: u64 = u64::MAX;
-
-/// How many times the audio thread re-reads a routing table that came back torn before it
-/// gives up and keeps the previous block's. The control-side write is a few dozen relaxed
-/// stores, so one retry is already generous; the cap is what keeps the render bounded.
-const ROUTE_LOAD_ATTEMPTS: usize = 8;
 
 /// A block's worth of per-track routing, read off [`TrackShared`] in one seqlock pass.
 ///
@@ -262,7 +258,7 @@ pub struct TrackShared {
     /// only protects a reader that happens to load the length inside the write window;
     /// one that loaded it just before still walks a table being rewritten under it, and
     /// a stress test catches exactly that.
-    route_version: AtomicU32,
+    route_version: Seq,
     /// Number of active entries in [`TrackShared::route_map`], i.e. how many
     /// source channels the per-track output routing covers. `0` means no routing:
     /// the track sums straight through, source channel `i` → output channel `i`
@@ -326,7 +322,7 @@ impl TrackShared {
             pending_start_silence: AtomicU64::new(NO_START_SILENCE),
             gated: AtomicBool::new(true),
             follows_transport: AtomicBool::new(true),
-            route_version: AtomicU32::new(0),
+            route_version: Seq::new(),
             route_len: AtomicUsize::new(0),
             route_map: std::array::from_fn(|_| AtomicU32::new(0)),
             out_route_len: AtomicUsize::new(0),
@@ -412,46 +408,37 @@ impl TrackShared {
     /// Audio thread, once per block.
     #[inline]
     pub fn load_routing(&self, out: &mut RouteSnapshot) -> bool {
-        for _ in 0..ROUTE_LOAD_ATTEMPTS {
-            let before = self.route_version.load(Ordering::Acquire);
-            if before & 1 != 0 {
-                continue;
-            }
-
-            let map_len = self
+        let fresh = self.route_version.read(|| {
+            let mut fresh = RouteSnapshot::new();
+            fresh.map_len = self
                 .route_len
                 .load(Ordering::Relaxed)
                 .min(MAX_ROUTE_CHANNELS);
-            for (i, slot) in out.map.iter_mut().enumerate().take(map_len) {
-                *slot = self.route_map[i].load(Ordering::Relaxed);
+            for i in 0..fresh.map_len {
+                fresh.map[i] = self.route_map[i].load(Ordering::Relaxed);
             }
 
-            let route_len = self
+            fresh.route_len = self
                 .out_route_len
                 .load(Ordering::Relaxed)
                 .min(MAX_ROUTE_CHANNELS);
-            for dst in 0..route_len {
-                out.route[dst] = self.out_route_map[dst].load(Ordering::Relaxed);
-                out.gain[dst] = f32::from_bits(self.out_route_gain[dst].load(Ordering::Relaxed));
+            for dst in 0..fresh.route_len {
+                fresh.route[dst] = self.out_route_map[dst].load(Ordering::Relaxed);
+                fresh.gain[dst] = f32::from_bits(self.out_route_gain[dst].load(Ordering::Relaxed));
             }
-
-            fence(Ordering::Acquire);
-            if self.route_version.load(Ordering::Relaxed) == before {
-                out.map_len = map_len;
-                out.route_len = route_len;
-                return true;
-            }
+            fresh
+        });
+        if let Some(fresh) = fresh {
+            *out = fresh;
         }
-        false
+        fresh.is_some()
     }
 
     /// Runs one routing edit inside the seqlock. Control thread only — two writers at once
     /// would leave the version in the wrong parity, which is the same single-writer contract
     /// every other parameter here has.
     fn write_routing(&self, edit: impl FnOnce()) {
-        self.route_version.fetch_add(1, Ordering::AcqRel);
-        edit();
-        self.route_version.fetch_add(1, Ordering::Release);
+        self.route_version.write(edit);
     }
 
     /// The track's own processing width, or `0` for "follow the mixer's bus".
