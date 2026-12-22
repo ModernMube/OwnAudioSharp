@@ -294,24 +294,14 @@ impl AudioEngine {
         ),
         mut callback: impl FnMut(&mut [f32]) + Send + 'static,
     ) -> Result<OutputStream> {
-        // Shared error state: the cpal error callback records device-lost /
-        // backend failures here, and the returned stream hands the same Arc to
-        // the control side so it can poll and surface the fault instead of it
-        // being lost to an eprintln. The closure is moved into exactly one of the
-        // mutually-exclusive sample-format arms below.
         let error_state = Arc::new(StreamErrorState::new());
         let err_fn = {
             let error_state = Arc::clone(&error_state);
             move |e: cpal::Error| stream_failed(&error_state, &e, "output")
         };
 
-        // Pre-allocate the f32 conversion buffer once, at stream-init time.  If
-        // buffer_size_frames is known we size it exactly; otherwise we use a
-        // conservative upper bound (4096 frames × channels) that fits any
-        // realistic callback buffer.  In the callback we only ever take a
-        // sub-slice (`tmp[..data.len()]`); the buffer is grown solely if the OS
-        // hands us a larger buffer than anticipated — a one-time amortized cost,
-        // never a per-callback allocation in steady state.
+        // Buffers are made here, for the asked block size or a roomy guess. They only grow if the
+        // OS comes with a bigger block than that.
         let frames_hint = config.buffer_size_frames.unwrap_or(4096) as usize;
         let pre_alloc = frames_hint * device_channels as usize;
 
@@ -325,7 +315,7 @@ impl AudioEngine {
         #[cfg(target_os = "linux")]
         let mut promoted = false;
         let blocks = Arc::clone(&error_state);
-        let mut adapted = move |data: &mut [f32]| {
+        let adapted = move |data: &mut [f32]| {
             blocks.block_done();
             #[cfg(target_os = "linux")]
             if !promoted {
@@ -345,132 +335,36 @@ impl AudioEngine {
             crate::format::spread_channels_into(mix, src_channels, data, dst_channels);
         };
 
-        // Hardware playback latency, refreshed from the cpal timestamp on every
-        // callback (`playback - callback`). The Arc is cloned into whichever
-        // sample-format arm below actually runs, and the same Arc is handed to
-        // the returned stream so the control side can read it.
-        let latency_frames = Arc::new(AtomicU32::new(0));
-        let sample_rate = config.sample_rate;
+        let probe = OutputProbe {
+            channels: dst_channels,
+            sample_rate: config.sample_rate,
+            latency_frames: Arc::new(AtomicU32::new(0)),
+            callback_frames: Arc::new(AtomicU32::new(0)),
+            load: Arc::new(crate::load::LoadCounters::new(config.sample_rate)),
+        };
+        let latency_frames = Arc::clone(&probe.latency_frames);
+        let callback_frames = Arc::clone(&probe.callback_frames);
+        let load_counters = Arc::clone(&probe.load);
 
-        // DSP load accounting: every callback books how long it took against the
-        // wall-clock budget its frame count buys. Same Arc goes to the returned
-        // stream so the control side can read it while audio runs.
-        let load_counters = Arc::new(crate::load::LoadCounters::new(sample_rate));
-
-        // What the driver really hands us per callback. cpal takes BufferSize::Fixed
-        // as a request, not a promise, so the callback length is the only truth here.
-        let callback_frames = Arc::new(AtomicU32::new(0));
-
-        // cpal 0.18: build_*_stream takes StreamConfig by value (it is Copy).
-        //
-        // Every data callback body is wrapped in `rt_guard::guard_output` so a
-        // panic (from the user/FFI callback or a format-conversion bug) can
-        // never unwind across the cpal/C audio-thread frame (UB).  On panic the
-        // device buffer is filled with per-format silence.
+        use crate::format::{f32_to_i16, f32_to_i32, f32_to_u16};
+        let (dev, cfg) = (cpal_device, stream_config);
         let stream = match sample_format {
-            cpal::SampleFormat::F32 => {
-                let lat = Arc::clone(&latency_frames);
-                let load = Arc::clone(&load_counters);
-                let cb_frames = Arc::clone(&callback_frames);
-                cpal_device.build_output_stream(
-                    stream_config,
-                    move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                        store_output_latency(&lat, info, sample_rate);
-                        let frames = (data.len() / dst_channels) as u64;
-                        cb_frames.store(frames as u32, Ordering::Relaxed);
-                        crate::load::measured(&load, frames, || {
-                            crate::rt_guard::guard_output(data, 0.0, |buf| adapted(buf));
-                        });
-                    },
-                    err_fn,
-                    None,
-                )?
-            }
+            cpal::SampleFormat::F32 => output_stream(dev, cfg, 0.0, probe, err_fn, adapted),
             cpal::SampleFormat::I16 => {
-                let mut tmp = vec![0f32; pre_alloc];
-                let lat = Arc::clone(&latency_frames);
-                let load = Arc::clone(&load_counters);
-                let cb_frames = Arc::clone(&callback_frames);
-                cpal_device.build_output_stream(
-                    stream_config,
-                    move |data: &mut [i16], info: &cpal::OutputCallbackInfo| {
-                        store_output_latency(&lat, info, sample_rate);
-                        let frames = (data.len() / dst_channels) as u64;
-                        cb_frames.store(frames as u32, Ordering::Relaxed);
-                        crate::load::measured(&load, frames, || {
-                            crate::rt_guard::guard_output(data, 0i16, |data| {
-                                if data.len() > tmp.len() {
-                                    tmp.resize(data.len(), 0.0);
-                                }
-                                let buf = &mut tmp[..data.len()];
-                                adapted(buf);
-                                crate::format::f32_to_i16(buf, data);
-                            });
-                        });
-                    },
-                    err_fn,
-                    None,
-                )?
+                let render = rendered_as(pre_alloc, f32_to_i16, adapted);
+                output_stream(dev, cfg, 0i16, probe, err_fn, render)
             }
             cpal::SampleFormat::I32 => {
-                let mut tmp = vec![0f32; pre_alloc];
-                let lat = Arc::clone(&latency_frames);
-                let load = Arc::clone(&load_counters);
-                let cb_frames = Arc::clone(&callback_frames);
-                cpal_device.build_output_stream(
-                    stream_config,
-                    move |data: &mut [i32], info: &cpal::OutputCallbackInfo| {
-                        store_output_latency(&lat, info, sample_rate);
-                        let frames = (data.len() / dst_channels) as u64;
-                        cb_frames.store(frames as u32, Ordering::Relaxed);
-                        crate::load::measured(&load, frames, || {
-                            crate::rt_guard::guard_output(data, 0i32, |data| {
-                                if data.len() > tmp.len() {
-                                    tmp.resize(data.len(), 0.0);
-                                }
-                                let buf = &mut tmp[..data.len()];
-                                adapted(buf);
-                                crate::format::f32_to_i32(buf, data);
-                            });
-                        });
-                    },
-                    err_fn,
-                    None,
-                )?
+                let render = rendered_as(pre_alloc, f32_to_i32, adapted);
+                output_stream(dev, cfg, 0i32, probe, err_fn, render)
             }
+            // Silence is the mid-point here, not 0.
             cpal::SampleFormat::U16 => {
-                let mut tmp = vec![0f32; pre_alloc];
-                let lat = Arc::clone(&latency_frames);
-                let load = Arc::clone(&load_counters);
-                let cb_frames = Arc::clone(&callback_frames);
-                cpal_device.build_output_stream(
-                    stream_config,
-                    move |data: &mut [u16], info: &cpal::OutputCallbackInfo| {
-                        store_output_latency(&lat, info, sample_rate);
-                        let frames = (data.len() / dst_channels) as u64;
-                        cb_frames.store(frames as u32, Ordering::Relaxed);
-                        crate::load::measured(&load, frames, || {
-                            // u16 silence is the mid-point (32768), not 0.
-                            crate::rt_guard::guard_output(data, 32768u16, |data| {
-                                if data.len() > tmp.len() {
-                                    tmp.resize(data.len(), 0.0);
-                                }
-                                let buf = &mut tmp[..data.len()];
-                                adapted(buf);
-                                crate::format::f32_to_u16(buf, data);
-                            });
-                        });
-                    },
-                    err_fn,
-                    None,
-                )?
+                let render = rendered_as(pre_alloc, f32_to_u16, adapted);
+                output_stream(dev, cfg, 32768u16, probe, err_fn, render)
             }
-            other => {
-                return Err(AudioError::UnsupportedConfig(format!(
-                    "unhandled sample format: {other:?}"
-                )))
-            }
-        };
+            other => return Err(unhandled_format(other)),
+        }?;
 
         Ok(OutputStream {
             stream,
@@ -542,16 +436,12 @@ impl AudioEngine {
         let (stream_config, sample_format, device_channels) =
             validate_input_config_adaptive(&cpal_device, config)?;
 
-        // See `open_output_stream` for the rationale; the input path mirrors it.
         let error_state = Arc::new(StreamErrorState::new());
         let err_fn = {
             let error_state = Arc::clone(&error_state);
             move |e: cpal::Error| stream_failed(&error_state, &e, "input")
         };
 
-        // `tmp` (used by the integer paths below) holds device-native frames, so
-        // size it by the device channel count; `remap_scratch` holds the adapted
-        // output, so size it by the requested count.
         let frames_hint = config.buffer_size_frames.unwrap_or(4096) as usize;
         let pre_alloc = frames_hint * device_channels as usize;
 
@@ -566,7 +456,7 @@ impl AudioEngine {
         #[cfg(target_os = "linux")]
         let mut promoted = false;
         let blocks = Arc::clone(&error_state);
-        let mut adapted = move |data: &[f32]| {
+        let adapted = move |data: &[f32]| {
             blocks.block_done();
             #[cfg(target_os = "linux")]
             if !promoted {
@@ -586,107 +476,34 @@ impl AudioEngine {
             }
         };
 
-        // Hardware capture latency, refreshed from the cpal timestamp on every
-        // callback (`callback - capture`). Cloned into whichever sample-format
-        // arm runs; the same Arc is handed to the returned stream.
-        let latency_frames = Arc::new(AtomicU32::new(0));
-        let callback_frames = Arc::new(AtomicU32::new(0));
-        let sample_rate = config.sample_rate;
+        // Still device-native in the callback, the remap runs inside `adapted`.
+        let probe = InputProbe {
+            channels: src_channels.max(1),
+            sample_rate: config.sample_rate,
+            latency_frames: Arc::new(AtomicU32::new(0)),
+            callback_frames: Arc::new(AtomicU32::new(0)),
+        };
+        let latency_frames = Arc::clone(&probe.latency_frames);
+        let callback_frames = Arc::clone(&probe.callback_frames);
 
-        // `data` is still device-native here — the remap runs inside `adapted` — so
-        // the frame count divides by the device channel count, not the requested one.
-        let src_frame = device_channels.max(1) as usize;
-
-        // Each input callback body is wrapped in `rt_guard::guard_input` so a
-        // panic cannot unwind across the cpal/C audio-thread frame (UB).  Input
-        // has no output buffer to sanitise, so the panic is simply swallowed.
+        use crate::format::{i16_to_f32, i32_to_f32, u16_to_f32};
+        let (dev, cfg) = (&cpal_device, stream_config);
         let stream = match sample_format {
-            cpal::SampleFormat::F32 => {
-                let lat = Arc::clone(&latency_frames);
-                let cb_frames = Arc::clone(&callback_frames);
-                cpal_device.build_input_stream(
-                    stream_config,
-                    move |data: &[f32], info: &cpal::InputCallbackInfo| {
-                        store_input_latency(&lat, info, sample_rate);
-                        cb_frames.store((data.len() / src_frame) as u32, Ordering::Relaxed);
-                        crate::rt_guard::guard_input(|| adapted(data));
-                    },
-                    err_fn,
-                    None,
-                )?
-            }
+            cpal::SampleFormat::F32 => input_stream(dev, cfg, probe, err_fn, adapted),
             cpal::SampleFormat::I16 => {
-                let mut tmp = vec![0f32; pre_alloc];
-                let lat = Arc::clone(&latency_frames);
-                let cb_frames = Arc::clone(&callback_frames);
-                cpal_device.build_input_stream(
-                    stream_config,
-                    move |data: &[i16], info: &cpal::InputCallbackInfo| {
-                        store_input_latency(&lat, info, sample_rate);
-                        cb_frames.store((data.len() / src_frame) as u32, Ordering::Relaxed);
-                        crate::rt_guard::guard_input(|| {
-                            if data.len() > tmp.len() {
-                                tmp.resize(data.len(), 0.0);
-                            }
-                            let buf = &mut tmp[..data.len()];
-                            crate::format::i16_to_f32(data, buf);
-                            adapted(buf);
-                        });
-                    },
-                    err_fn,
-                    None,
-                )?
+                let capture = captured_from(pre_alloc, i16_to_f32, adapted);
+                input_stream(dev, cfg, probe, err_fn, capture)
             }
             cpal::SampleFormat::I32 => {
-                let mut tmp = vec![0f32; pre_alloc];
-                let lat = Arc::clone(&latency_frames);
-                let cb_frames = Arc::clone(&callback_frames);
-                cpal_device.build_input_stream(
-                    stream_config,
-                    move |data: &[i32], info: &cpal::InputCallbackInfo| {
-                        store_input_latency(&lat, info, sample_rate);
-                        cb_frames.store((data.len() / src_frame) as u32, Ordering::Relaxed);
-                        crate::rt_guard::guard_input(|| {
-                            if data.len() > tmp.len() {
-                                tmp.resize(data.len(), 0.0);
-                            }
-                            let buf = &mut tmp[..data.len()];
-                            crate::format::i32_to_f32(data, buf);
-                            adapted(buf);
-                        });
-                    },
-                    err_fn,
-                    None,
-                )?
+                let capture = captured_from(pre_alloc, i32_to_f32, adapted);
+                input_stream(dev, cfg, probe, err_fn, capture)
             }
             cpal::SampleFormat::U16 => {
-                let mut tmp = vec![0f32; pre_alloc];
-                let lat = Arc::clone(&latency_frames);
-                let cb_frames = Arc::clone(&callback_frames);
-                cpal_device.build_input_stream(
-                    stream_config,
-                    move |data: &[u16], info: &cpal::InputCallbackInfo| {
-                        store_input_latency(&lat, info, sample_rate);
-                        cb_frames.store((data.len() / src_frame) as u32, Ordering::Relaxed);
-                        crate::rt_guard::guard_input(|| {
-                            if data.len() > tmp.len() {
-                                tmp.resize(data.len(), 0.0);
-                            }
-                            let buf = &mut tmp[..data.len()];
-                            crate::format::u16_to_f32(data, buf);
-                            adapted(buf);
-                        });
-                    },
-                    err_fn,
-                    None,
-                )?
+                let capture = captured_from(pre_alloc, u16_to_f32, adapted);
+                input_stream(dev, cfg, probe, err_fn, capture)
             }
-            other => {
-                return Err(AudioError::UnsupportedConfig(format!(
-                    "unhandled sample format: {other:?}"
-                )))
-            }
-        };
+            other => return Err(unhandled_format(other)),
+        }?;
 
         Ok(InputStream {
             stream,
@@ -696,6 +513,114 @@ impl AudioEngine {
             device_channels,
         })
     }
+}
+
+/// What an output callback notes down for the control side, block by block.
+struct OutputProbe {
+    channels: usize,
+    sample_rate: u32,
+    latency_frames: Arc<AtomicU32>,
+    /// What the driver really hands us. cpal takes `BufferSize::Fixed` as a request, not a promise.
+    callback_frames: Arc<AtomicU32>,
+    load: Arc<crate::load::LoadCounters>,
+}
+
+/// Capture side counterpart of [`OutputProbe`].
+struct InputProbe {
+    channels: usize,
+    sample_rate: u32,
+    latency_frames: Arc<AtomicU32>,
+    callback_frames: Arc<AtomicU32>,
+}
+
+/// Opens an output stream in the device's own format. `silence` is what goes out when `render`
+/// panics, a panic must not unwind into cpal's C frames.
+fn output_stream<T: cpal::SizedSample + Send + 'static>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    silence: T,
+    probe: OutputProbe,
+    err_fn: impl FnMut(cpal::Error) + Send + 'static,
+    mut render: impl FnMut(&mut [T]) + Send + 'static,
+) -> Result<cpal::Stream> {
+    let stream = device.build_output_stream(
+        config,
+        move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            store_output_latency(&probe.latency_frames, info, probe.sample_rate);
+            let frames = data.len() / probe.channels;
+            probe
+                .callback_frames
+                .store(frames as u32, Ordering::Relaxed);
+            crate::load::measured(&probe.load, frames as u64, || {
+                crate::rt_guard::guard_output(data, silence, |data| render(data));
+            });
+        },
+        err_fn,
+        None,
+    )?;
+    Ok(stream)
+}
+
+/// Same for capture. There is nothing to silence here, a panic is just swallowed.
+fn input_stream<T: cpal::SizedSample>(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    probe: InputProbe,
+    err_fn: impl FnMut(cpal::Error) + Send + 'static,
+    mut capture: impl FnMut(&[T]) + Send + 'static,
+) -> Result<cpal::Stream> {
+    let stream = device.build_input_stream(
+        config,
+        move |data: &[T], info: &cpal::InputCallbackInfo| {
+            store_input_latency(&probe.latency_frames, info, probe.sample_rate);
+            let frames = data.len() / probe.channels;
+            probe
+                .callback_frames
+                .store(frames as u32, Ordering::Relaxed);
+            crate::rt_guard::guard_input(|| capture(data));
+        },
+        err_fn,
+        None,
+    )?;
+    Ok(stream)
+}
+
+/// Lets an f32 `render` fill a device that wants another format.
+fn rendered_as<T>(
+    samples: usize,
+    convert: fn(&[f32], &mut [T]),
+    mut render: impl FnMut(&mut [f32]),
+) -> impl FnMut(&mut [T]) {
+    let mut tmp = vec![0.0f32; samples];
+    move |data| {
+        if data.len() > tmp.len() {
+            tmp.resize(data.len(), 0.0);
+        }
+        let buf = &mut tmp[..data.len()];
+        render(buf);
+        convert(buf, data);
+    }
+}
+
+/// The other way round, for what a device captured.
+fn captured_from<T>(
+    samples: usize,
+    convert: fn(&[T], &mut [f32]),
+    mut capture: impl FnMut(&[f32]),
+) -> impl FnMut(&[T]) {
+    let mut tmp = vec![0.0f32; samples];
+    move |data| {
+        if data.len() > tmp.len() {
+            tmp.resize(data.len(), 0.0);
+        }
+        let buf = &mut tmp[..data.len()];
+        convert(data, buf);
+        capture(buf);
+    }
+}
+
+fn unhandled_format(format: cpal::SampleFormat) -> AudioError {
+    AudioError::UnsupportedConfig(format!("unhandled sample format: {format:?}"))
 }
 
 /// Turns the gap between two cpal stream instants (the later one first) into a
@@ -745,6 +670,55 @@ fn store_output_latency(slot: &AtomicU32, info: &cpal::OutputCallbackInfo, sampl
 impl Default for AudioEngine {
     fn default() -> Self {
         AudioEngine::with_host(cpal::default_host())
+    }
+}
+
+#[cfg(test)]
+mod format_tests {
+    use super::*;
+    use crate::format::{f32_to_i16, f32_to_i32, f32_to_u16, i16_to_f32, i32_to_f32, u16_to_f32};
+
+    /// The second block is bigger than the buffer was made for.
+    #[test]
+    fn a_render_reaches_the_device_in_its_own_format() {
+        fn play<T: Copy + Default>(convert: fn(&[f32], &mut [T])) -> [T; 6] {
+            let mut render = rendered_as(2, convert, |buf| {
+                buf.fill(0.0);
+                buf[0] = 0.5;
+            });
+            render(&mut [T::default(); 2]);
+            let mut out = [T::default(); 6];
+            render(&mut out);
+            out
+        }
+
+        let i16s = play(f32_to_i16);
+        assert!((i16s[0] - 16_384).abs() <= 1 && i16s[1..] == [0; 5]);
+        let i32s = play(f32_to_i32);
+        assert!((i32s[0] - (1 << 30)).abs() <= 1 && i32s[1..] == [0; 5]);
+        let u16s = play(f32_to_u16);
+        assert!(u16s[0].abs_diff(49_152) <= 1);
+        assert!(u16s[1..].iter().all(|s| s.abs_diff(32_768) <= 1));
+    }
+
+    #[test]
+    fn a_capture_arrives_as_f32() {
+        fn record<T>(convert: fn(&[T], &mut [f32]), data: &[T]) -> Vec<f32> {
+            let mut got = Vec::new();
+            captured_from(1, convert, |buf| got.extend_from_slice(buf))(data);
+            got
+        }
+
+        for got in [
+            record(i16_to_f32, &[0i16, -16_384, 8_192]),
+            record(i32_to_f32, &[0i32, -(1 << 30), 1 << 29]),
+            record(u16_to_f32, &[32_768u16, 16_384, 40_960]),
+        ] {
+            assert_eq!(got.len(), 3);
+            for (g, want) in got.iter().zip([0.0, -0.5, 0.25]) {
+                assert!((g - want).abs() < 1e-3, "{got:?}");
+            }
+        }
     }
 }
 
