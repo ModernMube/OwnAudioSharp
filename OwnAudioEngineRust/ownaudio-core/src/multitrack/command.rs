@@ -32,7 +32,7 @@
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
 
-use crate::effects::{Effect, EffectEntry, LatencyParam, LatencyStage};
+use crate::effects::{Effect, EffectEntry, LatencyParam, LatencyStage, METER_CURRENT_GAIN};
 use crate::ringbuffer::{ring_buffer, RingBufferReader, RingBufferWriter};
 
 use super::fx_tap::{fx_tap, FxTap, FxTapReader};
@@ -41,9 +41,9 @@ use super::track::{Track, TrackShared, TrackSource, TrackState};
 /// Upper bound (exclusive) of effect parameter ids probed for their default
 /// values when an effect is added, so the control-side shadow can answer
 /// [`MixerController::get_effect_param`] while the effect itself lives on the
-/// audio thread.  Every effect parameter id in this crate falls well below this
-/// bound (the widest, the 30-band equaliser, reaches id 31).
-const PARAM_PROBE_MAX: u32 = 64;
+/// audio thread.  An id the shadow doesn't know is refused, so this has to cover
+/// every setting there is: they all live below the meters.
+const PARAM_PROBE_MAX: u32 = METER_CURRENT_GAIN;
 
 /// A structural change to be applied by the audio thread at the top of the next
 /// render block.  Payloads that own heap memory are carried by value so moving
@@ -999,6 +999,63 @@ mod tests {
             assert_eq!(out[latency], 0.5, "{kind:?} let its track slip");
             assert_eq!(out.iter().filter(|s| **s != 0.0).count(), 1, "{kind:?}");
         }
+    }
+
+    /// SmartMaster has the most parameters of all, its EQ bands run up to id 91.
+    #[test]
+    fn every_smartmaster_setting_gets_through() {
+        use crate::effects::SmartMaster;
+
+        let probe = SmartMaster::new(48_000.0);
+        let (mut ctl, mut mixer) = wired();
+        let (track, _) = ctl.add_track().unwrap();
+        for target in [track, MASTER_EFFECT_TARGET] {
+            let fx = ctl
+                .add_effect(target, Box::new(SmartMaster::new(48_000.0)))
+                .unwrap();
+            for id in 0..METER_CURRENT_GAIN {
+                let Some(value) = probe.get_param(id) else {
+                    continue;
+                };
+                assert!(
+                    ctl.set_effect_param(target, fx, id, value).unwrap(),
+                    "param {id} was refused"
+                );
+                // The test queue is short, have it emptied before the next one.
+                mixer.mix(&mut [0.0; 8]);
+            }
+        }
+    }
+
+    #[test]
+    fn the_last_eq_band_cuts_on_a_track() {
+        use crate::effects::SmartMaster;
+        const BAND_8: u32 = 60 + 7 * 4;
+
+        let level = |gain_db: f32| {
+            let (mut ctl, mut mixer) = wired();
+            let (id, shared) = ctl.add_track().unwrap();
+            let tone = (0..24_000)
+                .map(|i| 0.2 * (2.0 * std::f32::consts::PI * i as f32 / 48.0).sin())
+                .collect();
+            ctl.set_track_source(id, Some(Box::new(VecSource::new(tone))))
+                .unwrap();
+            let fx = ctl
+                .add_effect(id, Box::new(SmartMaster::new(48_000.0)))
+                .unwrap();
+            ctl.set_effect_param(id, fx, BAND_8 + 1, 1_000.0).unwrap();
+            ctl.set_effect_param(id, fx, BAND_8 + 3, gain_db).unwrap();
+            shared.set_state(TrackState::Playing);
+
+            let mut out = vec![0.0f32; 20_000];
+            for block in out.chunks_mut(500) {
+                mixer.mix(block);
+            }
+            out[10_000..].iter().fold(0.0f32, |m, s| m.max(s.abs()))
+        };
+
+        let cut_db = 20.0 * (level(-12.0) / level(0.0)).log10();
+        assert!((cut_db + 12.0).abs() < 0.2, "cut {cut_db:.1} dB, want -12");
     }
 
     /// The managed side adds the effect first and sends its settings after, so this is how
