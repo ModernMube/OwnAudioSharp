@@ -11,11 +11,8 @@
 //! the recurrence in the normal range.  It is branch-cheap, allocation-free and
 //! panic-free, suitable for per-sample use on the audio thread.
 //!
-//! A process-wide alternative — enabling the CPU's Flush-to-Zero / Denormals-Are-Zero
-//! modes (MXCSR on x86_64, FPCR on ARM) once per audio-callback thread — belongs
-//! to the engine layer when the mixer is wired into the cpal callback; this
-//! per-state helper is the portable, testable complement applied inside the
-//! stateful effects themselves.
+//! The stream callbacks also switch the CPU itself to flush-to-zero, see `rt_guard`. This one
+//! is for wherever that isn't on: another architecture, or an effect run outside a stream.
 
 /// Flushes a subnormal value to zero, leaving normal values untouched.
 ///
