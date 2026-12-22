@@ -110,10 +110,7 @@ impl Effect for AutoGain {
 
     #[allow(clippy::needless_range_loop)]
     fn process(&mut self, buffer: &mut [f32], channels: u16) {
-        if !self.enabled {
-            return;
-        }
-
+        let active = self.enabled;
         let att = self.attack_coeff;
         let rel = self.release_coeff;
         let gate = self.gate_threshold;
@@ -158,8 +155,11 @@ impl Effect for AutoGain {
             }
 
             // 2. One gain step per frame, applied identically to every channel so
-            //    the stereo balance is preserved.
-            if rms_level >= gate {
+            //    the stereo balance is preserved. Switched off we keep listening but sit
+            //    at unity, so coming back is a ramp from there and not a jump.
+            if !active {
+                gain = 1.0;
+            } else if rms_level >= gate {
                 let effective_level = rms_level.max(0.0001);
                 let target_gain = (target / effective_level).clamp(min_g, max_g);
                 let gain_diff = target_gain - gain;
@@ -171,6 +171,10 @@ impl Effect for AutoGain {
             for c in 0..ch {
                 let delayed_sample = self.lookahead_buffers[c][index];
                 self.lookahead_buffers[c][index] = frame[c];
+                if !active {
+                    frame[c] = delayed_sample;
+                    continue;
+                }
 
                 let mut output = delayed_sample * gain;
                 if output > 0.95 {
@@ -257,8 +261,10 @@ impl Effect for AutoGain {
         self.lookahead_index = 0;
     }
 
+    /// The chain must not skip us while bypassed, the look-ahead delay is part of what the
+    /// mixer compensates for. `process` does the bypass.
     fn is_enabled(&self) -> bool {
-        self.enabled
+        true
     }
 
     fn set_enabled(&mut self, enabled: bool) {
@@ -450,13 +456,40 @@ mod tests {
     }
 
     #[test]
-    fn disabled_effect_passes_signal_through_untouched() {
+    fn bypass_keeps_the_lookahead_delay() {
         let mut a = AutoGain::new(48_000.0);
         a.set_enabled(false);
-        let input = stereo_swell(256);
+        assert!(a.is_enabled(), "the chain has to keep driving the line");
+        assert_eq!(a.get_param(PARAM_ENABLED), Some(0.0));
+
+        // Hot enough for the soft knee to show if it still ran.
+        let input: Vec<f32> = stereo_swell(1_024).iter().map(|s| s * 18.0).collect();
         let mut buf = input.clone();
         a.process(&mut buf, 2);
-        assert_eq!(buf, input);
+
+        let held = a.latency_samples() as usize * 2;
+        assert!(buf[..held].iter().all(|&s| s == 0.0));
+        assert_eq!(&buf[held..], &input[..input.len() - held]);
+    }
+
+    /// The detector has to know the level already when we come back. Starting it from zero
+    /// reads as "very quiet" and the gain would shoot up to the maximum.
+    #[test]
+    fn coming_back_from_bypass_does_not_surge() {
+        let mut a = AutoGain::new(48_000.0);
+        let tone: Vec<f32> = (0..48_000)
+            .map(|i| 0.35 * (2.0 * std::f32::consts::PI * 220.0 * i as f32 / 48_000.0).sin())
+            .collect();
+        a.set_enabled(false);
+        a.process(&mut tone.clone(), 1);
+        assert_eq!(a.get_param(METER_CURRENT_GAIN), Some(1.0));
+
+        a.set_enabled(true);
+        for block in tone.clone().chunks_mut(256) {
+            a.process(block, 1);
+            let gain = a.get_param(METER_CURRENT_GAIN).unwrap();
+            assert!(gain < 1.1, "gain ran off to {gain}");
+        }
     }
 
     #[test]

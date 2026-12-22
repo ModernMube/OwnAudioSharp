@@ -241,7 +241,8 @@ impl SmartMaster {
     }
 
     /// Splits into a main (high) and a mono sub (low) band, runs each through its
-    /// own trim, alignment and limiter, then sums them back.
+    /// own trim, alignment and limiter, then sums them back. Bypassed there is no split:
+    /// everything rides the main line and the sub just drains.
     fn process_crossover_chain(&mut self, buffer: &mut [f32], ch: usize, frames: usize) {
         self.ensure_scratch(frames);
 
@@ -254,21 +255,11 @@ impl SmartMaster {
             };
         }
 
-        self.crossover
-            .process_channel(&mut self.temp_l[..frames], &mut self.sub_l[..frames], 0);
-        self.crossover
-            .process_channel(&mut self.temp_r[..frames], &mut self.sub_r[..frames], 1);
-
-        // Trim, then align, then limit — the order a driver sees it.
-        for f in 0..frames {
-            self.mono_sub[f] = (self.sub_l[f] + self.sub_r[f]) * 0.5 * self.out_gain[2];
-            self.temp_l[f] *= self.out_gain[0];
-            self.temp_r[f] *= self.out_gain[1];
+        if self.enabled {
+            self.split_bands(frames);
+        } else {
+            self.mono_sub[..frames].fill(0.0);
         }
-
-        self.phase.process_channel(&mut self.temp_l[..frames], 0);
-        self.phase.process_channel(&mut self.temp_r[..frames], 1);
-        self.phase.process_channel(&mut self.mono_sub[..frames], 2);
 
         // The main band goes through as a stereo pair so its limiter stays linked.
         for f in 0..frames {
@@ -286,6 +277,24 @@ impl SmartMaster {
                 buffer[f * ch + 1] = self.band_scratch[f * 2 + 1] + sub;
             }
         }
+    }
+
+    /// Crossover, trim, then align: the order a driver sees it, up to the limiters.
+    fn split_bands(&mut self, frames: usize) {
+        self.crossover
+            .process_channel(&mut self.temp_l[..frames], &mut self.sub_l[..frames], 0);
+        self.crossover
+            .process_channel(&mut self.temp_r[..frames], &mut self.sub_r[..frames], 1);
+
+        for f in 0..frames {
+            self.mono_sub[f] = (self.sub_l[f] + self.sub_r[f]) * 0.5 * self.out_gain[2];
+            self.temp_l[f] *= self.out_gain[0];
+            self.temp_r[f] *= self.out_gain[1];
+        }
+
+        self.phase.process_channel(&mut self.temp_l[..frames], 0);
+        self.phase.process_channel(&mut self.temp_r[..frames], 1);
+        self.phase.process_channel(&mut self.mono_sub[..frames], 2);
     }
 
     /// Mirrors the C# `CompressorEffect._autoMakeupGain`: guess a makeup from
@@ -342,7 +351,7 @@ impl Effect for SmartMaster {
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: u16) {
-        if !self.enabled || channels == 0 {
+        if channels == 0 {
             return;
         }
         let ch = channels as usize;
@@ -351,16 +360,20 @@ impl Effect for SmartMaster {
             return;
         }
 
-        self.subsonic.process(buffer, channels);
-        self.eq.process(buffer, channels);
-        self.peq.process(buffer, channels);
+        if self.enabled {
+            self.subsonic.process(buffer, channels);
+            self.eq.process(buffer, channels);
+            self.peq.process(buffer, channels);
 
-        if self.subharmonic.enabled() && self.subharmonic.mix() > 0.0 {
-            self.subharmonic.process(buffer, channels);
+            if self.subharmonic.enabled() && self.subharmonic.mix() > 0.0 {
+                self.subharmonic.process(buffer, channels);
+            }
+
+            self.compressor.process(buffer, channels);
         }
 
-        self.compressor.process(buffer, channels);
-
+        // The limiters run either way. Switched off they are plain delay lines, and that
+        // delay is the latency we reported.
         if self.crossover_active() {
             self.process_crossover_chain(buffer, ch, frames);
         }
@@ -370,7 +383,7 @@ impl Effect for SmartMaster {
     fn set_param(&mut self, param_id: u32, value: f32) -> bool {
         match param_id {
             PARAM_ENABLED => {
-                self.enabled = value >= 0.5;
+                self.set_enabled(value >= 0.5);
                 true
             }
             PARAM_MIX => {
@@ -531,12 +544,16 @@ impl Effect for SmartMaster {
         }
     }
 
+    /// Yes even when bypassed, the limiters' look-ahead has to stay in the signal path.
     fn is_enabled(&self) -> bool {
-        self.enabled
+        true
     }
 
     fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
+        self.main_limiter.set_enabled(enabled);
+        self.sub_limiter.set_enabled(enabled);
+        self.limiter.set_enabled(enabled);
     }
 
     fn latency_samples(&self) -> u32 {
@@ -588,13 +605,43 @@ mod tests {
     }
 
     #[test]
-    fn disabled_passes_signal_through() {
+    fn bypass_is_a_plain_delay_with_or_without_the_crossover() {
+        for (crossover, frames) in [(0.0, 240), (1.0, 480)] {
+            let mut sm = SmartMaster::new(SR);
+            sm.set_param(PARAM_CROSSOVER_ENABLED, crossover);
+            sm.set_param(PARAM_BAND_0 + 10, 9.0);
+            sm.set_param(PARAM_LIMIT_THRESHOLD, -12.0);
+            sm.set_param(PARAM_ENABLED, 0.0);
+            assert!(sm.is_enabled(), "the chain has to keep driving the lines");
+            assert_eq!(sm.get_param(PARAM_ENABLED), Some(0.0));
+            assert_eq!(sm.latency_samples(), frames);
+
+            let input = stereo_tone(200.0, 0.9, 2_048);
+            let mut buf = input.clone();
+            for block in buf.chunks_mut(2 * 300) {
+                sm.process(block, 2);
+            }
+
+            let held = frames as usize * 2;
+            assert!(buf[..held].iter().all(|&s| s == 0.0));
+            assert_eq!(&buf[held..], &input[..input.len() - held]);
+        }
+    }
+
+    #[test]
+    fn mastering_picks_up_again_after_a_bypass() {
         let mut sm = SmartMaster::new(SR);
-        sm.set_param(PARAM_ENABLED, 0.0);
-        let input = stereo_tone(200.0, 0.3, 512);
-        let mut buf = input.clone();
+        sm.set_param(PARAM_LIMIT_THRESHOLD, -6.0);
+        sm.set_enabled(false);
+        sm.process(&mut stereo_tone(400.0, 1.0, 4_096), 2);
+        sm.set_enabled(true);
+
+        let mut buf = stereo_tone(400.0, 1.0, 24_000);
         sm.process(&mut buf, 2);
-        assert_eq!(buf, input);
+        let peak = buf[buf.len() / 2..]
+            .iter()
+            .fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(peak < db_to_lin(-5.0), "limiter stayed off, peak {peak}");
     }
 
     #[test]

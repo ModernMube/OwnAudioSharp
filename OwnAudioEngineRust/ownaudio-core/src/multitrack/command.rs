@@ -951,6 +951,45 @@ mod tests {
         assert_eq!(out[240], 0.5, "both impulses belong at 5 ms (240 frames)");
     }
 
+    #[test]
+    fn switching_off_any_lookahead_effect_keeps_the_tracks_aligned() {
+        use crate::effects::{AutoGain, PitchShift, SmartMaster};
+
+        let effects: [Box<dyn Effect>; 3] = [
+            Box::new(AutoGain::new(48_000.0)),
+            Box::new(PitchShift::new(48_000.0)),
+            Box::new(SmartMaster::new(48_000.0)),
+        ];
+        for fx in effects {
+            let kind = fx.effect_type();
+            let latency = fx.latency_samples() as usize;
+            assert!(latency > 0);
+
+            let (mut ctl, mut mixer) = wired();
+            let mut impulse = vec![0.0f32; latency + 512];
+            impulse[0] = 0.25;
+
+            let (a, sa) = ctl.add_track().unwrap();
+            ctl.set_track_source(a, Some(Box::new(VecSource::new(impulse.clone()))))
+                .unwrap();
+            let id = ctl.add_effect(a, fx).unwrap();
+            ctl.set_effect_enabled(a, id, false).unwrap();
+
+            let (b, sb) = ctl.add_track().unwrap();
+            ctl.set_track_source(b, Some(Box::new(VecSource::new(impulse.clone()))))
+                .unwrap();
+            sa.set_state(TrackState::Playing);
+            sb.set_state(TrackState::Playing);
+
+            let mut out = vec![0.0f32; impulse.len()];
+            for block in out.chunks_mut(256) {
+                mixer.mix(block);
+            }
+            assert_eq!(out[latency], 0.5, "{kind:?} let its track slip");
+            assert_eq!(out.iter().filter(|s| **s != 0.0).count(), 1, "{kind:?}");
+        }
+    }
+
     /// Turned up and turned down, both while the limiter already sits on the track.
     #[test]
     fn a_limiter_lookahead_change_realigns_the_tracks() {

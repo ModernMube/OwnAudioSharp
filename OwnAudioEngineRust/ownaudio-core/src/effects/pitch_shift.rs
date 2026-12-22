@@ -293,8 +293,10 @@ impl Effect for PitchShift {
         self.wet_fade = 0.0;
     }
 
+    /// Bypass is ours to do, see the dry line in `process`. If the chain skipped us the
+    /// track would jump ahead by the whole WSOLA latency.
     fn is_enabled(&self) -> bool {
-        self.enabled
+        true
     }
 
     fn set_enabled(&mut self, enabled: bool) {
@@ -393,6 +395,8 @@ mod tests {
         let mut p = PitchShift::new(44100.0);
         p.set_param(PARAM_SEMITONES, 5.0);
         p.set_enabled(false);
+        assert!(p.is_enabled(), "the chain has to keep driving the line");
+        assert_eq!(p.get_param(PARAM_ENABLED), Some(0.0));
         let l = p.latency_samples() as usize;
         let ch = 2usize;
         let frames = l + 1024;
