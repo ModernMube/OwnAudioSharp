@@ -18,17 +18,19 @@
 //! applied identically to every channel of a frame, and delays each channel
 //! through its own 5 ms (frame-counted) look-ahead line — so the look-ahead is a
 //! full 5 ms per channel, the window is frame aligned and the stereo image never
-//! drifts.  Mono input stays bit identical to the per-sample reference; the
+//! drifts.  Channels past the stereo pair are not leveled, only delayed, so they stay
+//! in time with it.  Mono input stays bit identical to the per-sample reference; the
 //! reported latency is now channel-independent (fixing the plugin delay
 //! compensation for mono chains).
 //!
 //! The smoothed RMS level is recursive, so it is denormal-flushed (2.12): a
 //! decaying tail would otherwise park in the subnormal range and stall the CPU
-//! on the audio thread.  The per-channel look-ahead lines are pre-allocated
-//! during construction and never reallocated on the audio thread.
+//! on the audio thread.  The look-ahead line is laid out before the effect goes
+//! live and never reallocated on the audio thread.
 
 use super::{Effect, EffectType, METER_CURRENT_GAIN, METER_INPUT_LEVEL, PARAM_ENABLED, PARAM_MIX};
 use crate::denormal;
+use std::any::Any;
 
 /// Param ID 2 — target RMS level (0.01 … 1.0).
 pub const PARAM_TARGET_LEVEL: u32 = 2;
@@ -48,9 +50,8 @@ const RMS_WINDOW_SIZE: usize = 64;
 /// Maximum per-frame change in the applied gain (slew limiter).
 const GAIN_SLEW_RATE: f32 = 0.001;
 
-/// Highest interleaved channel count with a dedicated look-ahead line (the engine
-/// is stereo; any extra channels pass through unprocessed).
-const MAX_CHANNELS: usize = 2;
+/// Channels the detector listens to and the gain works on. Any further one is only delayed.
+const LEVELED_CHANNELS: usize = 2;
 
 /// Automatic gain control effect.
 pub struct AutoGain {
@@ -66,7 +67,12 @@ pub struct AutoGain {
     rms_level: f32,
     rms_accumulator: f32,
     rms_frame_count: usize,
-    lookahead_buffers: [Vec<f32>; MAX_CHANNELS],
+    lookahead_frames: usize,
+    /// Look-ahead ring of whole interleaved frames.
+    line: Vec<f32>,
+    /// Channels `line` is laid out for.
+    channels: usize,
+    /// Frame `line` is read from and written to next.
     lookahead_index: usize,
 }
 
@@ -80,8 +86,7 @@ impl AutoGain {
         } else {
             44_100.0
         };
-        // 5 ms look-ahead ring buffer per channel (length counted in frames).
-        let lookahead_length = (0.005 * sample_rate) as usize;
+        let lookahead_frames = ((0.005 * sample_rate) as usize).max(1);
         Self {
             enabled: true,
             target_level: 0.25,
@@ -94,11 +99,24 @@ impl AutoGain {
             rms_level: 0.0,
             rms_accumulator: 0.0,
             rms_frame_count: 0,
-            lookahead_buffers: [
-                vec![0.0; lookahead_length.max(1)],
-                vec![0.0; lookahead_length.max(1)],
-            ],
+            lookahead_frames,
+            line: vec![0.0; lookahead_frames * LEVELED_CHANNELS],
+            channels: LEVELED_CHANNELS,
             lookahead_index: 0,
+        }
+    }
+
+    /// Lays the line out for another width. What it holds belongs to the old one.
+    fn ensure_channels(&mut self, channels: usize) {
+        if channels == self.channels {
+            return;
+        }
+        self.channels = channels;
+        self.line.fill(0.0);
+        self.lookahead_index = 0;
+        let needed = self.lookahead_frames * channels;
+        if self.line.len() < needed {
+            self.line.resize(needed, 0.0);
         }
     }
 }
@@ -108,7 +126,18 @@ impl Effect for AutoGain {
         EffectType::AutoGain
     }
 
-    #[allow(clippy::needless_range_loop)]
+    fn prepare(&mut self, channels: u16, _max_samples: usize) {
+        self.ensure_channels(channels.max(1) as usize);
+    }
+
+    fn take_buffers(&mut self, spare: &mut dyn Any) {
+        if let Some(spare) = spare.downcast_mut::<Self>() {
+            std::mem::swap(&mut self.line, &mut spare.line);
+            // The next block lays it out.
+            self.channels = 0;
+        }
+    }
+
     fn process(&mut self, buffer: &mut [f32], channels: u16) {
         let active = self.enabled;
         let att = self.attack_coeff;
@@ -121,8 +150,8 @@ impl Effect for AutoGain {
         let inv_rel = 1.0 - rel;
 
         let stride = (channels.max(1)) as usize;
-        let ch = stride.min(MAX_CHANNELS);
-        let lookahead_length = self.lookahead_buffers[0].len();
+        let ch = stride.min(LEVELED_CHANNELS);
+        self.ensure_channels(stride);
         // Mean square is taken over every sample in the window, so mono stays bit
         // identical (window = 64 samples) while stereo averages the linked energy
         // of both channels across 64 frames.
@@ -166,27 +195,26 @@ impl Effect for AutoGain {
                 gain += gain_diff.clamp(-GAIN_SLEW_RATE, GAIN_SLEW_RATE);
             }
 
-            // 3. Per-channel look-ahead delay, then the shared gain, soft knee and
-            //    safety clamp.
-            for c in 0..ch {
-                let delayed_sample = self.lookahead_buffers[c][index];
-                self.lookahead_buffers[c][index] = frame[c];
-                if !active {
-                    frame[c] = delayed_sample;
-                    continue;
+            // 3. Look-ahead delay on every channel, then the shared gain, soft knee and
+            //    safety clamp on the leveled ones.
+            let held = &mut self.line[index * stride..][..stride];
+            for (sample, held) in frame.iter_mut().zip(held) {
+                std::mem::swap(sample, held);
+            }
+            if active {
+                for sample in frame.iter_mut().take(ch) {
+                    let mut output = *sample * gain;
+                    if output > 0.95 {
+                        output = 0.95 + (output - 0.95) * 0.1;
+                    } else if output < -0.95 {
+                        output = -0.95 + (output + 0.95) * 0.1;
+                    }
+                    *sample = output.clamp(-0.99, 0.99);
                 }
-
-                let mut output = delayed_sample * gain;
-                if output > 0.95 {
-                    output = 0.95 + (output - 0.95) * 0.1;
-                } else if output < -0.95 {
-                    output = -0.95 + (output + 0.95) * 0.1;
-                }
-                frame[c] = output.clamp(-0.99, 0.99);
             }
 
             index += 1;
-            if index >= lookahead_length {
+            if index >= self.lookahead_frames {
                 index = 0;
             }
         }
@@ -255,9 +283,7 @@ impl Effect for AutoGain {
         self.rms_level = 0.0;
         self.rms_accumulator = 0.0;
         self.rms_frame_count = 0;
-        for line in self.lookahead_buffers.iter_mut() {
-            line.iter_mut().for_each(|s| *s = 0.0);
-        }
+        self.line.fill(0.0);
         self.lookahead_index = 0;
     }
 
@@ -272,11 +298,8 @@ impl Effect for AutoGain {
     }
 
     fn latency_samples(&self) -> u32 {
-        // Each per-channel look-ahead line delays its channel by its whole length
-        // in frames, so the reported latency is the line length and is independent
-        // of the channel count — the plugin delay compensation stays correct for
-        // both mono and stereo chains.
-        self.lookahead_buffers[0].len().max(1) as u32
+        // Every channel is held for the whole line, however many there are.
+        self.lookahead_frames as u32
     }
 }
 
@@ -553,6 +576,39 @@ mod tests {
         let expected = reference.process(&mono);
         let err = rms_error_db(&produced, &expected);
         assert!(err < -60.0, "mono RMS error {err:.1} dB exceeds -60 dB");
+    }
+
+    /// Surround next to the stereo pair: it isn't leveled, but has to stay in time with it.
+    #[test]
+    fn channels_past_the_pair_are_delayed_as_well() {
+        for enabled in [true, false] {
+            let pair = stereo_swell(2_048);
+            let mut wide: Vec<f32> = pair
+                .chunks(2)
+                .enumerate()
+                .flat_map(|(f, p)| [p[0], p[1], f as f32, -(f as f32), 0.5, f as f32 * 2.0])
+                .collect();
+            let input = wide.clone();
+            let mut pair = pair;
+
+            let (mut a, mut b) = (AutoGain::new(48_000.0), AutoGain::new(48_000.0));
+            a.set_enabled(enabled);
+            b.set_enabled(enabled);
+            for (wide, pair) in wide.chunks_mut(6 * 100).zip(pair.chunks_mut(2 * 100)) {
+                a.process(wide, 6);
+                b.process(pair, 2);
+            }
+
+            let held = a.latency_samples() as usize;
+            for (f, frame) in wide.chunks(6).enumerate() {
+                assert_eq!(frame[..2], pair[f * 2..f * 2 + 2], "the pair, frame {f}");
+                let due = match f.checked_sub(held) {
+                    Some(from) => &input[from * 6 + 2..from * 6 + 6],
+                    None => &[0.0; 4],
+                };
+                assert_eq!(&frame[2..], due, "the rest, frame {f}, enabled {enabled}");
+            }
+        }
     }
 
     #[test]

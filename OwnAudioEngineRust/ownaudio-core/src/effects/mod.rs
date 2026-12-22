@@ -279,6 +279,7 @@ pub trait Effect: Any + Send {
 /// the types that don't care how many channels they get.
 pub(crate) fn spare_for(kind: EffectType, sample_rate: f32) -> Option<Box<dyn Effect>> {
     Some(match kind {
+        EffectType::AutoGain => Box::new(AutoGain::new(sample_rate)),
         EffectType::Equalizer => Box::new(Equalizer::new(sample_rate)),
         EffectType::Equalizer30 => Box::new(Equalizer30::new(sample_rate)),
         EffectType::Limiter => Box::new(Limiter::new(sample_rate)),

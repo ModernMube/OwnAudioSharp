@@ -359,7 +359,8 @@ fn live_changes_never_touch_the_allocator() {
 #[test]
 fn a_wider_source_never_touches_the_allocator() {
     const RATE: f32 = 48_000.0;
-    let effects: [Box<dyn Effect>; 5] = [
+    let effects: [Box<dyn Effect>; 6] = [
+        Box::new(AutoGain::new(RATE)),
         Box::new(Equalizer::new(RATE)),
         Box::new(Equalizer30::new(RATE)),
         Box::new(Limiter::new(RATE)),
