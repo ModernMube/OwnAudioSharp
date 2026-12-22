@@ -2,9 +2,8 @@
 //!
 //! Cross-platform audio I/O library for OwnAudioSharp, built on top of [cpal].
 //!
-//! This crate provides the first layer of the OwnAudioSharp Rust refactor:
-//! raw audio device enumeration and stream management.  DSP, mixing, and
-//! ring buffers will be added in subsequent layers.
+//! Devices and streams, decoding, resampling, the effects and the multi-track mixer all live
+//! here. The C ABI on top of it is the `ownaudio-ffi` crate.
 //!
 //! ## Quick start
 //!
@@ -35,7 +34,6 @@ pub mod error;
 pub mod fade;
 pub mod format;
 pub mod load;
-pub mod mixer;
 pub mod multitrack;
 pub mod resampler;
 pub mod ringbuffer;
@@ -56,7 +54,6 @@ pub use device::{
 pub use effects::{Effect, EffectChain, EffectType};
 pub use engine::AudioEngine;
 pub use error::{AudioError, Result};
-pub use mixer::Mixer;
 pub use multitrack::{
     capture_channel, CaptureController, CaptureHub, CaptureTap, FileSourceControl, FileTrackSource,
     GroupClipData, GroupSourceControl, GroupTrackSource, MemorySourceControl, MemoryTrackSource,

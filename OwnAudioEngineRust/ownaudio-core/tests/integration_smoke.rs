@@ -39,7 +39,7 @@ fn sine_wave_output_smoke() {
 /// no errors or panics.  Does not require an audio device to be present.
 #[test]
 fn ring_buffer_resampler_mixer_chain() {
-    use ownaudio_core::{format, ring_buffer, Mixer, Resampler};
+    use ownaudio_core::{format, ring_buffer, MultiTrackMixer, Resampler, TrackState};
     use std::f32::consts::TAU;
 
     let input_rate = 44_100u32;
@@ -85,21 +85,25 @@ fn ring_buffer_resampler_mixer_chain() {
         );
     }
 
-    // 5. Mix two copies of the resampled output (simulates two tracks).
-    let ch0_a: &[f32] = &planar_resampled[0][..frames_out];
-    let ch1_a: &[f32] = &planar_resampled[1][..frames_out];
-    let ch0_b = ch0_a.to_vec(); // second "track" copy
-    let ch1_b = ch1_a.to_vec();
-
-    let mut mixer = Mixer::new(frames_out);
-    let mut mixed_ch0 = vec![0.0f32; frames_out];
-    let mut mixed_ch1 = vec![0.0f32; frames_out];
-    mixer.mix(&[ch0_a, &ch0_b], &mut mixed_ch0);
-    mixer.mix(&[ch1_a, &ch1_b], &mut mixed_ch1);
-
-    assert!(mixed_ch0.iter().all(|&s| s.is_finite()));
-    assert!(mixed_ch1.iter().all(|&s| s.is_finite()));
     assert!(frames_out > 0, "resampler must produce output frames");
+
+    // 5. Two tracks play the same thing, each from a ring of its own.
+    let resampled: Vec<f32> = (0..frames_out)
+        .flat_map(|f| [planar_resampled[0][f], planar_resampled[1][f]])
+        .collect();
+    let mut mixer = MultiTrackMixer::new(output_rate as f32, channels as u16);
+    for _ in 0..2 {
+        let (mut writer, reader) = ring_buffer(resampled.len());
+        assert_eq!(writer.write(&resampled), resampled.len());
+        let (id, shared) = mixer.add_track();
+        mixer.set_track_source(id, Some(Box::new(reader)));
+        shared.set_state(TrackState::Playing);
+    }
+
+    let mut mixed = vec![0.0f32; resampled.len()];
+    mixer.mix(&mut mixed);
+    assert!(mixed.iter().any(|s| s.abs() > 0.1), "nothing came through");
+    assert!(mixed.iter().zip(&resampled).all(|(m, s)| *m == s * 2.0));
 }
 
 /// Smoke test: enumerate output and input devices without panicking.
