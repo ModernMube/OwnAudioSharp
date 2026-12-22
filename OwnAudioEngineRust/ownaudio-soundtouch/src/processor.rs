@@ -44,6 +44,10 @@ pub enum SettingId {
     InitialLatency = 8,
 }
 
+/// Frames sent down the pipeline in one go. The buffers between the stages have to hold a
+/// few of these instead of a few of the caller's blocks.
+const CHUNK: usize = 512;
+
 /// Which pipeline stage currently feeds the output.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum OutputMode {
@@ -261,7 +265,13 @@ impl SoundTouchProcessor {
         }
 
         self.samples_expected_out += num as f64 / (self.effective_rate * self.effective_tempo);
+        for chunk in samples[..num * self.channels].chunks(CHUNK * self.channels) {
+            self.push(chunk, chunk.len() / self.channels);
+        }
+        Ok(())
+    }
 
+    fn push(&mut self, samples: &[f32], num: usize) {
         if self.effective_rate <= 1.0 {
             self.rate_transposer.put_samples(samples, num);
             // stretch.MoveSamples(rate_transposer)
@@ -279,7 +289,24 @@ impl SoundTouchProcessor {
             rt.put_samples(src, avail);
             st.output_mut().receive_samples(avail);
         }
-        Ok(())
+    }
+
+    /// Sizes every buffer so that blocks of up to `max_block` frames don't allocate later, with
+    /// the pitch anywhere within an octave and the tempo between half and double. Past that
+    /// they still grow once, as they need it.
+    ///
+    /// It counts on the caller taking the output as it comes, at most a block and a sequence
+    /// may be left waiting. Fewer channels than now fit too, more do not.
+    pub fn reserve(&mut self, max_block: usize) {
+        let (stretch_input, sequence) = self.stretch.worst_case(0.25, 4.0);
+        // An octave down the stretcher gets twice the frames. A pitch change can hand its whole
+        // input over to the transposer, so that one has to take as much.
+        let inner = stretch_input + 4 * CHUNK;
+        // What waits, plus what a block brings at half tempo.
+        let output = 3 * max_block + 2 * sequence;
+
+        self.stretch.reserve(inner, output);
+        self.rate_transposer.reserve(inner, output + stretch_input);
     }
 
     /// Number of processed output frames available.

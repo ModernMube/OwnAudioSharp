@@ -811,9 +811,14 @@ impl MultiTrackMixer {
             MixerCommand::SetTrackDelay {
                 track_id,
                 delay_frames,
+                ring,
             } => {
-                if let Some(track) = self.track_mut(track_id) {
-                    track.set_pdc_delay(delay_frames);
+                let unused = match self.track_mut(track_id) {
+                    Some(track) => track.set_pdc_delay(delay_frames, ring),
+                    None => ring,
+                };
+                if unused.capacity() > 0 {
+                    let _ = retire.push(Retired::DelayLine(unused));
                 }
             }
             MixerCommand::SetCaptureSink { sink } => {

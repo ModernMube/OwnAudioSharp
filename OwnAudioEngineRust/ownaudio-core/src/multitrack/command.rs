@@ -36,7 +36,7 @@ use crate::effects::{Effect, EffectEntry, LatencyParam, LatencyStage, METER_CURR
 use crate::ringbuffer::{ring_buffer, RingBufferReader, RingBufferWriter};
 
 use super::fx_tap::{fx_tap, FxTap, FxTapReader};
-use super::track::{Track, TrackShared, TrackSource, TrackState};
+use super::track::{PdcDelay, Track, TrackShared, TrackSource, TrackState};
 
 /// Upper bound (exclusive) of effect parameter ids probed for their default
 /// values when an effect is added, so the control-side shadow can answer
@@ -115,6 +115,8 @@ pub enum MixerCommand {
         track_id: u64,
         /// Compensation delay in frames (`max_chain_latency − this_chain_latency`).
         delay_frames: u32,
+        /// Delay line for it, sized by [`PdcDelay::ring_for`].
+        ring: Vec<f32>,
     },
     /// Install (or clear) the master-output capture sink. When present, the audio
     /// thread copies every rendered master block into it after master effects and
@@ -152,6 +154,8 @@ pub enum Retired {
     CaptureSink(RingBufferWriter),
     /// A replaced, cleared or orphaned effect-chain tap.
     FxTap(FxTap),
+    /// A delay line the compensation has outgrown, or one for a track that is gone.
+    DelayLine(Vec<f32>),
 }
 
 /// Error returned when a command cannot be enqueued because the queue is full.
@@ -458,9 +462,13 @@ impl MixerController {
     pub fn add_effect(
         &mut self,
         track_id: u64,
-        effect: Box<dyn Effect>,
+        mut effect: Box<dyn Effect>,
     ) -> Result<u64, CommandError> {
         let effect_id = self.next_effect_id;
+
+        let width = self.prepared_width();
+        let frames = self.max_buffer_size.div_ceil(self.channels.max(1) as usize);
+        effect.prepare(width, frames * width as usize);
 
         // Snapshot the effect's defaults before it moves to the audio thread.
         let mut params = Vec::new();
@@ -500,6 +508,11 @@ impl MixerController {
         self.effect_shadows.retain(|s| s.effect_id != effect_id);
         self.recompute_pdc();
         Ok(())
+    }
+
+    /// Channels everything on a track is sized for. Same as [`Track::new`] goes by.
+    fn prepared_width(&self) -> u16 {
+        self.channels.max(2)
     }
 
     /// Total effect-chain latency for a track, in frames (sum of its effects'
@@ -553,6 +566,7 @@ impl MixerController {
                 .enqueue(MixerCommand::SetTrackDelay {
                     track_id: tid,
                     delay_frames: comp,
+                    ring: PdcDelay::ring_for(comp, self.prepared_width()),
                 })
                 .is_ok()
             {

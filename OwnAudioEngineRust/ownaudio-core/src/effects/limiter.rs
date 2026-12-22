@@ -385,6 +385,10 @@ impl Effect for Limiter {
         EffectType::Limiter
     }
 
+    fn prepare(&mut self, channels: u16, _max_samples: usize) {
+        self.ensure_channels(channels.max(1) as usize);
+    }
+
     fn process(&mut self, buffer: &mut [f32], channels: u16) {
         self.ensure_channels(channels.max(1) as usize);
         if !self.enabled {

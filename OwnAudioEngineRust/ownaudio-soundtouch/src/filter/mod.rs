@@ -18,7 +18,7 @@ mod tests {
         let mut fir = FirFilter::new();
         // result_div_factor = 0 → no scaling.
         let coeffs = [1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
-        fir.set_coefficients(&coeffs, 0).unwrap();
+        fir.set_coefficients(coeffs.iter().copied(), 0).unwrap();
 
         // mono: 16 input samples, impulse at index 0
         let mut src = [0.0f32; 16];
@@ -36,7 +36,7 @@ mod tests {
     fn fir_dc_gain_is_coefficient_sum() {
         let mut fir = FirFilter::new();
         let coeffs = [0.125f32; 8]; // sums to 1.0 → unity DC gain
-        fir.set_coefficients(&coeffs, 0).unwrap();
+        fir.set_coefficients(coeffs.iter().copied(), 0).unwrap();
         let src = [1.0f32; 32];
         let mut dest = [0.0f32; 32];
         let n = fir.evaluate(&mut dest, &src, 32, 1);

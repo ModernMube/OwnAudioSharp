@@ -463,9 +463,9 @@ impl TrackShared {
     /// Sets the width the track decodes and processes at; `0` restores the default of
     /// following the bus.
     ///
-    /// The per-track SoundTouch stage is built for the bus width when the track is
-    /// constructed, so the first block after a change rebuilds it — do this while binding a
-    /// source, not mid-playback.
+    /// Any width up to the bus (or stereo) fits the buffers the track was built with. A wider one
+    /// grows them on the audio thread in the next block, so do that while binding a source, not
+    /// mid-playback. Either way what the stretch stage holds is dropped.
     #[inline]
     pub fn set_source_channels(&self, channels: u16) {
         self.src_channels.store(channels, Ordering::Relaxed);
@@ -759,28 +759,18 @@ impl Default for TrackShared {
     }
 }
 
-/// A single audio track within a [`super::MultiTrackMixer`].
-///
-/// Owned by the audio thread.  On every render block the mixer reads the
-/// track's [`TrackSource`] into a private scratch buffer, applies the effect
-/// chain, scales by gain, and sums the result additively into the shared output
-/// (see [`super::MultiTrackMixer::mix`]).
-///
-/// Parameters live in [`Track::shared`] (`Arc<TrackShared>`) so the control
-/// thread can mutate them lock-free while the audio thread reads them.
 /// Per-track plugin delay compensation (PDC): a delay line applied to the track's
 /// output so tracks with lower-latency effect chains line up sample-accurately with
 /// the track that has the highest latency.
 ///
 /// The mixer computes each track's compensation as `max_chain_latency − this_chain_latency`
 /// and pushes it here via [`Track::set_pdc_delay`]. A zero delay is a pure passthrough and
-/// touches no memory. On a delay change the ring is resized (once, like the render scratch)
-/// and cleared — this happens only when an effect is added or removed, never per block.
-struct PdcDelay {
-    /// Interleaved ring buffer, `capacity_frames * channels` samples; empty at zero delay.
+/// touches no memory. The ring for a new delay comes with the command, built on the control
+/// thread; the old one goes back the same way.
+pub(crate) struct PdcDelay {
+    /// Interleaved ring buffer, `delay_frames + 1` frames of `channels` are in use; empty at
+    /// zero delay.
     ring: Vec<f32>,
-    /// Ring capacity in frames (`delay_frames + 1`).
-    capacity_frames: usize,
     /// Channel count the ring is currently laid out for.
     channels: usize,
     /// Next frame slot to write.
@@ -793,21 +783,30 @@ impl PdcDelay {
     fn new() -> Self {
         Self {
             ring: Vec::new(),
-            capacity_frames: 0,
             channels: 0,
             write_frame: 0,
             delay_frames: 0,
         }
     }
 
-    /// Sets the compensation delay in frames. Clears the delay line on a change,
-    /// since the buffered history belongs to the old delay length.
-    fn set_delay(&mut self, frames: usize) {
-        if frames != self.delay_frames {
-            self.delay_frames = frames;
-            self.write_frame = 0;
-            self.ring.iter_mut().for_each(|s| *s = 0.0);
+    /// The ring `frames` of delay need on a track up to `channels` wide.
+    pub(crate) fn ring_for(frames: u32, channels: u16) -> Vec<f32> {
+        match frames {
+            0 => Vec::new(),
+            n => vec![0.0; (n as usize + 1) * channels as usize],
         }
+    }
+
+    /// Sets the compensation delay in frames, on a fresh `ring` (see [`Self::ring_for`]). Hands
+    /// back the ring that is out of use, so it can be freed elsewhere. The history in it
+    /// belongs to the old delay length.
+    fn set_delay(&mut self, frames: usize, ring: Vec<f32>) -> Vec<f32> {
+        if frames == self.delay_frames {
+            return ring;
+        }
+        self.delay_frames = frames;
+        self.write_frame = 0;
+        std::mem::replace(&mut self.ring, ring)
     }
 
     /// Clears the buffered history without changing the delay length.
@@ -824,14 +823,13 @@ impl PdcDelay {
         }
         let ch = (channels as usize).max(1);
         let cap = d + 1;
-        // Size the ring the first time (or when the delay/channel layout changes).
-        // This is the same one-time, off-the-steady-path growth the render scratch
-        // uses — it only happens when an effect is added or removed.
-        if self.ring.len() != cap * ch || self.channels != ch || self.capacity_frames != cap {
-            self.ring = vec![0.0f32; cap * ch];
-            self.capacity_frames = cap;
+        if self.channels != ch {
             self.channels = ch;
-            self.write_frame = 0;
+            self.reset();
+        }
+        // Only a source wider than the ring was built for gets here.
+        if self.ring.len() < cap * ch {
+            self.ring.resize(cap * ch, 0.0);
         }
 
         let frames = buf.len() / ch;
@@ -847,6 +845,15 @@ impl PdcDelay {
     }
 }
 
+/// A single audio track within a [`super::MultiTrackMixer`].
+///
+/// Owned by the audio thread.  On every render block the mixer reads the
+/// track's [`TrackSource`] into a private scratch buffer, applies the effect
+/// chain, scales by gain, and sums the result additively into the shared output
+/// (see [`super::MultiTrackMixer::mix`]).
+///
+/// Parameters live in [`Track::shared`] (`Arc<TrackShared>`) so the control
+/// thread can mutate them lock-free while the audio thread reads them.
 pub struct Track {
     /// Stable identifier, unique within the owning mixer for its lifetime.
     pub id: u64,
@@ -960,22 +967,26 @@ impl Track {
     ///
     /// `channels` is the mixer's output channel count — the same count the mixer
     /// passes to [`Track::process_additive`] every block. Passing it here lets the
-    /// per-track SoundTouch stretch stage build and warm up its processor on this
-    /// (control) thread, so the audio thread never pays the FIR-build / allocation
-    /// cost on the first tempo/pitch change.
+    /// per-track SoundTouch stretch stage build and size its processor on this
+    /// (control) thread, so the audio thread never pays for it on the first
+    /// tempo/pitch change.
     pub fn new(id: u64, sample_rate: f32, channels: u16, max_buffer_size: usize) -> Self {
         let shared = Arc::new(TrackShared::new());
         let gain_smoother = SmoothedParam::new(shared.gain(), sample_rate, GAIN_SMOOTH_MS);
         let pan_smoother = SmoothedParam::new(shared.pan(), sample_rate, GAIN_SMOOTH_MS);
+        // The source brings its own width later. Stereo is the least to be ready for, mono bus
+        // or not.
+        let width = channels.max(2);
+        let samples = max_buffer_size.div_ceil(channels.max(1) as usize) * width as usize;
         Self {
             id,
             shared,
             effects: EffectChain::with_capacity(MAX_EFFECTS_PER_TRACK),
             source: None,
-            scratch: vec![0.0f32; max_buffer_size],
+            scratch: vec![0.0f32; samples],
             gain_smoother,
             pan_smoother,
-            stretch: super::stretch::TrackStretch::new(sample_rate, channels, max_buffer_size, id),
+            stretch: super::stretch::TrackStretch::new(sample_rate, width, samples, id),
             pdc: PdcDelay::new(),
             start_silence_remaining: 0,
             unity_run_frames: 0,
@@ -1002,8 +1013,9 @@ impl Track {
 
     /// Sets this track's plugin delay compensation in frames (the mixer computes
     /// `max_chain_latency − this_chain_latency`). Zero disables compensation.
-    pub(crate) fn set_pdc_delay(&mut self, frames: u32) {
-        self.pdc.set_delay(frames as usize);
+    /// Returns the delay line that went out of use, for the caller to retire.
+    pub(crate) fn set_pdc_delay(&mut self, frames: u32, ring: Vec<f32>) -> Vec<f32> {
+        self.pdc.set_delay(frames as usize, ring)
     }
 
     /// The track's effect-chain tap slot, so the mixer can swap it in and retire

@@ -22,7 +22,9 @@ use ownaudio_core::effects::{
     Equalizer30, Flanger, Gate, Limiter, Overdrive, OwnCompressor, OwnDelay, OwnDynamicAmp,
     OwnReverb, Phaser, PitchShift, Reverb, Rotary, SmartMaster, VstAudioBuffer, VstEffect,
 };
-use ownaudio_core::multitrack::{MultiTrackMixer, TrackSource, TrackState};
+use ownaudio_core::multitrack::{
+    command_channel, MultiTrackMixer, TrackSource, TrackState, MASTER_EFFECT_TARGET,
+};
 
 /// Counts allocations made by the armed thread; otherwise a pass-through to the
 /// system allocator.
@@ -57,7 +59,9 @@ unsafe impl GlobalAlloc for CountingAllocator {
         System.alloc(layout)
     }
 
+    // A free can block just like an allocation, so it counts too.
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        note_alloc();
         System.dealloc(ptr, layout);
     }
 
@@ -270,4 +274,82 @@ fn mixer_mix_is_allocation_free_in_steady_state() {
         allocs, 0,
         "MultiTrackMixer::mix allocated {allocs} time(s) across 64 steady-state blocks"
     );
+}
+
+/// Everything a user does while the music plays, thrown at the mixer in random order: tempo,
+/// pitch, source width, effects coming and going, their knobs, block sizes. From the very
+/// first block on, there is no warm-up here.
+#[test]
+fn live_changes_never_touch_the_allocator() {
+    const RATE: f32 = 48_000.0;
+    const MAX_SAMPLES: usize = 4_096;
+
+    let effects: [fn() -> Box<dyn Effect>; 7] = [
+        || Box::new(Equalizer::new(RATE)),
+        || Box::new(Equalizer30::new(RATE)),
+        || Box::new(Limiter::new(RATE)),
+        || Box::new(PitchShift::new(RATE)),
+        || Box::new(SmartMaster::new(RATE)),
+        || Box::new(OwnCompressor::new(RATE)),
+        || Box::new(AutoGain::new(RATE)),
+    ];
+
+    for bus in [1u16, 2, 8] {
+        let mut mixer = MultiTrackMixer::with_buffer_size(RATE, bus, MAX_SAMPLES);
+        let (mut ctl, rx) = command_channel(256, RATE, bus, MAX_SAMPLES);
+        mixer.attach_command_receiver(rx);
+
+        let tracks: Vec<_> = (0..3)
+            .map(|_| {
+                let (id, shared) = ctl.add_track().unwrap();
+                ctl.set_track_source(id, Some(Box::new(SilenceSource)))
+                    .unwrap();
+                shared.set_state(TrackState::Playing);
+                (id, shared)
+            })
+            .collect();
+
+        let mut seed = 0x2545_f491u32;
+        let mut roll = |n: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed % n
+        };
+        let mut out = vec![0.0f32; MAX_SAMPLES];
+        let mut live = Vec::new();
+
+        for round in 0..300 {
+            let (id, shared) = &tracks[roll(3) as usize];
+            let target = if roll(4) == 0 {
+                MASTER_EFFECT_TARGET
+            } else {
+                *id
+            };
+            match roll(6) {
+                0 => shared.set_tempo_ratio(0.5 + roll(151) as f32 * 0.01),
+                1 => shared.set_pitch_semitones(roll(241) as f32 * 0.1 - 12.0),
+                2 => shared.set_source_channels(1 + roll(bus.max(2) as u32) as u16),
+                3 if live.len() < 8 => {
+                    let fx = effects[roll(7) as usize]();
+                    live.push((target, ctl.add_effect(target, fx).unwrap()));
+                }
+                4 if !live.is_empty() => {
+                    let (target, fx) = live.swap_remove(roll(live.len() as u32) as usize);
+                    ctl.remove_effect(target, fx).unwrap();
+                }
+                _ => {
+                    for (target, fx) in &live {
+                        let value = roll(41) as f32 - 20.0;
+                        ctl.set_effect_param(*target, *fx, roll(92), value).unwrap();
+                    }
+                }
+            }
+
+            let frames = 1 + roll(MAX_SAMPLES as u32 / bus as u32) as usize;
+            let allocs = count_allocs(|| mixer.mix(&mut out[..frames * bus as usize]));
+            assert_eq!(allocs, 0, "{bus} channels, round {round}, {frames} frames");
+            ctl.collect_retired();
+        }
+    }
 }

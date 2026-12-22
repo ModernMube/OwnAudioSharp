@@ -152,35 +152,39 @@ impl PitchShift {
         proc.get_setting(SettingId::InitialLatency).max(0) as usize
     }
 
-    /// Lazily (re)builds the SoundTouch processor and the dry look-behind line for
-    /// the given channel count.  Returns `false` if it could not be configured
+    /// Builds the SoundTouch processor and the dry look-behind line for the given
+    /// channel count, or re-lays the ones we have when only the width changed.  Returns `false` if it could not be configured
     /// (invalid sample rate / channel count), in which case the effect bypasses.
     fn ensure_configured(&mut self, channels: u16) -> bool {
         if self.processor.is_some() && self.channels == channels {
             return true;
         }
 
-        let mut proc = SoundTouchProcessor::new();
-        if proc.set_sample_rate(self.sample_rate as u32).is_err() {
-            self.processor = None;
-            return false;
-        }
+        let mut proc = match self.processor.take() {
+            Some(proc) => proc,
+            None => {
+                let mut proc = SoundTouchProcessor::new();
+                if proc.set_sample_rate(self.sample_rate as u32).is_err() {
+                    return false;
+                }
+                // Mandatory settings, identical to the managed wrapper.
+                proc.set_setting(SettingId::UseQuickSeek, 0);
+                proc.set_setting(SettingId::UseAntiAliasFilter, 1);
+                proc.set_pitch_semitones(self.semitones as f64);
+                proc
+            }
+        };
         if proc.set_channels(channels as usize).is_err() {
-            self.processor = None;
             return false;
         }
-        // Mandatory settings, identical to the managed wrapper.
-        proc.set_setting(SettingId::UseQuickSeek, 0);
-        proc.set_setting(SettingId::UseAntiAliasFilter, 1);
-        proc.set_pitch_semitones(self.semitones as f64);
 
         self.channels = channels;
         self.processor = Some(proc);
         self.wet_state = WetState::Idle;
         self.wet_fade = 1.0;
 
-        // (Re)allocate the dry look-behind line for the new channel count and
-        // reset its cursor; the reported latency itself is channel-independent.
+        // Lay the dry line out for the new width; the reported latency itself is
+        // channel-independent.
         let needed = self.latency_frames * channels as usize;
         self.dry_delay.clear();
         self.dry_delay.resize(needed, 0.0);
@@ -235,6 +239,18 @@ impl PitchShift {
 impl Effect for PitchShift {
     fn effect_type(&self) -> EffectType {
         EffectType::PitchShift
+    }
+
+    fn prepare(&mut self, channels: u16, max_samples: usize) {
+        if channels == 0 || !self.ensure_configured(channels) {
+            return;
+        }
+        if let Some(proc) = self.processor.as_mut() {
+            proc.reserve(max_samples / channels as usize);
+        }
+        if self.scratch.len() < max_samples {
+            self.scratch.resize(max_samples, 0.0);
+        }
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: u16) {

@@ -249,6 +249,10 @@ impl Effect for Equalizer30 {
         EffectType::Equalizer30
     }
 
+    fn prepare(&mut self, channels: u16, _max_samples: usize) {
+        self.ensure_channel_state(channels as usize);
+    }
+
     fn process(&mut self, buffer: &mut [f32], channels: u16) {
         self.mix_ramp.begin_block();
         if !self.enabled

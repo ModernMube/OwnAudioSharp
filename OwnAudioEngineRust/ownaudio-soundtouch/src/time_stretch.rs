@@ -235,6 +235,23 @@ impl TimeStretch {
         self.sample_req
     }
 
+    /// Most input the stretcher can sit on and the longest sequence it puts out, in frames,
+    /// anywhere between the two tempos.
+    pub(crate) fn worst_case(&mut self, slowest: f64, fastest: f64) -> (usize, usize) {
+        let tempo = self.tempo;
+        self.set_tempo(slowest);
+        let (slow_req, sequence) = (self.sample_req, self.seek_window_length);
+        self.set_tempo(fastest);
+        let input = slow_req.max(self.sample_req);
+        self.set_tempo(tempo);
+        (input, sequence)
+    }
+
+    pub(crate) fn reserve(&mut self, input: usize, output: usize) {
+        self.input_buffer.reserve(input);
+        self.output_buffer.reserve(output);
+    }
+
     /// Input frames between the newest one and what the next output frame will play, averaged
     /// over the seek and over the sequence. Within a sequence the audio runs at its own speed
     /// and only the jumps make up the tempo, so the middle of the window is what counts.
@@ -274,8 +291,9 @@ impl TimeStretch {
         let prev = self.overlap_length;
         self.overlap_length = new_overlap_length;
         if self.overlap_length > prev {
-            let new_size = self.overlap_length * self.channels;
-            self.mid_buffer = vec![0.0; new_size];
+            self.mid_buffer.clear();
+            self.mid_buffer
+                .resize(self.overlap_length * self.channels, 0.0);
         }
     }
 

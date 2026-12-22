@@ -34,10 +34,14 @@ impl FirFilter {
 
     /// Installs new coefficients, scaled by `1 / 2^result_div_factor`.
     ///
-    /// Configuration-time call; allocates.  `coeffs` must be non-empty and a
-    /// multiple of eight, mirroring the C# contract.
-    pub fn set_coefficients(&mut self, coeffs: &[f32], result_div_factor: i32) -> StResult<()> {
-        if coeffs.is_empty() || !coeffs.len().is_multiple_of(8) {
+    /// Allocates only when there are more taps than ever before.  `coeffs` must be
+    /// non-empty and a multiple of eight, mirroring the C# contract.
+    pub fn set_coefficients(
+        &mut self,
+        coeffs: impl ExactSizeIterator<Item = f32>,
+        result_div_factor: i32,
+    ) -> StResult<()> {
+        if coeffs.len() == 0 || !coeffs.len().is_multiple_of(8) {
             return Err(ErrorCode::NotInitialized);
         }
 
@@ -49,7 +53,7 @@ impl FirFilter {
         self.coeffs_stereo.clear();
         self.coeffs_stereo.reserve(self.length * 2);
 
-        for &c in coeffs {
+        for c in coeffs {
             let v = (c as f64 * scale) as f32;
             self.coeffs.push(v);
             self.coeffs_stereo.push(v);
@@ -175,7 +179,7 @@ mod tests {
         let coeffs: Vec<f32> = (0..64)
             .map(|i| ((i as f32 - 31.5) * 0.19).sin() / (i as f32 - 31.5) * 0.3)
             .collect();
-        fir.set_coefficients(&coeffs, 0).unwrap();
+        fir.set_coefficients(coeffs.iter().copied(), 0).unwrap();
 
         for ch in [1usize, 2] {
             let frames = 700;

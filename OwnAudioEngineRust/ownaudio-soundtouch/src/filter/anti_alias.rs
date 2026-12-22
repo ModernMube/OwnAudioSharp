@@ -4,7 +4,6 @@
 //! the Nyquist frequency is `0.5`) and applies it ahead of / after rate
 //! transposition to prevent fold-over of high frequencies.
 
-use crate::error::StResult;
 use crate::fifo_buffer::FifoSampleBuffer;
 use crate::filter::fir_filter::FirFilter;
 
@@ -15,6 +14,9 @@ pub struct AntiAliasFilter {
     fir: FirFilter,
     cutoff_freq: f64,
     length: usize,
+    /// Unscaled taps. Kept around because every pitch change redesigns the filter, and that
+    /// happens on the audio thread.
+    taps: Vec<f64>,
 }
 
 impl AntiAliasFilter {
@@ -24,6 +26,7 @@ impl AntiAliasFilter {
             fir: FirFilter::new(),
             cutoff_freq: 0.5,
             length: 0,
+            taps: Vec::new(),
         };
         f.set_length(length);
         f
@@ -38,6 +41,7 @@ impl AntiAliasFilter {
     /// Sets the tap count and recomputes coefficients (configuration time).
     pub fn set_length(&mut self, length: usize) {
         self.length = length;
+        self.taps.resize(length, 0.0);
         self.calculate_coefficients();
     }
 
@@ -86,35 +90,26 @@ impl AntiAliasFilter {
         if length < 2 {
             return;
         }
-        let mut work = vec![0.0_f64; length];
-        let mut coefficients = vec![0.0_f32; length];
-
         let wc = 2.0 * PI * self.cutoff_freq;
         let temp_coefficient = (2.0 * PI) / length as f64;
 
         let mut sum = 0.0_f64;
-        for (i, w_slot) in work.iter_mut().enumerate() {
+        for (i, tap) in self.taps.iter_mut().enumerate() {
             let cnt_temp = i as f64 - (length as f64 / 2.0);
             let temp = cnt_temp * wc;
             let h = if temp != 0.0 { temp.sin() / temp } else { 1.0 };
             let win = 0.54 + (0.46 * (temp_coefficient * cnt_temp).cos());
             let v = win * h;
-            *w_slot = v;
+            *tap = v;
             sum += v;
         }
 
         // Scale so that the result can be divided by 16384 (2^14).
         let scale_coefficient = 16384.0 / sum;
-        for (i, c) in coefficients.iter_mut().enumerate() {
-            let mut temp = work[i] * scale_coefficient;
-            temp += if temp >= 0.0 { 0.5 } else { -0.5 };
-            *c = temp as f32;
-        }
-
-        let _ = self.set_coefficients(&coefficients);
-    }
-
-    fn set_coefficients(&mut self, coeffs: &[f32]) -> StResult<()> {
-        self.fir.set_coefficients(coeffs, 14)
+        let coefficients = self.taps.iter().map(|tap| {
+            let scaled = tap * scale_coefficient;
+            (scaled + if scaled >= 0.0 { 0.5 } else { -0.5 }) as f32
+        });
+        let _ = self.fir.set_coefficients(coefficients, 14);
     }
 }

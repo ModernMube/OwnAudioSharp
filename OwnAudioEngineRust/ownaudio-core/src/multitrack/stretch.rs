@@ -78,16 +78,12 @@ pub(crate) struct TrackStretch {
 }
 
 impl TrackStretch {
-    /// Creates a stage for the given sample rate and channel count, pre-sizing the input scratch
-    /// to the mixer's maximum block size so the steady-state pull path is allocation-free.
+    /// Creates a stage for blocks of up to `max_buffer_size` interleaved samples of `channels`.
     ///
-    /// The SoundTouch processor is built and warmed up **here**, on the control thread that
-    /// constructs the track (tracks are built off the audio thread and moved into the mixer via
-    /// the command queue). This keeps the processor's heap allocations and the anti-alias FIR
-    /// computation off the audio thread entirely: the mixer always calls [`TrackStretch::fill`]
-    /// with this same `channels`, so [`TrackStretch::ensure_configured`] hits its fast path on the
-    /// audio thread and never rebuilds. A `channels` of 0 leaves the stage idle (the processor is
-    /// built lazily on first `fill`, as before), which only the degenerate zero-channel path hits.
+    /// Everything gets its final size **here**, on the control thread that builds the track, so
+    /// [`TrackStretch::fill`] has nothing to allocate. A narrower source only re-lays the same
+    /// buffers; a wider one than `channels` still grows them, once. With `channels` at 0 the
+    /// stage stays empty until the first `fill`.
     ///
     /// `track_id` only picks the phase slot the stage settles into (see `scatter_slot`); the
     /// mixer hands out consecutive ids, which spreads neighbouring tracks across every slot.
@@ -109,38 +105,11 @@ impl TrackStretch {
             scatter_slot: (track_id % SCATTER_SLOTS as u64) as usize,
         };
         if channels >= 1 && stage.ensure_configured(channels) {
-            stage.prime(channels, block);
-        }
-        stage
-    }
-
-    /// Warms up the freshly-built processor on the control thread by pumping a few unity-tempo
-    /// blank blocks through it and draining the output, then clearing. This grows the internal
-    /// FIFOs to their steady-state working set before the track ever renders; because
-    /// `FifoSampleBuffer::clear` keeps the backing allocation, that capacity survives, so the audio
-    /// thread reuses it instead of reallocating mid-render on the first blocks or on a live
-    /// tempo/pitch nudge. Runs off the audio thread, so the scratch allocation here is harmless.
-    fn prime(&mut self, channels: u16, block: usize) {
-        let ch = channels as usize;
-        if ch == 0 || block == 0 {
-            return;
-        }
-        let Some(proc) = self.processor.as_mut() else {
-            return;
-        };
-        let mut scratch = vec![0.0f32; block * ch];
-        for _ in 0..8 {
-            let _ = proc.put_samples(&scratch, block);
-            let avail = proc.available_samples();
-            if avail > 0 {
-                let _ = proc.receive_samples(&mut scratch, avail.min(block));
+            if let Some(proc) = stage.processor.as_mut() {
+                proc.reserve(block / channels as usize);
             }
         }
-        proc.clear();
-        // The warm-up left no residual audio, but force the first real block to re-push the
-        // tempo/pitch so the processor state is unambiguous.
-        self.last_tempo = f32::NAN;
-        self.last_pitch = f32::NAN;
+        stage
     }
 
     /// Clears the processor's FIFO, dropping any buffered (pre-seek) audio and the EOF latch.
@@ -154,29 +123,38 @@ impl TrackStretch {
         self.eof_flushed = false;
     }
 
-    /// Lazily (re)builds the processor for `channels`, applying the mandatory settings that
+    /// Builds the processor, or re-lays the one we have for another width, applying the mandatory settings that
     /// match the managed wrapper (quick-seek off, anti-alias filter on). Returns `false` when
     /// the sample rate or channel count is rejected, in which case the caller passes through.
     fn ensure_configured(&mut self, channels: u16) -> bool {
         if self.processor.is_some() && self.channels == channels {
             return true;
         }
+        // Said no up front, or we'd build and drop a processor in every block.
+        if channels as usize > ownaudio_soundtouch::MAX_CHANNELS {
+            return false;
+        }
 
-        let mut proc = SoundTouchProcessor::new();
-        if proc.set_sample_rate(self.sample_rate).is_err() {
-            self.processor = None;
-            return false;
-        }
+        let mut proc = match self.processor.take() {
+            Some(proc) => proc,
+            None => {
+                let mut proc = SoundTouchProcessor::new();
+                if proc.set_sample_rate(self.sample_rate).is_err() {
+                    return false;
+                }
+                proc.set_setting(SettingId::UseQuickSeek, 0);
+                proc.set_setting(SettingId::UseAntiAliasFilter, 1);
+                proc
+            }
+        };
         if proc.set_channels(channels as usize).is_err() {
-            self.processor = None;
             return false;
         }
-        proc.set_setting(SettingId::UseQuickSeek, 0);
-        proc.set_setting(SettingId::UseAntiAliasFilter, 1);
+        proc.clear();
 
         self.channels = channels;
         self.processor = Some(proc);
-        // Force the tempo/pitch to be re-pushed onto the fresh processor.
+        // Force the tempo/pitch to be re-pushed onto the processor.
         self.last_tempo = f32::NAN;
         self.last_pitch = f32::NAN;
         true

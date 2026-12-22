@@ -256,6 +256,12 @@ pub trait Effect: Send {
         None
     }
 
+    /// Called once on the control thread, before the effect goes live. This is the place to grow
+    /// anything that depends on the channel count or the block size, `process` shouldn't.
+    ///
+    /// `max_samples` is the largest interleaved block. Narrower and shorter blocks can follow.
+    fn prepare(&mut self, _channels: u16, _max_samples: usize) {}
+
     /// Same idea when the latency comes with a stage and not with a knob.
     fn latency_stage(&self) -> Option<LatencyStage> {
         None

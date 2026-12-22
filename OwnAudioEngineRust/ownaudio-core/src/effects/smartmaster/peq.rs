@@ -167,10 +167,7 @@ impl ParametricEq {
             return;
         }
         let ch = channels as usize;
-        if ch > self.channels {
-            self.state.resize(ch * BANDS, State::default());
-            self.channels = ch;
-        }
+        self.ensure_channels(ch);
 
         for frame in buffer.chunks_mut(ch) {
             for (c, sample) in frame.iter_mut().enumerate() {
@@ -180,6 +177,14 @@ impl ParametricEq {
                 }
                 *sample = x;
             }
+        }
+    }
+
+    /// Grows the filter state when a wider layout shows up.
+    pub fn ensure_channels(&mut self, channels: usize) {
+        if channels > self.channels {
+            self.state.resize(channels * BANDS, State::default());
+            self.channels = channels;
         }
     }
 

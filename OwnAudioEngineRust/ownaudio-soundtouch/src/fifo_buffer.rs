@@ -81,6 +81,15 @@ impl FifoSampleBuffer {
         self.samples_in_buffer = total_floats / channels;
     }
 
+    /// Makes room for `frames` up front. Written through, not just mapped, so the first real
+    /// use doesn't pay for the page faults either.
+    pub fn reserve(&mut self, frames: usize) {
+        let needed = frames * self.channels;
+        if self.buffer.len() < needed {
+            self.buffer.resize(needed, 0.0);
+        }
+    }
+
     /// Read-only view of the live region, starting at the oldest frame.
     #[inline]
     pub fn ptr_begin(&self) -> &[f32] {

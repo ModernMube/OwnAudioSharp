@@ -130,6 +130,13 @@ impl RateTransposer {
         self.input_buffer.add_silent(prefill);
     }
 
+    /// See [`SoundTouchProcessor::reserve`](crate::SoundTouchProcessor::reserve).
+    pub(crate) fn reserve(&mut self, inner: usize, output: usize) {
+        self.input_buffer.reserve(inner);
+        self.mid_buffer.reserve(inner);
+        self.output_buffer.reserve(output);
+    }
+
     /// Output buffer (the pipeline tail).
     #[inline]
     pub fn output(&self) -> &FifoSampleBuffer {

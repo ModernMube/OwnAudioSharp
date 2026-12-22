@@ -370,6 +370,15 @@ impl Effect for SmartMaster {
         EffectType::SmartMaster
     }
 
+    fn prepare(&mut self, channels: u16, max_samples: usize) {
+        let ch = channels.max(1) as usize;
+        self.subsonic.ensure_channels(ch);
+        self.peq.ensure_channels(ch);
+        self.eq.prepare(channels, max_samples);
+        self.limiter.prepare(channels, max_samples);
+        self.ensure_scratch(max_samples / ch);
+    }
+
     fn process(&mut self, buffer: &mut [f32], channels: u16) {
         if channels == 0 {
             return;
