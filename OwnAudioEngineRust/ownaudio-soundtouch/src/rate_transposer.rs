@@ -52,6 +52,17 @@ impl RateTransposer {
             }
     }
 
+    /// Frames still inside, counted at the input rate. The anti-alias FIR is centred on the
+    /// middle of its taps, so half of what it holds has effectively been played already.
+    pub(crate) fn average_lag(&self) -> f64 {
+        let input = self.input_buffer.available_samples() as f64;
+        let mut mid = self.mid_buffer.available_samples() as f64;
+        if self.use_aa_filter && !self.at_unity() {
+            mid -= 0.5 * self.aa_filter.length() as f64;
+        }
+        input + mid * self.transposer.rate().min(1.0)
+    }
+
     /// Rate of exactly one, where the transposer is a copy and the filter is skipped.
     #[inline]
     fn at_unity(&self) -> bool {

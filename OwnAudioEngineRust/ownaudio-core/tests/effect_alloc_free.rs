@@ -20,7 +20,7 @@ use std::cell::Cell;
 use ownaudio_core::effects::{
     AutoGain, Chorus, Compressor, Delay, Distortion, DynamicAmp, Effect, Enhancer, Equalizer,
     Equalizer30, Flanger, Gate, Limiter, Overdrive, OwnCompressor, OwnDelay, OwnDynamicAmp,
-    OwnReverb, Phaser, Reverb, Rotary, SmartMaster, VstAudioBuffer, VstEffect,
+    OwnReverb, Phaser, PitchShift, Reverb, Rotary, SmartMaster, VstAudioBuffer, VstEffect,
 };
 use ownaudio_core::multitrack::{MultiTrackMixer, TrackSource, TrackState};
 
@@ -152,6 +152,27 @@ fn effect_process_is_allocation_free_in_steady_state() {
             "{name}::process allocated {allocs} time(s) across {MEASURED_BLOCKS} steady-state blocks"
         );
     }
+}
+
+#[test]
+fn toggling_the_pitch_shift_is_allocation_free() {
+    // Going idle empties SoundTouch and coming back refills it, both on the audio thread.
+    let mut fx = PitchShift::new(48_000.0);
+    fx.set_param(2, 4.0);
+    let mut buffer = vec![0.1f32; 512 * 2];
+    for _ in 0..64 {
+        fx.process(&mut buffer, 2);
+    }
+
+    let allocs = count_allocs(|| {
+        for on in [false, true, false, true] {
+            fx.set_enabled(on);
+            for _ in 0..32 {
+                fx.process(&mut buffer, 2);
+            }
+        }
+    });
+    assert_eq!(allocs, 0, "toggling allocated {allocs} time(s)");
 }
 
 /// A plugin stub that copies input planes to output planes without allocating,

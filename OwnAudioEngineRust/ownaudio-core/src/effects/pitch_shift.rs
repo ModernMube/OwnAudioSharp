@@ -11,11 +11,15 @@
 //! `N` frames immediately.  The [`Effect`] contract, however, is block-in-place
 //! (`N` in → `N` in the same buffer).  This wrapper bridges the two by relying
 //! on SoundTouch's own internal output buffering: each block it pushes the dry
-//! input, then pulls up to one block of processed output, zero-padding while the
-//! initial latency fills.  Because pure pitch shifting has an input/output ratio
-//! of exactly 1.0, the internal buffer stays bounded near the latency and the
-//! pull rate matches the push rate in steady state — so after warm-up `process`
-//! neither allocates nor drifts.
+//! input, then pulls up to one block of processed output.  Because pure pitch
+//! shifting has an input/output ratio of exactly 1.0, the internal buffer stays
+//! bounded near the latency and the pull rate matches the push rate in steady
+//! state — so after warm-up `process` neither allocates nor drifts.
+//!
+//! How early the first output shows up depends on the pitch and the block size, so
+//! pulling it as soon as it is there would land the wet anywhere from 3 to 33 ms ahead
+//! of the reported latency, with nothing in reserve for SoundTouch's bursts.  We hold it
+//! back until it is exactly as late as we said, see `pull_wet`.
 //!
 //! ## Latency reporting and dry alignment (A.5 / A.6)
 //!
@@ -31,6 +35,10 @@
 //! time-misaligned copies), while a bypassed or unity-pitch effect passes the dry
 //! signal through the same delay.  A short equal-power-free linear crossfade
 //! covers the active↔bypass transition so toggling pitch on or off does not click.
+//!
+//! SoundTouch keeps running until that crossfade is over, then rests. It is emptied before
+//! it starts again, so coming back never replays what was in its FIFO, and the delayed dry
+//! stays on until the FIFO has filled up.
 
 use super::{Effect, EffectType, PARAM_ENABLED, PARAM_MIX};
 use ownaudio_soundtouch::{SettingId, SoundTouchProcessor};
@@ -52,6 +60,23 @@ const PREALLOC_SCRATCH: usize = 4096 * 2;
 /// Duration of the active↔bypass crossfade, in seconds.
 const CROSSFADE_SECONDS: f32 = 0.01;
 
+/// Drift of the wet we put up with, in seconds. Way under what WSOLA wanders on its own.
+const ALIGN_TOLERANCE: f32 = 0.001;
+
+/// A pitch change moves the wet a bit, SoundTouch gets it back by running up to this much
+/// faster or slower for a while.
+const ALIGN_MAX_NUDGE: f64 = 0.05;
+
+/// Where the SoundTouch FIFO stands.
+#[derive(Clone, Copy, PartialEq)]
+enum WetState {
+    /// Nothing goes in while we are bypassed. What it holds is stale.
+    Idle,
+    /// Input goes in, but the output is not due yet.
+    Filling,
+    Flowing,
+}
+
 /// Real-time pitch shift effect backed by the WSOLA SoundTouch pipeline.
 pub struct PitchShift {
     enabled: bool,
@@ -61,6 +86,7 @@ pub struct PitchShift {
     /// Channel count the processor is currently configured for (0 = none yet).
     channels: u16,
     processor: Option<SoundTouchProcessor>,
+    wet_state: WetState,
     /// Reusable wet-signal scratch, pre-sized to [`PREALLOC_SCRATCH`] and grown
     /// at most once should a larger block ever arrive.
     scratch: Vec<f32>,
@@ -72,7 +98,8 @@ pub struct PitchShift {
     dry_delay: Vec<f32>,
     /// Frame write cursor into `dry_delay` (0 … latency_frames).
     dry_write: usize,
-    /// Current wet/bypass crossfade position (1.0 = fully wet, 0.0 = bypass).
+    /// Current wet/bypass crossfade position (1.0 = fully wet, 0.0 = bypass). Starts out
+    /// wet: there is no dry to hold on to yet, and it would be heard unshifted.
     wet_fade: f32,
     /// Per-frame crossfade increment.
     fade_inc: f32,
@@ -94,11 +121,12 @@ impl PitchShift {
             sample_rate,
             channels: 0,
             processor: None,
+            wet_state: WetState::Idle,
             scratch: vec![0.0; PREALLOC_SCRATCH],
             latency_frames,
             dry_delay: Vec::new(),
             dry_write: 0,
-            wet_fade: 0.0,
+            wet_fade: 1.0,
             fade_inc,
         }
     }
@@ -148,6 +176,8 @@ impl PitchShift {
 
         self.channels = channels;
         self.processor = Some(proc);
+        self.wet_state = WetState::Idle;
+        self.wet_fade = 1.0;
 
         // (Re)allocate the dry look-behind line for the new channel count and
         // reset its cursor; the reported latency itself is channel-independent.
@@ -156,6 +186,49 @@ impl PitchShift {
         self.dry_delay.resize(needed, 0.0);
         self.dry_write = 0;
         true
+    }
+
+    /// Runs one block through SoundTouch into `scratch` and returns the frame the wet is good
+    /// from, `frames` if there is none of it yet. Everything before that is silence.
+    fn pull_wet(&mut self, input: &[f32], frames: usize, ch: usize) -> usize {
+        let Some(proc) = self.processor.as_mut() else {
+            return frames;
+        };
+        if self.wet_state == WetState::Idle {
+            proc.set_tempo(1.0);
+            proc.clear();
+            self.wet_state = WetState::Filling;
+        }
+        let _ = proc.put_samples(input, frames);
+
+        // Frames we can take and still be as late as we said. One block, once it flows.
+        let due = proc.average_latency() - self.latency_frames as f64;
+        let mut from = 0;
+
+        if self.wet_state == WetState::Filling {
+            let ready = due.round().max(0.0) as usize;
+            if ready == 0 || proc.available_samples() < ready {
+                self.scratch[..input.len()].fill(0.0);
+                return frames;
+            }
+            proc.receive_samples_discard(ready.saturating_sub(frames));
+            from = frames.saturating_sub(ready);
+            self.wet_state = WetState::Flowing;
+        } else {
+            let late = due - frames as f64;
+            let nudge = if late.abs() > (ALIGN_TOLERANCE * self.sample_rate) as f64 {
+                (late / (0.2 * self.sample_rate as f64)).clamp(-ALIGN_MAX_NUDGE, ALIGN_MAX_NUDGE)
+            } else {
+                0.0
+            };
+            proc.set_tempo(1.0 + nudge);
+        }
+
+        let wet = &mut self.scratch[..input.len()];
+        wet[..from * ch].fill(0.0);
+        let got = proc.receive_samples(&mut wet[from * ch..], frames - from);
+        wet[(from + got) * ch..].fill(0.0);
+        from
     }
 }
 
@@ -180,21 +253,17 @@ impl Effect for PitchShift {
 
         let active = self.enabled && self.semitones.abs() >= BYPASS_THRESHOLD;
 
-        // 1. Produce the wet block (only when active); zero-pad while the initial
-        //    latency fills.
-        if active {
+        // 1. Produce the wet block. Switched off, it has to last until the crossfade is
+        //    through with it.
+        let running = active || (self.wet_state == WetState::Flowing && self.wet_fade > 0.0);
+        let mut wet_from = frames;
+        if running {
             if self.scratch.len() < buffer.len() {
                 self.scratch.resize(buffer.len(), 0.0);
             }
-            if let Some(proc) = self.processor.as_mut() {
-                let scratch = &mut self.scratch[..buffer.len()];
-                let _ = proc.put_samples(buffer, frames);
-                let got = proc.receive_samples(scratch, frames);
-                let valid = got * ch;
-                for s in scratch[valid..].iter_mut() {
-                    *s = 0.0;
-                }
-            }
+            wet_from = self.pull_wet(buffer, frames, ch);
+        } else {
+            self.wet_state = WetState::Idle;
         }
 
         // 2. Without a latency line (invalid sample rate) fall back to the legacy
@@ -219,16 +288,16 @@ impl Effect for PitchShift {
         //    latency-aligned dry).
         let l = self.latency_frames;
         let mix = self.mix;
-        let target = if active { 1.0 } else { 0.0 };
         let inc = self.fade_inc;
         let mut wr = self.dry_write;
         let mut fade = self.wet_fade;
 
         for f in 0..frames {
-            if fade < target {
-                fade = (fade + inc).min(target);
-            } else if fade > target {
-                fade = (fade - inc).max(target);
+            // Not due yet: whatever was playing stays.
+            if !active {
+                fade = (fade - inc).max(0.0);
+            } else if f >= wet_from {
+                fade = (fade + inc).min(1.0);
             }
 
             for c in 0..ch {
@@ -239,7 +308,7 @@ impl Effect for PitchShift {
                 let delayed = self.dry_delay[di];
                 self.dry_delay[di] = input;
 
-                let wet = if active { self.scratch[idx] } else { 0.0 };
+                let wet = if running { self.scratch[idx] } else { 0.0 };
                 let active_out = wet * mix + delayed * (1.0 - mix);
                 buffer[idx] = delayed + (active_out - delayed) * fade;
             }
@@ -285,12 +354,10 @@ impl Effect for PitchShift {
     }
 
     fn reset(&mut self) {
-        if let Some(proc) = self.processor.as_mut() {
-            proc.clear();
-        }
+        self.wet_state = WetState::Idle;
         self.dry_delay.iter_mut().for_each(|s| *s = 0.0);
         self.dry_write = 0;
-        self.wet_fade = 0.0;
+        self.wet_fade = 1.0;
     }
 
     /// Bypass is ours to do, see the dry line in `process`. If the chain skipped us the
@@ -413,6 +480,163 @@ mod tests {
             let want = input[(f - l) * ch];
             assert!((got - want).abs() < 1.0e-6, "frame {f}: {got} != {want}");
         }
+    }
+
+    /// Tone, a stretch of silence while off (or at zero semitones), then back on.
+    #[test]
+    fn coming_back_does_not_replay_the_old_audio() {
+        let park: [fn(&mut PitchShift); 2] = [
+            |p| p.set_enabled(false),
+            |p| _ = p.set_param(PARAM_SEMITONES, 0.0),
+        ];
+        for (how, park) in park.iter().enumerate() {
+            for semitones in [-12.0, 4.0, 12.0] {
+                let mut p = PitchShift::new(48_000.0);
+                p.set_param(PARAM_SEMITONES, semitones);
+                process_seconds(&mut p, 2, 0.5, 48_000.0);
+
+                park(&mut p);
+                let silence = [0.0f32; 1_024];
+                for _ in 0..40 {
+                    p.process(&mut silence.clone(), 2);
+                }
+
+                p.set_enabled(true);
+                p.set_param(PARAM_SEMITONES, semitones);
+                for _ in 0..40 {
+                    let mut buf = silence;
+                    p.process(&mut buf, 2);
+                    let peak = buf.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+                    assert_eq!(peak, 0.0, "way {how}, {semitones} st: old audio came back");
+                }
+            }
+        }
+    }
+
+    /// Emptying the FIFO must not trade the leftover for a hole: the dry has to hold the
+    /// line until the shifted signal is really there.
+    #[test]
+    fn coming_back_leaves_no_gap() {
+        let mut p = PitchShift::new(48_000.0);
+        p.set_param(PARAM_SEMITONES, 4.0);
+        p.set_enabled(false);
+        process_seconds(&mut p, 2, 0.5, 48_000.0);
+
+        p.set_enabled(true);
+        // 256 frames hold two full periods of the tone, a quiet window means a hole.
+        let out = process_seconds(&mut p, 2, 0.3, 48_000.0);
+        for (i, window) in out.chunks_exact(512).enumerate() {
+            let peak = window.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+            assert!(peak > 0.2, "hole at frame {}, peak {peak}", i * 256);
+        }
+        assert_eq!(p.wet_fade, 1.0, "never got back to the shifted signal");
+    }
+
+    /// Noise that swells twice a second. The pitch doesn't touch the swell, so comparing its
+    /// phase going in and coming out gives the real average delay.
+    fn swelling_noise(frames: usize) -> Vec<f32> {
+        let mut seed = 1u32;
+        (0..frames)
+            .map(|i| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                let noise = seed as f32 / u32::MAX as f32 - 0.5;
+                let swell = 0.5 + 0.5 * (2.0 * std::f32::consts::PI * i as f32 / 24_000.0).sin();
+                noise * swell * 0.8
+            })
+            .collect()
+    }
+
+    fn swell_phase(signal: &[f32]) -> f64 {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, &s) in signal.iter().enumerate() {
+            let (sin, cos) = (2.0 * std::f64::consts::PI * i as f64 / 24_000.0).sin_cos();
+            let energy = s as f64 * s as f64;
+            re += energy * cos;
+            im += energy * sin;
+        }
+        im.atan2(re)
+    }
+
+    #[test]
+    fn shifted_signal_is_as_late_as_reported_and_has_no_holes() {
+        let input = swelling_noise(48_000 * 5);
+        for semitones in [-12.0, -5.0, -1.0, 1.0, 4.0, 12.0] {
+            for block in [512, 4_096] {
+                let mut p = PitchShift::new(48_000.0);
+                p.set_param(PARAM_SEMITONES, semitones);
+                let mut out = input.clone();
+                for b in out.chunks_mut(block) {
+                    p.process(b, 1);
+                }
+
+                // Four whole seconds, past the start.
+                let span = 24_000..24_000 * 9;
+                let turn = swell_phase(&out[span.clone()]) - swell_phase(&input[span]);
+                let turn = turn.rem_euclid(2.0 * std::f64::consts::PI);
+                let delay = turn / (2.0 * std::f64::consts::PI) * 24_000.0;
+                let off_ms = (delay - p.latency_samples() as f64) / 48.0;
+                assert!(
+                    off_ms.abs() < 6.0,
+                    "{semitones} st, block {block}: wet is off by {off_ms:.1} ms"
+                );
+
+                let hole = out[24_000..]
+                    .windows(16)
+                    .any(|w| w.iter().all(|s| *s == 0.0));
+                assert!(!hole, "{semitones} st, block {block}: the wet ran dry");
+            }
+        }
+    }
+
+    /// The tone moves 0.025 a frame at most (0.05 an octave up), anything over that is a click.
+    #[test]
+    fn switching_off_does_not_click() {
+        let off: [fn(&mut PitchShift); 2] = [
+            |p| p.set_enabled(false),
+            |p| _ = p.set_param(PARAM_SEMITONES, 0.0),
+        ];
+        for (how, off) in off.iter().enumerate() {
+            for semitones in [-7.0, 4.0, 12.0] {
+                let mut p = PitchShift::new(48_000.0);
+                p.set_param(PARAM_SEMITONES, semitones);
+                let mut frame = 0;
+                let mut last = 0.0f32;
+                for round in 0..80 {
+                    if round == 60 {
+                        off(&mut p);
+                    }
+                    let mut buf: Vec<f32> = (frame..frame + 512)
+                        .map(|i| (i as f32 * 0.05).sin() * 0.5)
+                        .collect();
+                    frame += 512;
+                    p.process(&mut buf, 1);
+                    for &s in buf.iter() {
+                        assert!(
+                            round < 59 || (s - last).abs() < 0.06,
+                            "way {how}, {semitones} st: jumped {last} -> {s}"
+                        );
+                        last = s;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Riding the pitch knob must not leave the track somewhere else than it was.
+    #[test]
+    fn pitch_moves_do_not_push_the_wet_out_of_line() {
+        let mut p = PitchShift::new(48_000.0);
+        let mut buf = vec![0.0f32; 512];
+        for i in 0..400 {
+            if i < 100 && i % 10 == 0 {
+                p.set_param(PARAM_SEMITONES, if i % 20 == 0 { 3.0 } else { -8.0 });
+            }
+            p.process(&mut buf, 1);
+        }
+        let late = p.processor.as_ref().unwrap().average_latency() - p.latency_samples() as f64;
+        assert!(late.abs() < 60.0, "still {late:.0} frames off");
     }
 
     #[test]

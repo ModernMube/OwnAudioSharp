@@ -235,6 +235,15 @@ impl TimeStretch {
         self.sample_req
     }
 
+    /// Input frames between the newest one and what the next output frame will play, averaged
+    /// over the seek and over the sequence. Within a sequence the audio runs at its own speed
+    /// and only the jumps make up the tempo, so the middle of the window is what counts.
+    pub(crate) fn average_lag(&self) -> f64 {
+        let seek = 0.5 * self.seek_length as f64;
+        let lead = 0.5 * (1.0 - self.tempo) * self.seek_window_length as f64;
+        self.input_buffer.available_samples() as f64 - seek - lead
+    }
+
     /// Read-only output buffer.
     #[inline]
     pub fn output(&self) -> &FifoSampleBuffer {

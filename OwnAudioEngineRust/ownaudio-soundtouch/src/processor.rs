@@ -218,6 +218,28 @@ impl SoundTouchProcessor {
         1.0 / (self.effective_tempo * self.effective_rate)
     }
 
+    /// How far the next output frame lags behind the newest input frame, in input frames.
+    ///
+    /// [`SettingId::InitialLatency`] is an estimate for a cold start, this one is read off what
+    /// the buffers hold right now, so it stays right when the pitch moves mid-stream. It is an
+    /// average: WSOLA wanders a few ms around it from sequence to sequence.
+    pub fn average_latency(&self) -> f64 {
+        let (rate, tempo) = (self.effective_rate, self.effective_tempo);
+        let ready = self.available_samples() as f64 * rate * tempo;
+        let (transposer, stretch) = (
+            self.rate_transposer.average_lag(),
+            self.stretch.average_lag(),
+        );
+
+        // Each stage counts in frames of its own input, the second one has to be scaled back.
+        ready
+            + if rate <= 1.0 {
+                transposer + stretch * rate
+            } else {
+                stretch + transposer * tempo
+            }
+    }
+
     /// Number of unprocessed input frames currently buffered.
     #[inline]
     pub fn unprocessed_sample_count(&self) -> usize {
