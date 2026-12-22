@@ -32,6 +32,9 @@ pub const MAX_ROUTE_CHANNELS: usize = 16;
 /// this track". Any negative value reads the same way; this is the one to write.
 pub const ROUTE_UNBOUND: i32 = -1;
 
+/// No start silence is waiting to be taken.
+const NO_START_SILENCE: u64 = u64::MAX;
+
 /// How many times the audio thread re-reads a routing table that came back torn before it
 /// gives up and keeps the previous block's. The control-side write is a few dozen relaxed
 /// stores, so one retry is already generous; the cap is what keeps the render bounded.
@@ -240,12 +243,10 @@ pub struct TrackShared {
     /// Number of output frames the track must emit as silence — without reading
     /// its source — before it begins contributing, so a track can be delayed
     /// against the shared clock to realise a positive per-track start offset.
-    /// Set by the control thread; consumed once by the audio thread via the
-    /// [`TrackShared::start_silence_pending`] latch.
+    /// Set by the control thread and taken once by the audio thread, [`NO_START_SILENCE`]
+    /// when there is nothing to take. One value on purpose: a flag next to the count could be
+    /// seen before the count itself.
     pending_start_silence: AtomicU64,
-    /// Latch: `true` when the control thread has written a new
-    /// [`TrackShared::pending_start_silence`] the audio thread has not yet taken.
-    start_silence_pending: AtomicBool,
     /// Held by the mixer's resume gate after a seek or a start. Off for a live input, whose
     /// monitoring must not drop out because a file track is still decoding.
     gated: AtomicBool,
@@ -322,8 +323,7 @@ impl TrackShared {
             jump_shift_frames: AtomicI64::new(0),
             peak_l_bits: AtomicU32::new(0.0f32.to_bits()),
             peak_r_bits: AtomicU32::new(0.0f32.to_bits()),
-            pending_start_silence: AtomicU64::new(0),
-            start_silence_pending: AtomicBool::new(false),
+            pending_start_silence: AtomicU64::new(NO_START_SILENCE),
             gated: AtomicBool::new(true),
             follows_transport: AtomicBool::new(true),
             route_version: AtomicU32::new(0),
@@ -470,13 +470,14 @@ impl TrackShared {
     /// Returns the current playback state.
     #[inline]
     pub fn state(&self) -> TrackState {
-        TrackState::from_u8(self.state.load(Ordering::Relaxed))
+        TrackState::from_u8(self.state.load(Ordering::Acquire))
     }
 
-    /// Sets the playback state.
+    /// Sets the playback state. Whatever was set on the track before a start is there when the
+    /// audio thread sees it playing, start silence above all.
     #[inline]
     pub fn set_state(&self, state: TrackState) {
-        self.state.store(state as u8, Ordering::Relaxed);
+        self.state.store(state as u8, Ordering::Release);
     }
 
     /// Returns the linear gain.
@@ -703,19 +704,18 @@ impl TrackShared {
     /// clock, then enters from its source's current position.
     #[inline]
     pub fn request_start_silence(&self, frames: u64) {
-        self.pending_start_silence.store(frames, Ordering::Relaxed);
-        self.start_silence_pending.store(true, Ordering::Relaxed);
+        self.pending_start_silence
+            .store(frames.min(NO_START_SILENCE - 1), Ordering::Relaxed);
     }
 
     /// Atomically consumes a pending start-silence request, returning the requested
     /// frame count when one was set (audio thread, at the top of a render block).
     #[inline]
     pub fn take_start_silence(&self) -> Option<u64> {
-        if self.start_silence_pending.swap(false, Ordering::Relaxed) {
-            Some(self.pending_start_silence.load(Ordering::Relaxed))
-        } else {
-            None
-        }
+        let frames = self
+            .pending_start_silence
+            .swap(NO_START_SILENCE, Ordering::Relaxed);
+        (frames != NO_START_SILENCE).then_some(frames)
     }
 
     /// See [`MixerShared::arm_resume_gate`](super::MixerShared::arm_resume_gate).
@@ -2246,6 +2246,58 @@ mod tests {
             );
         }
         assert_eq!(track.shared.rendered_frames(), 4);
+    }
+
+    #[test]
+    fn a_start_silence_request_is_taken_once_and_whole() {
+        // A count that goes up all the time: taking an old one, or the same one twice, shows.
+        let shared = Arc::new(TrackShared::new());
+        const LAST: u64 = 2_000_000;
+        let writer = {
+            let shared = Arc::clone(&shared);
+            std::thread::spawn(move || (1..=LAST).for_each(|n| shared.request_start_silence(n)))
+        };
+
+        let mut seen = 0;
+        while seen < LAST {
+            if let Some(n) = shared.take_start_silence() {
+                assert!(n > seen, "got {n} after {seen}");
+                seen = n;
+            }
+        }
+        writer.join().unwrap();
+        assert_eq!(shared.take_start_silence(), None);
+    }
+
+    #[test]
+    fn a_playing_track_already_has_its_start_silence() {
+        let shared = Arc::new(TrackShared::new());
+        const STARTS: u64 = 300_000;
+        let control = {
+            let shared = Arc::clone(&shared);
+            std::thread::spawn(move || {
+                for n in 0..STARTS {
+                    shared.request_start_silence(n);
+                    shared.set_state(TrackState::Playing);
+                    while shared.state() == TrackState::Playing {
+                        std::hint::spin_loop();
+                    }
+                }
+            })
+        };
+
+        let mut missed = 0;
+        for n in 0..STARTS {
+            while shared.state() != TrackState::Playing {
+                std::hint::spin_loop();
+            }
+            if shared.take_start_silence() != Some(n) {
+                missed += 1;
+            }
+            shared.set_state(TrackState::Stopped);
+        }
+        control.join().unwrap();
+        assert_eq!(missed, 0, "starts without their silence");
     }
 
     #[test]
