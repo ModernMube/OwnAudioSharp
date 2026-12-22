@@ -209,16 +209,39 @@ impl Limiter {
     /// Clears the active state without changing parameters (reference `Reset`).
     fn reset_state(&mut self) {
         self.delay_buffer.iter_mut().for_each(|s| *s = 0.0);
-        self.current_gain = 1.0;
-        self.target_gain = 1.0;
         self.delay_index = 0;
         self.absolute_frame_index = 0;
+        self.settle_detector();
+    }
+
+    /// Back to unity gain with empty windows. The audio in the delay line stays.
+    fn settle_detector(&mut self) {
+        self.current_gain = 1.0;
+        self.target_gain = 1.0;
         self.deque_head = 0;
         self.deque_tail = 0;
         self.deque_size = 0;
         self.min_deque_head = 0;
         self.min_deque_tail = 0;
         self.min_deque_size = 0;
+    }
+
+    /// Switched off: the audio still goes through the delay line, just untouched. The
+    /// mixer lines the other tracks up to our look-ahead whether we limit or not.
+    fn bypass(&mut self, buffer: &mut [f32]) {
+        let ch = self.channels;
+        for frame in buffer.chunks_mut(ch) {
+            let n = frame.len();
+            let w = self.delay_index * ch;
+            self.delay_buffer[w..w + n].copy_from_slice(frame);
+
+            // The ring is one slot longer than the look-ahead, so the oldest frame is
+            // always the one right after the write slot.
+            self.delay_index = (self.delay_index + 1) % self.active_buffer_size;
+            let r = self.delay_index * ch;
+            frame.copy_from_slice(&self.delay_buffer[r..r + n]);
+        }
+        self.settle_detector();
     }
 
     /// Recomputes the look-ahead window from `lookahead_ms`; resets when it
@@ -353,11 +376,11 @@ impl Effect for Limiter {
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: u16) {
+        self.ensure_channels(channels.max(1) as usize);
         if !self.enabled {
+            self.bypass(buffer);
             return;
         }
-
-        self.ensure_channels(channels.max(1) as usize);
         let ch = self.channels;
 
         for frame in buffer.chunks_mut(ch) {
@@ -458,8 +481,10 @@ impl Effect for Limiter {
         self.reset_state();
     }
 
+    /// Always true towards the chain, otherwise it would skip us and the look-ahead delay
+    /// with it. The real switch reads back through [`PARAM_ENABLED`].
     fn is_enabled(&self) -> bool {
-        self.enabled
+        true
     }
 
     fn set_enabled(&mut self, enabled: bool) {
@@ -720,13 +745,60 @@ mod tests {
     }
 
     #[test]
-    fn disabled_effect_passes_signal_through_untouched() {
+    fn bypass_keeps_the_lookahead_delay() {
         let mut l = Limiter::new(48_000.0);
+        l.set_param(PARAM_THRESHOLD, -20.0);
         l.set_enabled(false);
-        let input = loud_stereo(512);
+        assert!(l.is_enabled(), "the chain has to keep driving the line");
+        assert_eq!(l.get_param(PARAM_ENABLED), Some(0.0));
+
+        let input = loud_stereo(2_048);
         let mut buf = input.clone();
+        // Uneven blocks, so the ring wraps in the middle of some of them.
+        for block in buf.chunks_mut(2 * 300) {
+            l.process(block, 2);
+        }
+
+        let held = l.latency_samples() as usize * 2;
+        assert!(buf[..held].iter().all(|&s| s == 0.0));
+        assert_eq!(&buf[held..], &input[..input.len() - held]);
+    }
+
+    /// Flipping the switch mid-song must not skip, repeat or drop a frame.
+    #[test]
+    fn toggling_bypass_does_not_move_the_audio() {
+        let mut l = Limiter::new(48_000.0);
+        let input: Vec<f32> = (0..4_096).map(|i| 0.1 + i as f32 * 1e-5).collect();
+        let mut buf = input.clone();
+        for (i, block) in buf.chunks_mut(256).enumerate() {
+            l.set_enabled(i % 3 != 1);
+            l.process(block, 1);
+        }
+
+        let held = l.latency_samples() as usize;
+        assert_eq!(&buf[held..], &input[..input.len() - held]);
+    }
+
+    #[test]
+    fn limiting_picks_up_again_after_a_bypass() {
+        let mut l = Limiter::new(48_000.0);
+        l.set_param(PARAM_THRESHOLD, -12.0);
+        l.set_param(PARAM_CEILING, -0.5);
+        l.set_enabled(false);
+        l.process(&mut loud_stereo(2_048), 2);
+        assert_eq!(l.get_param(METER_CURRENT_GAIN), Some(1.0));
+
+        l.set_enabled(true);
+        let mut buf = loud_stereo(4_096);
         l.process(&mut buf, 2);
-        assert_eq!(buf, input);
+
+        let ceiling = db_to_linear(-0.5) + 1e-6;
+        assert!(buf.iter().all(|s| s.abs() <= ceiling));
+        let settled = buf[4_096..].iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(
+            settled < db_to_linear(-12.0) * 1.05,
+            "limiter came back at {settled}"
+        );
     }
 
     #[test]

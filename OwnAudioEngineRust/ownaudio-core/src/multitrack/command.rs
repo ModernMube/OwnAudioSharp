@@ -923,6 +923,34 @@ mod tests {
         assert_eq!(out[96], 0.5, "both impulses still align at 96 frames");
     }
 
+    #[test]
+    fn switching_a_limiter_off_keeps_its_track_aligned() {
+        use crate::effects::Limiter;
+
+        let (mut ctl, mut mixer) = wired();
+        let mut impulse = vec![0.0f32; 512];
+        impulse[0] = 0.25;
+
+        let (a, sa) = ctl.add_track().unwrap();
+        ctl.set_track_source(a, Some(Box::new(VecSource::new(impulse.clone()))))
+            .unwrap();
+        let fx = ctl.add_effect(a, Box::new(Limiter::new(48_000.0))).unwrap();
+        ctl.set_effect_enabled(a, fx, false).unwrap();
+
+        let (b, sb) = ctl.add_track().unwrap();
+        ctl.set_track_source(b, Some(Box::new(VecSource::new(impulse))))
+            .unwrap();
+
+        sa.set_state(TrackState::Playing);
+        sb.set_state(TrackState::Playing);
+
+        let mut out = vec![0.0f32; 512];
+        mixer.mix(&mut out);
+
+        assert_eq!(out[0], 0.0, "track A slipped ahead of the compensation");
+        assert_eq!(out[240], 0.5, "both impulses belong at 5 ms (240 frames)");
+    }
+
     /// Builds a mono mixer wired to a fresh command channel.
     fn wired() -> (MixerController, MultiTrackMixer) {
         let mixer = MultiTrackMixer::new(48_000.0, 1);
