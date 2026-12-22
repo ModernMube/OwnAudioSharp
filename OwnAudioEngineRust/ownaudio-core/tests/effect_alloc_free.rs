@@ -276,6 +276,33 @@ fn mixer_mix_is_allocation_free_in_steady_state() {
     );
 }
 
+/// The pipeline starts over on a tenth of a second of audio there, in blocks far smaller.
+#[test]
+fn turning_the_pitch_around_is_allocation_free() {
+    for (rate, channels, frames) in [
+        (48_000.0, 2u16, 32usize),
+        (96_000.0, 6, 64),
+        (44_100.0, 1, 2_048),
+    ] {
+        let mut fx = PitchShift::new(rate);
+        let mut buf = vec![0.1f32; frames * channels as usize];
+        fx.prepare(channels, buf.len());
+
+        let blocks = rate as usize / frames;
+        let mut semitones = 12.0;
+        let allocs = count_allocs(|| {
+            for i in 0..blocks {
+                if i % (blocks / 8) == 0 {
+                    semitones = -semitones;
+                    fx.set_param(2, semitones);
+                }
+                fx.process(&mut buf, channels);
+            }
+        });
+        assert_eq!(allocs, 0, "{rate} Hz, {channels} channels, {frames} frames");
+    }
+}
+
 /// Everything a user does while the music plays, thrown at the mixer in random order: tempo,
 /// pitch, source width (past the bus too), effects coming and going, their knobs, block sizes. From the very
 /// first block on, there is no warm-up here.
