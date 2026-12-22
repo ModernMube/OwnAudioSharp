@@ -951,6 +951,38 @@ mod tests {
         assert_eq!(out[240], 0.5, "both impulses belong at 5 ms (240 frames)");
     }
 
+    /// Turned up and turned down, both while the limiter already sits on the track.
+    #[test]
+    fn a_limiter_lookahead_change_realigns_the_tracks() {
+        use crate::effects::limiter::{Limiter, PARAM_LOOKAHEAD};
+
+        for (ms, frame) in [(10.0, 480), (2.0, 96)] {
+            let (mut ctl, mut mixer) = wired();
+            let mut impulse = vec![0.0f32; 1_024];
+            impulse[0] = 0.25;
+
+            let (a, sa) = ctl.add_track().unwrap();
+            ctl.set_track_source(a, Some(Box::new(VecSource::new(impulse.clone()))))
+                .unwrap();
+            let fx = ctl.add_effect(a, Box::new(Limiter::new(48_000.0))).unwrap();
+
+            let (b, sb) = ctl.add_track().unwrap();
+            ctl.set_track_source(b, Some(Box::new(VecSource::new(impulse))))
+                .unwrap();
+            mixer.mix(&mut [0.0f32; 64]);
+
+            ctl.set_effect_param(a, fx, PARAM_LOOKAHEAD, ms).unwrap();
+            sa.set_state(TrackState::Playing);
+            sb.set_state(TrackState::Playing);
+
+            let mut out = vec![0.0f32; 1_024];
+            mixer.mix(&mut out);
+
+            assert_eq!(out[frame], 0.5, "both impulses belong at {ms} ms");
+            assert_eq!(out.iter().filter(|s| **s != 0.0).count(), 1);
+        }
+    }
+
     /// Builds a mono mixer wired to a fresh command channel.
     fn wired() -> (MixerController, MultiTrackMixer) {
         let mixer = MultiTrackMixer::new(48_000.0, 1);

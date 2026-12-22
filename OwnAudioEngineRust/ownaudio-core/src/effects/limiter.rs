@@ -32,7 +32,7 @@
 //! and the gain-reduction floor is 0.1, so the recursive state is always bounded
 //! well away from the subnormal range.
 
-use super::{Effect, EffectType, METER_CURRENT_GAIN, PARAM_ENABLED, PARAM_MIX};
+use super::{Effect, EffectType, LatencyParam, METER_CURRENT_GAIN, PARAM_ENABLED, PARAM_MIX};
 
 /// Param ID 2 — threshold in dB (-20 … 0).
 pub const PARAM_THRESHOLD: u32 = 2;
@@ -153,8 +153,6 @@ impl Limiter {
         // collides with the read position at maximum settings.
         let max_buffer_size = ((MAX_LOOKAHEAD_MS * sample_rate / 1000.0) as usize).max(1) + 1;
         let lookahead_ms = 5.0f32;
-        let lookahead_frames =
-            ((lookahead_ms * sample_rate / 1000.0) as usize).clamp(1, max_buffer_size - 1);
 
         let mut limiter = Self {
             enabled: true,
@@ -168,8 +166,8 @@ impl Limiter {
             release: release_coeff(50.0, sample_rate),
             attack: attack_coeff(lookahead_ms, sample_rate),
             max_buffer_size,
-            lookahead_frames,
-            active_buffer_size: lookahead_frames + 1,
+            lookahead_frames: 0,
+            active_buffer_size: 1,
             channels: 0,
             delay_buffer: vec![0.0; max_buffer_size * PREALLOC_CHANNELS],
             delay_index: 0,
@@ -187,7 +185,7 @@ impl Limiter {
             target_gain: 1.0,
             absolute_frame_index: 0,
         };
-        limiter.reset_state();
+        limiter.update_lookahead();
         limiter
     }
 
@@ -244,11 +242,23 @@ impl Limiter {
         self.settle_detector();
     }
 
+    /// How the look-ahead knob maps to frames. The mixer gets the same mapping, so the
+    /// two can't end up a rounding apart.
+    fn lookahead_latency(&self) -> LatencyParam {
+        LatencyParam {
+            param_id: PARAM_LOOKAHEAD,
+            frames_per_unit: 0.001 * self.sample_rate,
+            min_value: MIN_LOOKAHEAD_MS,
+            max_value: MAX_LOOKAHEAD_MS,
+            max_frames: (self.max_buffer_size - 1) as u32,
+        }
+    }
+
     /// Recomputes the look-ahead window from `lookahead_ms`; resets when it
     /// changes (reference parity).
     fn update_lookahead(&mut self) {
-        let new_frames = ((self.lookahead_ms * self.sample_rate / 1000.0) as usize)
-            .clamp(1, self.max_buffer_size - 1);
+        let frames = self.lookahead_latency().frames_for(self.lookahead_ms);
+        let new_frames = frames.max(1) as usize;
         if new_frames != self.lookahead_frames {
             self.lookahead_frames = new_frames;
             self.active_buffer_size = new_frames + 1;
@@ -495,6 +505,10 @@ impl Effect for Limiter {
         // The look-ahead delay line stores whole interleaved frames, so its length
         // in frames is the latency the limiter adds — independent of channel count.
         self.lookahead_frames as u32
+    }
+
+    fn latency_param(&self) -> Option<LatencyParam> {
+        Some(self.lookahead_latency())
     }
 }
 
@@ -762,6 +776,21 @@ mod tests {
         let held = l.latency_samples() as usize * 2;
         assert!(buf[..held].iter().all(|&s| s == 0.0));
         assert_eq!(&buf[held..], &input[..input.len() - held]);
+    }
+
+    /// The mixer never asks the effect again once it is on a track, it works the latency
+    /// out from the knob. 44.1 kHz is where the half frames are.
+    #[test]
+    fn the_mixer_and_the_limiter_agree_on_the_latency() {
+        for rate in [44_100.0, 48_000.0, 96_000.0] {
+            let mut l = Limiter::new(rate);
+            let lp = l.latency_param().unwrap();
+            assert_eq!(lp.frames_for(5.0), l.latency_samples(), "default at {rate}");
+            for ms in [0.0, 1.0, 1.7, 2.5, 5.0, 7.3, 15.0, 20.0, 99.0] {
+                l.set_param(PARAM_LOOKAHEAD, ms);
+                assert_eq!(lp.frames_for(ms), l.latency_samples(), "{ms} ms at {rate}");
+            }
+        }
     }
 
     /// Flipping the switch mid-song must not skip, repeat or drop a frame.
