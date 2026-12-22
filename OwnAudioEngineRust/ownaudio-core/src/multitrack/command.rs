@@ -32,7 +32,7 @@
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
 
-use crate::effects::{Effect, EffectEntry, LatencyParam};
+use crate::effects::{Effect, EffectEntry, LatencyParam, LatencyStage};
 use crate::ringbuffer::{ring_buffer, RingBufferReader, RingBufferWriter};
 
 use super::fx_tap::{fx_tap, FxTap, FxTapReader};
@@ -184,6 +184,8 @@ struct EffectShadow {
     latency: u32,
     /// How a parameter moves `latency`, grabbed from the effect at add time.
     latency_param: Option<LatencyParam>,
+    /// Same for a stage that brings its own latency along.
+    latency_stage: Option<LatencyStage>,
 }
 
 impl EffectShadow {
@@ -204,6 +206,15 @@ impl EffectShadow {
                 true
             }
             None => false,
+        }
+    }
+
+    /// Latency of the effect now that `param_id` is at `value`. Call it after [`Self::set`].
+    fn latency_after(&self, param_id: u32, value: f32) -> u32 {
+        match (self.latency_param, self.latency_stage) {
+            (Some(lp), _) if lp.param_id == param_id && value.is_finite() => lp.frames_for(value),
+            (_, Some(stage)) => stage.frames_for(&|id| self.get(id)),
+            _ => self.latency,
         }
     }
 }
@@ -460,6 +471,7 @@ impl MixerController {
         }
         let latency = effect.latency_samples();
         let latency_param = effect.latency_param();
+        let latency_stage = effect.latency_stage();
 
         self.enqueue(MixerCommand::AddEffect {
             track_id,
@@ -473,6 +485,7 @@ impl MixerController {
             params,
             latency,
             latency_param,
+            latency_stage,
         });
         self.recompute_pdc();
         Ok(effect_id)
@@ -571,15 +584,13 @@ impl MixerController {
             .find(|s| s.effect_id == effect_id)
         {
             Some(shadow) => {
-                // Look-ahead knob moved? Then the effect's latency moved too and every
-                // other track has to be re-lined up, or the drums start flamming.
+                // Look-ahead knob moved, or a stage came in? Then the effect's latency moved
+                // too and every other track has to be re-lined up, or the drums start flamming.
                 let known = shadow.set(param_id, value);
-                if let Some(lp) = shadow.latency_param.filter(|lp| lp.param_id == param_id) {
-                    let frames = lp.frames_for(value);
-                    if known && value.is_finite() && frames != shadow.latency {
-                        shadow.latency = frames;
-                        latency_moved = true;
-                    }
+                if known {
+                    let frames = shadow.latency_after(param_id, value);
+                    latency_moved = frames != shadow.latency;
+                    shadow.latency = frames;
                 }
                 known
             }
@@ -987,6 +998,44 @@ mod tests {
             }
             assert_eq!(out[latency], 0.5, "{kind:?} let its track slip");
             assert_eq!(out.iter().filter(|s| **s != 0.0).count(), 1, "{kind:?}");
+        }
+    }
+
+    /// The managed side adds the effect first and sends its settings after, so this is how
+    /// every SmartMaster with a crossover gets onto a track.
+    #[test]
+    fn a_crossover_switched_in_later_realigns_the_tracks() {
+        use crate::effects::{SmartMaster, PARAM_ENABLED};
+        const CROSSOVER: u32 = 54;
+
+        for (settings, frame) in [(&[1.0][..], 480), (&[1.0, 0.0][..], 240)] {
+            let (mut ctl, mut mixer) = wired();
+            let mut impulse = vec![0.0f32; 1_024];
+            impulse[0] = 0.25;
+
+            let (a, sa) = ctl.add_track().unwrap();
+            ctl.set_track_source(a, Some(Box::new(VecSource::new(impulse.clone()))))
+                .unwrap();
+            let fx = ctl
+                .add_effect(a, Box::new(SmartMaster::new(48_000.0)))
+                .unwrap();
+            // Bypassed, so the impulse comes through in one piece.
+            ctl.set_effect_param(a, fx, PARAM_ENABLED, 0.0).unwrap();
+
+            let (b, sb) = ctl.add_track().unwrap();
+            ctl.set_track_source(b, Some(Box::new(VecSource::new(impulse))))
+                .unwrap();
+            for &on in settings {
+                ctl.set_effect_param(a, fx, CROSSOVER, on).unwrap();
+            }
+            sa.set_state(TrackState::Playing);
+            sb.set_state(TrackState::Playing);
+
+            let mut out = vec![0.0f32; 1_024];
+            mixer.mix(&mut out);
+
+            assert_eq!(out[frame], 0.5, "crossover {settings:?}");
+            assert_eq!(out.iter().filter(|s| **s != 0.0).count(), 1);
         }
     }
 

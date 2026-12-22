@@ -175,6 +175,29 @@ impl LatencyParam {
     }
 }
 
+/// For an effect with a stage that adds latency only while it is switched in, like the
+/// SmartMaster crossover. More than one parameter can pull it in, hence the function.
+#[derive(Debug, Clone, Copy)]
+pub struct LatencyStage {
+    /// Frames the effect always takes.
+    pub base_frames: u32,
+    /// What the stage adds on top.
+    pub stage_frames: u32,
+    /// Tells from the parameter values if the stage runs. Has to agree with the effect.
+    pub engaged: fn(&dyn Fn(u32) -> Option<f32>) -> bool,
+}
+
+impl LatencyStage {
+    /// Latency in frames with the parameter values `param` looks up.
+    pub fn frames_for(&self, param: &dyn Fn(u32) -> Option<f32>) -> u32 {
+        if (self.engaged)(param) {
+            self.base_frames + self.stage_frames
+        } else {
+            self.base_frames
+        }
+    }
+}
+
 // Effect trait
 
 /// Contract for a real-time audio effect.
@@ -230,6 +253,11 @@ pub trait Effect: Send {
 
     /// The parameter that moves [`latency_samples`](Self::latency_samples), if any.
     fn latency_param(&self) -> Option<LatencyParam> {
+        None
+    }
+
+    /// Same idea when the latency comes with a stage and not with a knob.
+    fn latency_stage(&self) -> Option<LatencyStage> {
         None
     }
 }

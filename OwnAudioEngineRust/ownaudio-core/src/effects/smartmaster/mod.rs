@@ -69,7 +69,7 @@ use subsonic::Subsonic;
 use super::compressor::{self, Compressor};
 use super::equalizer30::{Equalizer30, PARAM_BAND_0, PARAM_BAND_29, PARAM_BAND_Q_0};
 use super::limiter::{self, Limiter};
-use super::{Effect, EffectType, PARAM_ENABLED, PARAM_MIX};
+use super::{Effect, EffectType, LatencyStage, PARAM_ENABLED, PARAM_MIX};
 
 /// Q of every graphic EQ bell, wider than 1/3 octave so the bands overlap into a smooth
 /// curve. The C# side solves the band gains against it (`SmartMasterConfig.GraphicBandQ`),
@@ -110,6 +110,14 @@ const ALIGN: usize = 3;
 /// Initial crossover-scratch capacity in frames, grown off the hot path.
 const INITIAL_SCRATCH_FRAMES: usize = 4_096;
 
+/// [`SmartMaster::crossover_active`] as the mixer sees it, from the parameters alone.
+fn crossover_wanted(param: &dyn Fn(u32) -> Option<f32>) -> bool {
+    let on = |id| param(id).is_some_and(|v| v >= 0.5);
+    on(PARAM_CROSSOVER_ENABLED)
+        || (PARAM_INVERT_L..=PARAM_INVERT_SUB).any(on)
+        || (PARAM_DELAY_L..=PARAM_DELAY_SUB).any(|id| param(id).is_some_and(|d| d.abs() > 0.001))
+}
+
 /// Linear amplitude (0..1) to dB, matching the compressor's threshold conversion.
 #[inline]
 fn lin_to_db(lin: f32) -> f32 {
@@ -135,6 +143,8 @@ pub struct SmartMaster {
 
     crossover: Crossover,
     crossover_engaged: bool,
+    /// Whether the last block went through the band split.
+    crossover_ran: bool,
     phase: PhaseAlignment,
     /// Per-band trim, linear: main L, main R, sub.
     out_gain: [f32; ALIGN],
@@ -195,6 +205,7 @@ impl SmartMaster {
             compressor,
             crossover: Crossover::new(sample_rate, 80.0),
             crossover_engaged: false,
+            crossover_ran: false,
             phase: PhaseAlignment::new(sample_rate),
             out_gain: [1.0; ALIGN],
             out_gain_db: [0.0; ALIGN],
@@ -277,6 +288,15 @@ impl SmartMaster {
                 buffer[f * ch + 1] = self.band_scratch[f * 2 + 1] + sub;
             }
         }
+    }
+
+    /// Drops what the band path still holds, so switching it in doesn't play audio from the
+    /// last time it ran.
+    fn reset_bands(&mut self) {
+        self.crossover.reset();
+        self.phase.reset();
+        self.main_limiter.reset();
+        self.sub_limiter.reset();
     }
 
     /// Crossover, trim, then align: the order a driver sees it, up to the limiters.
@@ -374,9 +394,14 @@ impl Effect for SmartMaster {
 
         // The limiters run either way. Switched off they are plain delay lines, and that
         // delay is the latency we reported.
-        if self.crossover_active() {
+        let crossover = self.crossover_active();
+        if crossover {
+            if !self.crossover_ran {
+                self.reset_bands();
+            }
             self.process_crossover_chain(buffer, ch, frames);
         }
+        self.crossover_ran = crossover;
         self.limiter.process(buffer, channels);
     }
 
@@ -526,10 +551,7 @@ impl Effect for SmartMaster {
         self.peq.reset();
         self.subharmonic.reset();
         self.compressor.reset();
-        self.crossover.reset();
-        self.phase.reset();
-        self.main_limiter.reset();
-        self.sub_limiter.reset();
+        self.reset_bands();
         self.limiter.reset();
 
         for buf in [
@@ -565,6 +587,14 @@ impl Effect for SmartMaster {
             0
         };
         band + self.limiter.latency_samples()
+    }
+
+    fn latency_stage(&self) -> Option<LatencyStage> {
+        Some(LatencyStage {
+            base_frames: self.limiter.latency_samples(),
+            stage_frames: self.main_limiter.latency_samples(),
+            engaged: crossover_wanted,
+        })
     }
 }
 
@@ -626,6 +656,41 @@ mod tests {
             assert!(buf[..held].iter().all(|&s| s == 0.0));
             assert_eq!(&buf[held..], &input[..input.len() - held]);
         }
+    }
+
+    /// The mixer works the latency out from the parameters, it has to come to the same answer
+    /// whichever one of them pulls the crossover in.
+    #[test]
+    fn the_mixer_knows_when_the_crossover_runs() {
+        let switches = [PARAM_CROSSOVER_ENABLED]
+            .into_iter()
+            .chain(PARAM_DELAY_L..=PARAM_DELAY_SUB)
+            .chain(PARAM_INVERT_L..=PARAM_INVERT_SUB);
+        for id in switches {
+            let mut sm = SmartMaster::new(SR);
+            let stage = sm.latency_stage().unwrap();
+            for (value, frames) in [(0.0, 240), (1.0, 480), (0.0, 240)] {
+                sm.set_param(id, value);
+                assert_eq!(sm.latency_samples(), frames, "param {id} at {value}");
+                assert_eq!(stage.frames_for(&|p| sm.get_param(p)), frames, "param {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn crossover_comes_back_without_the_old_audio() {
+        let mut sm = SmartMaster::new(SR);
+        sm.set_param(PARAM_CROSSOVER_ENABLED, 1.0);
+        sm.process(&mut stereo_tone(200.0, 0.5, 4_096), 2);
+
+        sm.set_param(PARAM_CROSSOVER_ENABLED, 0.0);
+        sm.process(&mut vec![0.0; 48_000 * 2], 2);
+
+        sm.set_param(PARAM_CROSSOVER_ENABLED, 1.0);
+        let mut buf = vec![0.0f32; 2_048 * 2];
+        sm.process(&mut buf, 2);
+        let peak = buf.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(peak < 1e-4, "old audio at {peak}");
     }
 
     #[test]
