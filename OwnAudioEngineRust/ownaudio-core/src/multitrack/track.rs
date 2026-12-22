@@ -10,23 +10,18 @@ use std::sync::Arc;
 use crate::effects::{Effect, EffectChain};
 use crate::fade::{FadeShared, FadeStage};
 use crate::multitrack::fx_tap::FxTap;
+use crate::multitrack::level::{FrameLevel, LevelRamp, Peaks};
 use crate::multitrack::seq::Seq;
 use crate::ringbuffer::RingBufferReader;
-use crate::smoothing::SmoothedParam;
 
-/// One-pole time constant (ms) used to ramp the per-track gain, removing the
-/// zipper noise / click an abrupt gain change would otherwise produce.
+/// Gain and pan ramp of a track, in ms. Long enough not to click.
 const GAIN_SMOOTH_MS: f32 = 5.0;
 
-/// Per-track effect-chain capacity pre-allocated at construction, so adding
-/// effects (even via a drained command on the audio thread) never reallocates
-/// the chain up to this many effects.
+/// Room made for effects up front, so adding one on the audio thread never grows the chain.
 pub const MAX_EFFECTS_PER_TRACK: usize = 32;
 
-/// Maximum number of channels a per-track output routing table can cover, in either
-/// direction — source channels for the legacy source-indexed map, bus channels for the
-/// destination-indexed route. Sixteen is far above any realistic per-track width while
-/// keeping [`TrackShared`] a fixed, allocation-free size.
+/// The most channels a routing table covers, source or bus side. Far above any real track, and
+/// it keeps [`TrackShared`] a fixed size.
 pub const MAX_ROUTE_CHANNELS: usize = 16;
 
 /// Sentinel in a destination-indexed route meaning "this bus channel gets nothing from
@@ -74,26 +69,20 @@ impl Default for RouteSnapshot {
     }
 }
 
-/// Playback state of a single track.
-///
-/// The numeric values are stable: they are stored in an [`AtomicU8`] inside
-/// [`TrackShared`] and round-tripped through [`TrackState::from_u8`].
+/// Playback state of a single track. The numbers are stable, the C side sees them too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum TrackState {
-    /// Track is stopped.
+    /// Not playing, will start over.
     Stopped = 0,
-    /// Track is playing.
+    /// In the mix.
     Playing = 1,
-    /// Track is paused.
+    /// Holding its place.
     Paused = 2,
 }
 
 impl TrackState {
-    /// Reconstructs a [`TrackState`] from its `u8` discriminant.
-    ///
-    /// Any unrecognised value maps to [`TrackState::Stopped`], so a corrupt or
-    /// out-of-range atomic read can never produce undefined behaviour.
+    /// Back from the raw number, anything unknown is [`TrackState::Stopped`].
     #[inline]
     pub fn from_u8(raw: u8) -> Self {
         match raw {
@@ -104,29 +93,16 @@ impl TrackState {
     }
 }
 
-/// Source of audio samples feeding a single [`Track`].
+/// Where a [`Track`] gets its samples from.
 ///
-/// The audio thread calls [`TrackSource::read`] once per render block to pull
-/// interleaved samples.  Implementations must be allocation-free and
-/// non-blocking on the read path, and must be `Send` so the source can be owned
-/// by the audio thread.
+/// Read on the audio thread once per block, so no allocation, no lock, no waiting in there.
 pub trait TrackSource: Send {
-    /// Reads up to `out.len()` interleaved samples into `out`.
-    ///
-    /// Returns the number of samples actually written.  The caller silence-fills
-    /// the remainder of `out` when fewer than `out.len()` samples are returned,
-    /// so implementations need not zero the tail themselves.
+    /// Fills `out` with interleaved samples and says how many there were. The caller silences the
+    /// rest, no need to zero the tail.
     fn read(&mut self, out: &mut [f32]) -> usize;
 
-    /// Returns `true` only when the source has permanently reached end-of-stream
-    /// (fully decoded and drained), as opposed to a transient underrun or an
-    /// in-flight seek that also make [`TrackSource::read`] return zero.
-    ///
-    /// The stretch stage uses this to decide whether a zero read is a real EOF
-    /// that should flush the SoundTouch FIFO tail, or a momentary dry spell that
-    /// must not. The default returns `false`, so sources without a meaningful
-    /// end-of-stream (e.g. a live ring-buffer feed) are never auto-flushed on an
-    /// underrun.
+    /// `true` only when the stream is over for good. An underrun or a seek in flight also reads
+    /// zero samples, but the stretch stage must flush its tail only at a real end.
     #[inline]
     fn is_eof(&self) -> bool {
         false
@@ -155,93 +131,48 @@ impl TrackSource for RingBufferReader {
     }
 }
 
-/// Lock-free, atomically-mutable parameter block for a single track.
+/// The settings of a track, shared between the control thread and the audio thread.
 ///
-/// Shared between the control thread (FFI / C#) and the audio thread via
-/// `Arc<TrackShared>`.  Every field is atomic, so parameter changes never race
-/// with the audio thread reading them in the render loop.  `f32` values are
-/// stored as their raw bit pattern in an [`AtomicU32`].
-///
-/// All accesses use [`Ordering::Relaxed`]: these parameters do not publish
-/// audio data (the ring buffer source handles that ordering), so no
-/// happens-before relationship is required.
+/// Everything is atomic, `f32` values go as their bits. Mostly [`Ordering::Relaxed`], since these
+/// carry no audio; [`TrackShared::set_state`] is the exception.
 pub struct TrackShared {
-    /// Current [`TrackState`] discriminant.
+    /// A [`TrackState`].
     state: AtomicU8,
-    /// Gain as `f32` bits (linear amplitude, 1.0 = unity).
+    /// Linear, 1.0 is unity.
     gain_bits: AtomicU32,
-    /// Stereo pan position as `f32` bits, in `[-1.0, +1.0]` (`0.0` = center,
-    /// `-1.0` = hard left, `+1.0` = hard right). Applied per source channel by an
-    /// equal-power law normalized to unity at center (see [`equal_power_pan`]), so
-    /// a centered track passes through unchanged.
+    /// -1.0 hard left, 0.0 center, +1.0 hard right.
     pan_bits: AtomicU32,
-    /// Mute flag — when `true` the track contributes nothing to the mix.
     muted: AtomicBool,
-    /// Solo flag — when any track is soloed, non-soloed tracks are muted.
+    /// Any soloed track silences the ones that aren't.
     soloed: AtomicBool,
-    /// Tempo ratio as `f32` bits (1.0 = normal speed).
+    /// 1.0 is normal speed.
     tempo_ratio_bits: AtomicU32,
-    /// Pitch shift in semitones, as `f32` bits.
     pitch_semitones_bits: AtomicU32,
-    /// Set by the control thread (on a seek) to ask the audio thread to clear the per-track
-    /// SoundTouch FIFO before the next block, so no pre-seek audio buffered in the stretch
-    /// latency leaks out after the jump. The audio thread consumes (clears) the flag.
+    /// Set on a seek: what the stretch stage still holds is from before the jump, drop it.
     stretch_flush_pending: AtomicBool,
-    /// When `true`, the track routes through the SoundTouch stretch stage on every block even
-    /// at unity tempo/pitch, keeping the FIFO continuously primed so a live tempo/pitch change
-    /// does not click from a cold start. Latched on the first non-unity tempo/pitch (see
-    /// [`TrackShared::set_tempo_ratio`]) and never cleared, so a track that is never stretched
-    /// (e.g. a metronome, whose tempo is baked into its audio) stays a clean bypass — no added
-    /// latency, no stale FIFO across stop/restart — while a stretched track never re-cold-starts.
+    /// Keeps the stretch stage running at unity too, so the next tempo or pitch change finds it
+    /// warm and doesn't click. Latches on the first change; a track that is never stretched (a
+    /// metronome, say) stays a clean bypass. Let go again after a long quiet stretch at unity.
     stretch_always_on: AtomicBool,
-    /// When `true`, the stretch stage is *pinned* on for this track's whole lifetime: it routes
-    /// through SoundTouch from the first block and the opportunistic unity-silence release (see
-    /// [`Track::process_additive`]) never drops it back to bypass. Set once by the owning source
-    /// when it binds a tempo/pitch-capable track (a file source), so every tempo/pitch change —
-    /// including the very first departure from unity — lands on a warm FIFO with a constant,
-    /// PDC-aligned latency, instead of switching in from the zero-latency bypass path (which
-    /// clicks, comb-filters against the bypass tail, and desyncs the track from the others).
-    /// Distinct from [`TrackShared::stretch_always_on`], which auto-latches on a live change and
-    /// may be released during silence.
+    /// Same, but from the first block and for good. File sources ask for it: their latency has to
+    /// be constant, or the very first tempo change would click and pull the track off the others.
     stretch_pinned: AtomicBool,
-    /// Number of output frames this track has actually rendered into the mix
-    /// since the last position reset (seek or source swap).
-    ///
-    /// Advanced on the audio thread by [`Track::process_additive`] with the block's
-    /// output frame count; read from the control thread as the track's authoritative
-    /// playback position. This is the *rendered* position, which lags the *fed*
-    /// position by the ring-buffer depth — it is what an accurate `Position` must use.
+    /// Output frames put into the mix since the last seek or source swap. Wall time, whatever the
+    /// tempo is, and the master clock runs on it.
     rendered_frames: AtomicU64,
-    /// Content (source-timeline) frames the track has advanced through since the last
-    /// position reset, as `f64` bits.
-    ///
-    /// Whereas [`TrackShared::rendered_frames`] counts *output* frames (wall-clock time,
-    /// tempo-independent, and the right quantity to drive the shared master clock), this
-    /// counts the *source content* consumed: each rendered block advances it by
-    /// `output_frames × tempo_ratio`, integrating a live tempo change sample-accurately.
-    /// It is the tempo-aware playback position a file source reports as its content-time
-    /// `Position`, matching the legacy managed chain (where the position advanced by
-    /// `frames_read × tempo`). Stored as `f64` bits because the per-block advance is
-    /// fractional; written only by the audio thread, so the load/store round-trip needs
-    /// no CAS.
+    /// Where the track is in its source, in frames (`f64` bits): every block adds its frames times
+    /// the tempo. Only the audio thread writes it, so no CAS.
     content_frames_bits: AtomicU64,
-    /// Project frames the track's sources jumped by since the last position reset. The
-    /// rendered frames stay wall time; rendered plus this is where the song is.
+    /// Project frames the source jumped by since the last position reset. Rendered frames plus this
+    /// is where the song is.
     jump_shift_frames: AtomicI64,
-    /// Most recent left-channel output peak of this track's own contribution
-    /// (post effect-chain and post-gain) as `f32` bits. Written by the audio
-    /// thread every rendered block; read from the control thread for per-track
-    /// metering / level indicators.
+    /// Peaks of the last block as heard, after effects, gain and pan.
     peak_l_bits: AtomicU32,
-    /// Most recent right-channel output peak of this track's own contribution as
-    /// `f32` bits (equals the left peak on a mono track).
+    /// Same as the left one on a mono track.
     peak_r_bits: AtomicU32,
-    /// Number of output frames the track must emit as silence — without reading
-    /// its source — before it begins contributing, so a track can be delayed
-    /// against the shared clock to realise a positive per-track start offset.
-    /// Set by the control thread and taken once by the audio thread, [`NO_START_SILENCE`]
-    /// when there is nothing to take. One value on purpose: a flag next to the count could be
-    /// seen before the count itself.
+    /// Frames of silence before the track comes in, for a start offset. Taken once by the audio
+    /// thread, [`NO_START_SILENCE`] when there is none. One value on purpose: a flag next to the
+    /// count could be seen before the count itself.
     pending_start_silence: AtomicU64,
     /// Held by the mixer's resume gate after a seek or a start. Off for a live input, whose
     /// monitoring must not drop out because a file track is still decoding.
@@ -249,52 +180,24 @@ pub struct TrackShared {
     /// Cleared for a track the transport doesn't own — a one-shot pad, say. The session's
     /// play/pause/stop-all calls pass it by; only its own play/pause/stop moves it.
     follows_transport: AtomicBool,
-    /// Seqlock guarding both routing tables: odd while the control thread is rewriting
-    /// one, even when it is settled. The audio thread reads it either side of its
-    /// snapshot and retries when the two differ, so it never renders a block from half
-    /// of one table and half of another.
-    ///
-    /// Dropping the length to zero for the duration of a write — the older trick here —
-    /// only protects a reader that happens to load the length inside the write window;
-    /// one that loaded it just before still walks a table being rewritten under it, and
-    /// a stress test catches exactly that.
+    /// Guards both routing tables, so a block never runs on half of one and half of another.
     route_version: Seq,
-    /// Number of active entries in [`TrackShared::route_map`], i.e. how many
-    /// source channels the per-track output routing covers. `0` means no routing:
-    /// the track sums straight through, source channel `i` → output channel `i`
-    /// (the identity fast path, bit-for-bit as before). A non-zero value routes
-    /// source channel `i` (`i < route_len`) to output channel `route_map[i]`, and
-    /// any output channel not named by the map receives no contribution from this
-    /// track (silence), matching the managed mixer's selective channel routing.
+    /// How many source channels [`TrackShared::route_map`] covers, `0` is no routing.
     route_len: AtomicUsize,
-    /// Per-source-channel destination output-channel indices, valid for the first
-    /// [`TrackShared::route_len`] entries.
+    /// Source channel `i` goes to bus channel `route_map[i]`. Several may land on the same one.
     route_map: [AtomicU32; MAX_ROUTE_CHANNELS],
-    /// Number of active entries in [`TrackShared::out_route_map`] — how many *bus*
-    /// channels the destination-indexed route covers. `0` means the route is off, and
-    /// the track falls back to the legacy source-indexed map (or, when that is off too,
-    /// to the identity fast path).
+    /// How many bus channels [`TrackShared::out_route_map`] covers, `0` is off.
     ///
-    /// The two routing modes are deliberately separate rather than one being folded
-    /// into the other: the source-indexed map can sum several source channels into one
-    /// bus channel (fan-in), which a destination-indexed table cannot express, so
-    /// converting would silently change what existing callers get.
+    /// The two tables stay apart because neither can say what the other does: the one above sums
+    /// several sources into a channel, this one spreads a source over several.
     out_route_len: AtomicUsize,
-    /// Destination-indexed route: bus channel `dst` takes source channel
-    /// `out_route_map[dst]`, or nothing at all when the entry is [`ROUTE_UNBOUND`].
-    /// Several destinations may name the same source — that is the fan-out the
-    /// source-indexed map could never do.
+    /// Bus channel `dst` takes source channel `out_route_map[dst]`, or nothing at
+    /// [`ROUTE_UNBOUND`].
     out_route_map: [AtomicI32; MAX_ROUTE_CHANNELS],
-    /// Per-destination linear gain as `f32` bits, applied on top of the track gain and
-    /// pan. Unity for every entry unless the caller asked for otherwise.
+    /// Linear gain per bus channel, on top of the track's own.
     out_route_gain: [AtomicU32; MAX_ROUTE_CHANNELS],
-    /// The track's own processing width: how many interleaved channels it decodes,
-    /// stretches, effects and pans at. `0` (the default) means "whatever the mixer's bus
-    /// is", which is exactly the pre-routing behaviour.
-    ///
-    /// Decoupling this from the bus is what keeps a wide session cheap — a stereo file on
-    /// an eight-channel bus still costs a stereo decode, stretch and effect chain, and
-    /// only the final summation touches eight channels.
+    /// Channels the track decodes, stretches and runs its effects at, `0` follows the bus. A stereo
+    /// file on an eight channel bus stays a stereo job this way until the final sum.
     src_channels: AtomicU16,
     /// The fade ramp asked for on this track, a multiplier of its own on top of the gain.
     fade: FadeShared,
@@ -339,13 +242,9 @@ impl TrackShared {
         &self.fade
     }
 
-    /// Installs a per-track output-channel routing map: source channel `i` is
-    /// summed into output channel `map[i]` (for `i < map.len()`), and any output
-    /// channel not named receives no contribution from this track. Passing an
-    /// empty slice is equivalent to [`TrackShared::clear_output_channel_map`].
-    ///
-    /// Entries beyond [`MAX_ROUTE_CHANNELS`] are ignored. Installing the map also clears any
-    /// destination-indexed route, so the two forms never fight over the same track.
+    /// Sends source channel `i` to bus channel `map[i]`; the rest of the bus gets nothing from this
+    /// track. An empty map is [`TrackShared::clear_output_channel_map`], anything past
+    /// [`MAX_ROUTE_CHANNELS`] is ignored. Clears a route set by [`TrackShared::set_output_route`].
     pub fn set_output_channel_map(&self, map: &[u32]) {
         self.write_routing(|| {
             let n = map.len().min(MAX_ROUTE_CHANNELS);
@@ -357,14 +256,12 @@ impl TrackShared {
         });
     }
 
-    /// Clears any per-track output-channel routing, returning the track to the
-    /// straight-through identity mix (source channel `i` → output channel `i`).
+    /// Back to straight through, source channel `i` on bus channel `i`.
     pub fn clear_output_channel_map(&self) {
         self.write_routing(|| self.route_len.store(0, Ordering::Relaxed));
     }
 
-    /// Copies the active source-indexed routing map into `out` and returns its length
-    /// (`0` when no routing is set, or when the table was being rewritten).
+    /// Copies the map into `out` and returns its length, `0` when there is none.
     #[inline]
     pub fn load_output_channel_map(&self, out: &mut [u32; MAX_ROUTE_CHANNELS]) -> usize {
         let mut snapshot = RouteSnapshot::new();
@@ -373,16 +270,11 @@ impl TrackShared {
         snapshot.map_len
     }
 
-    /// Installs a destination-indexed output route: bus channel `dst` takes source channel
-    /// `map[dst]` scaled by `gain[dst]`, and [`ROUTE_UNBOUND`] (any negative entry) leaves
-    /// that bus channel untouched by this track.
+    /// Bus channel `dst` takes source channel `map[dst]` at `gain[dst]`, [`ROUTE_UNBOUND`] leaves it
+    /// alone. Two of them may name the same source, which is what the other form can't do.
     ///
-    /// Unlike [`TrackShared::set_output_channel_map`], two destinations may name the same
-    /// source — that is fan-out, and it is the whole point of this form. Omitting `gain`
-    /// (or running past its end) means unity. An empty `map` clears the route, and setting
-    /// one clears any source-indexed map.
-    ///
-    /// Entries beyond [`MAX_ROUTE_CHANNELS`] are ignored.
+    /// Missing gains are unity, an empty `map` clears the route, and anything past
+    /// [`MAX_ROUTE_CHANNELS`] is ignored. Clears the map of [`TrackShared::set_output_channel_map`].
     pub fn set_output_route(&self, map: &[i32], gain: Option<&[f32]>) {
         self.write_routing(|| {
             let n = map.len().min(MAX_ROUTE_CHANNELS);
@@ -396,16 +288,13 @@ impl TrackShared {
         });
     }
 
-    /// Drops the destination-indexed route, returning the track to the identity mix.
+    /// Back to straight through.
     pub fn clear_output_route(&self) {
         self.write_routing(|| self.out_route_len.store(0, Ordering::Relaxed));
     }
 
-    /// Snapshots both routing tables onto `out`, returning `false` when the control thread
-    /// was mid-rewrite and every retry came back torn — the caller then keeps whatever it
-    /// read last, which costs a block of staleness rather than a block of wrong routing.
-    ///
-    /// Audio thread, once per block.
+    /// Reads both tables into `out`. `false` when they were being rewritten: `out` keeps what it had,
+    /// and a block of stale routing beats a block of wrong routing. Audio thread, once per block.
     #[inline]
     pub fn load_routing(&self, out: &mut RouteSnapshot) -> bool {
         let fresh = self.route_version.read(|| {
@@ -434,14 +323,12 @@ impl TrackShared {
         fresh.is_some()
     }
 
-    /// Runs one routing edit inside the seqlock. Control thread only — two writers at once
-    /// would leave the version in the wrong parity, which is the same single-writer contract
-    /// every other parameter here has.
+    /// One writer at a time, like every other setting here.
     fn write_routing(&self, edit: impl FnOnce()) {
         self.route_version.write(edit);
     }
 
-    /// The track's own processing width, or `0` for "follow the mixer's bus".
+    /// `0` when the track follows the bus.
     #[inline]
     pub fn source_channels(&self) -> u16 {
         self.src_channels.load(Ordering::Relaxed)
@@ -454,7 +341,6 @@ impl TrackShared {
         self.src_channels.store(channels, Ordering::Relaxed);
     }
 
-    /// Returns the current playback state.
     #[inline]
     pub fn state(&self) -> TrackState {
         TrackState::from_u8(self.state.load(Ordering::Acquire))
@@ -467,69 +353,57 @@ impl TrackShared {
         self.state.store(state as u8, Ordering::Release);
     }
 
-    /// Returns the linear gain.
     #[inline]
     pub fn gain(&self) -> f32 {
         f32::from_bits(self.gain_bits.load(Ordering::Relaxed))
     }
 
-    /// Sets the linear gain (clamped to be non-negative).
+    /// Linear, negative ends up at zero.
     #[inline]
     pub fn set_gain(&self, gain: f32) {
         self.gain_bits
             .store(gain.max(0.0).to_bits(), Ordering::Relaxed);
     }
 
-    /// Returns the stereo pan position, in `[-1.0, +1.0]` (`0.0` = center).
+    /// -1.0 left, +1.0 right.
     #[inline]
     pub fn pan(&self) -> f32 {
         f32::from_bits(self.pan_bits.load(Ordering::Relaxed))
     }
 
-    /// Sets the stereo pan position (clamped to `[-1.0, +1.0]`).
+    /// Clamped to `[-1.0, +1.0]`.
     #[inline]
     pub fn set_pan(&self, pan: f32) {
         self.pan_bits
             .store(pan.clamp(-1.0, 1.0).to_bits(), Ordering::Relaxed);
     }
 
-    /// Returns whether the track is muted.
     #[inline]
     pub fn muted(&self) -> bool {
         self.muted.load(Ordering::Relaxed)
     }
 
-    /// Sets the mute flag.
     #[inline]
     pub fn set_muted(&self, muted: bool) {
         self.muted.store(muted, Ordering::Relaxed);
     }
 
-    /// Returns whether the track is soloed.
     #[inline]
     pub fn soloed(&self) -> bool {
         self.soloed.load(Ordering::Relaxed)
     }
 
-    /// Sets the solo flag.
     #[inline]
     pub fn set_soloed(&self, soloed: bool) {
         self.soloed.store(soloed, Ordering::Relaxed);
     }
 
-    /// Returns the tempo ratio.
     #[inline]
     pub fn tempo_ratio(&self) -> f32 {
         f32::from_bits(self.tempo_ratio_bits.load(Ordering::Relaxed))
     }
 
-    /// Sets the tempo ratio (clamped to `0.25..=4.0`).
-    ///
-    /// The first time the ratio departs from unity the track latches into always-on
-    /// stretching (see `stretch_always_on`), so once a track has been time-stretched every
-    /// later change lands on a warm SoundTouch FIFO and cannot click — while a track that is
-    /// never stretched (e.g. a metronome click, whose tempo is baked into its audio) stays a
-    /// clean bypass.
+    /// Clamped to `0.25..=4.0`. The first change away from unity also latches the stretch stage on.
     #[inline]
     pub fn set_tempo_ratio(&self, ratio: f32) {
         let clamped = ratio.clamp(0.25, 4.0);
@@ -540,16 +414,12 @@ impl TrackShared {
         }
     }
 
-    /// Returns the pitch shift in semitones.
     #[inline]
     pub fn pitch_semitones(&self) -> f32 {
         f32::from_bits(self.pitch_semitones_bits.load(Ordering::Relaxed))
     }
 
-    /// Sets the pitch shift in semitones (clamped to `-24.0..=24.0`).
-    ///
-    /// Latches always-on stretching the first time the shift departs from zero, for the same
-    /// warm-FIFO reason as [`set_tempo_ratio`].
+    /// Clamped to `-24.0..=24.0`, latches the stretch stage the same way.
     #[inline]
     pub fn set_pitch_semitones(&self, semitones: f32) {
         let clamped = semitones.clamp(-24.0, 24.0);
@@ -560,44 +430,38 @@ impl TrackShared {
         }
     }
 
-    /// Requests that the audio thread clear the per-track stretch FIFO before the next block
-    /// (called from the control thread on a seek).
+    /// Asks for the stretch stage to be emptied before the next block, for a seek.
     #[inline]
     pub fn request_stretch_flush(&self) {
         self.stretch_flush_pending.store(true, Ordering::Relaxed);
     }
 
-    /// Atomically consumes a pending stretch-flush request, returning whether one was set.
-    /// Called on the audio thread at the top of the render block.
+    /// The request above, taken once by the audio thread.
     #[inline]
     pub fn take_stretch_flush(&self) -> bool {
         self.stretch_flush_pending.swap(false, Ordering::Relaxed)
     }
 
-    /// Returns whether the stretch stage runs unconditionally (see `stretch_always_on`).
+    /// Is the stretch stage kept running at unity too?
     #[inline]
     pub fn stretch_always_on(&self) -> bool {
         self.stretch_always_on.load(Ordering::Relaxed)
     }
 
-    /// Forces always-on stretching on or off. Normally latched automatically by the first
-    /// non-unity tempo/pitch; exposed for explicit control and testing.
+    /// Normally the first tempo or pitch change does this by itself.
     #[inline]
     pub fn set_stretch_always_on(&self, on: bool) {
         self.stretch_always_on.store(on, Ordering::Relaxed);
     }
 
-    /// Returns whether the stretch stage is pinned on for the track's lifetime (see
-    /// `stretch_pinned`), i.e. it always routes through SoundTouch and is never released to bypass.
+    /// Is it kept running for the track's whole life?
     #[inline]
     pub fn stretch_pinned(&self) -> bool {
         self.stretch_pinned.load(Ordering::Relaxed)
     }
 
-    /// Pins the stretch stage on (or off) for the track's whole lifetime. Called by a
-    /// tempo/pitch-capable source when it binds the track, so the first tempo/pitch change lands
-    /// on a warm FIFO with constant latency instead of switching in from the zero-latency bypass
-    /// path. Pinning also latches `stretch_always_on` so the stage is engaged from the first block.
+    /// For a source that can be stretched, called when it binds the track. Turns the stage on right
+    /// away as well.
     #[inline]
     pub fn set_stretch_pinned(&self, on: bool) {
         self.stretch_pinned.store(on, Ordering::Relaxed);
@@ -606,19 +470,18 @@ impl TrackShared {
         }
     }
 
-    /// Returns the number of output frames rendered since the last position reset.
+    /// Output frames since the last seek or source swap.
     #[inline]
     pub fn rendered_frames(&self) -> u64 {
         self.rendered_frames.load(Ordering::Relaxed)
     }
 
-    /// Adds `frames` to the rendered-frame counter (called on the audio thread).
     #[inline]
     pub fn add_rendered_frames(&self, frames: u64) {
         self.rendered_frames.fetch_add(frames, Ordering::Relaxed);
     }
 
-    /// Resets the rendered-frame counter to zero (on seek or source swap).
+    /// Back to zero, the jumps with it.
     #[inline]
     pub fn reset_rendered_frames(&self) {
         self.rendered_frames.store(0, Ordering::Relaxed);
@@ -640,17 +503,13 @@ impl TrackShared {
         self.jump_shift_frames.fetch_add(project, Ordering::Relaxed);
     }
 
-    /// Returns the content (source-timeline) frames advanced since the last position reset.
-    ///
-    /// This is the tempo-integrated position (`Σ output_frames × tempo`), used for the
-    /// tempo-aware content-time `Position`; see [`TrackShared::content_frames_bits`].
+    /// Position in the source, tempo included.
     #[inline]
     pub fn content_frames(&self) -> f64 {
         f64::from_bits(self.content_frames_bits.load(Ordering::Relaxed))
     }
 
-    /// Advances the content-frame counter by `frames` (called on the audio thread with
-    /// `output_frames × tempo_ratio`). Single-writer: a plain load/store is sufficient.
+    /// Audio thread only, `frames` is output frames times the tempo.
     #[inline]
     pub fn add_content_frames(&self, frames: f64) {
         let next = f64::from_bits(self.content_frames_bits.load(Ordering::Relaxed)) + frames;
@@ -658,45 +517,38 @@ impl TrackShared {
             .store(next.to_bits(), Ordering::Relaxed);
     }
 
-    /// Resets the content-frame counter to zero (on seek or source swap), kept in lock-step
-    /// with [`TrackShared::reset_rendered_frames`].
+    /// Goes together with [`TrackShared::reset_rendered_frames`].
     #[inline]
     pub fn reset_content_frames(&self) {
         self.content_frames_bits
             .store(0.0f64.to_bits(), Ordering::Relaxed);
     }
 
-    /// Returns the most recent left-channel output peak of this track.
     #[inline]
     pub fn peak_l(&self) -> f32 {
         f32::from_bits(self.peak_l_bits.load(Ordering::Relaxed))
     }
 
-    /// Returns the most recent right-channel output peak of this track.
     #[inline]
     pub fn peak_r(&self) -> f32 {
         f32::from_bits(self.peak_r_bits.load(Ordering::Relaxed))
     }
 
-    /// Stores this block's measured left/right output peaks (audio thread).
     #[inline]
     pub fn store_peaks(&self, left: f32, right: f32) {
         self.peak_l_bits.store(left.to_bits(), Ordering::Relaxed);
         self.peak_r_bits.store(right.to_bits(), Ordering::Relaxed);
     }
 
-    /// Requests that the track emit `frames` output frames of silence — not reading
-    /// its source — before it begins contributing (control thread). Realises a
-    /// positive per-track start offset: the track is held silent against the shared
-    /// clock, then enters from its source's current position.
+    /// Holds the track silent for `frames` once it plays, without touching its source. That is how a
+    /// track starts later than the rest.
     #[inline]
     pub fn request_start_silence(&self, frames: u64) {
         self.pending_start_silence
             .store(frames.min(NO_START_SILENCE - 1), Ordering::Relaxed);
     }
 
-    /// Atomically consumes a pending start-silence request, returning the requested
-    /// frame count when one was set (audio thread, at the top of a render block).
+    /// The request above, taken once by the audio thread.
     #[inline]
     pub fn take_start_silence(&self) -> Option<u64> {
         let frames = self
@@ -742,23 +594,17 @@ impl Default for TrackShared {
     }
 }
 
-/// Per-track plugin delay compensation (PDC): a delay line applied to the track's
-/// output so tracks with lower-latency effect chains line up sample-accurately with
-/// the track that has the highest latency.
+/// Plugin delay compensation: holds the track back so it lines up with the one whose effects have
+/// the most latency. The mixer works out how much, zero is a plain passthrough.
 ///
-/// The mixer computes each track's compensation as `max_chain_latency − this_chain_latency`
-/// and pushes it here via [`Track::set_pdc_delay`]. A zero delay is a pure passthrough and
-/// touches no memory. The ring for a new delay comes with the command, built on the control
-/// thread; the old one goes back the same way.
+/// The ring for a new delay comes with the command, built on the control thread; the old one goes
+/// back the same way.
 pub(crate) struct PdcDelay {
-    /// Interleaved ring buffer, `delay_frames + 1` frames of `channels` are in use; empty at
-    /// zero delay.
+    /// Interleaved, one frame longer than the delay. Empty at zero delay.
     ring: Vec<f32>,
-    /// Channel count the ring is currently laid out for.
+    /// What the ring is laid out for right now.
     channels: usize,
-    /// Next frame slot to write.
     write_frame: usize,
-    /// Active delay in frames.
     delay_frames: usize,
 }
 
@@ -780,9 +626,8 @@ impl PdcDelay {
         }
     }
 
-    /// Sets the compensation delay in frames, on a fresh `ring` (see [`Self::ring_for`]). Hands
-    /// back the ring that is out of use, so it can be freed elsewhere. The history in it
-    /// belongs to the old delay length.
+    /// Changes the delay, on a fresh `ring` (see [`Self::ring_for`]). Hands back the one out of use so
+    /// it can be freed elsewhere; its history belongs to the old length.
     fn set_delay(&mut self, frames: usize, ring: Vec<f32>) -> Vec<f32> {
         if frames == self.delay_frames {
             return ring;
@@ -798,13 +643,12 @@ impl PdcDelay {
         self.write_frame = 0;
     }
 
-    /// Clears the buffered history without changing the delay length.
+    /// Forgets the history, keeps the length.
     fn reset(&mut self) {
         self.write_frame = 0;
         self.ring.iter_mut().for_each(|s| *s = 0.0);
     }
 
-    /// Delays `buf` in place by `delay_frames`. Zero delay is a passthrough.
     fn process(&mut self, buf: &mut [f32], channels: u16) {
         let d = self.delay_frames;
         if d == 0 {
@@ -879,137 +723,124 @@ impl WiderBuffers {
     }
 }
 
-/// A single audio track within a [`super::MultiTrackMixer`].
+/// One track of a [`super::MultiTrackMixer`], owned by the audio thread.
 ///
-/// Owned by the audio thread.  On every render block the mixer reads the
-/// track's [`TrackSource`] into a private scratch buffer, applies the effect
-/// chain, scales by gain, and sums the result additively into the shared output
-/// (see [`super::MultiTrackMixer::mix`]).
-///
-/// Parameters live in [`Track::shared`] (`Arc<TrackShared>`) so the control
-/// thread can mutate them lock-free while the audio thread reads them.
+/// Every block it reads its source, runs the effects and adds the result to the output. The
+/// control thread reaches it through [`Track::shared`].
 pub struct Track {
-    /// Stable identifier, unique within the owning mixer for its lifetime.
+    /// Never reused within a mixer.
     pub id: u64,
-    /// Atomically-mutable parameters, shared with the control thread.
     pub shared: Arc<TrackShared>,
-    /// Ordered list of effects applied to this track.
     pub effects: EffectChain,
     /// Channels the track works at, `0` follows the bus.
     width: u16,
-    /// Audio source feeding this track; `None` produces silence.
+    /// `None` is silence.
     source: Option<Box<dyn TrackSource>>,
-    /// Pre-allocated per-track scratch buffer (the track renders into this
-    /// before being summed into the mix); grown only when a larger block than
-    /// any seen before arrives.
+    /// The track is worked on in here before it goes into the mix.
     scratch: Vec<f32>,
-    /// Per-frame gain smoother; ramps the atomic [`TrackShared::gain`] toward its
-    /// latest value to suppress zipper noise on abrupt changes.
-    gain_smoother: SmoothedParam,
-    /// Per-frame pan smoother; ramps the atomic [`TrackShared::pan`] position toward
-    /// its latest value so a live pan move sweeps rather than clicks. The smoothed
-    /// position is mapped to per-channel gains by [`equal_power_pan`].
-    pan_smoother: SmoothedParam,
+    level: LevelRamp,
     /// Per-track time-stretch / pitch-shift stage; applies the track's tempo and pitch to the
     /// source audio via SoundTouch, or bypasses transparently at unity.
     stretch: super::stretch::TrackStretch,
-    /// Plugin delay compensation applied to this track's output so it aligns
-    /// sample-accurately with the highest-latency track in the mixer.
+    /// Lines the track up with the slowest one.
     pdc: PdcDelay,
-    /// Remaining output frames of start-offset silence to emit before the track
-    /// begins reading its source (audio-thread-owned). Loaded from
-    /// [`TrackShared::take_start_silence`] and counted down per block; zero once the
-    /// track has entered.
+    /// Frames of start silence still to go.
     start_silence_remaining: u64,
-    /// Consecutive rendered frames the track has spent at unity tempo/pitch while
-    /// `stretch_always_on` was latched (audio-thread-owned). Once this exceeds
-    /// [`Track::unlatch_after_frames`] and the output is quiet, the latch is released so
-    /// the track drops back to a cheaper, lower-latency bypass — see [`Track::process_additive`].
+    /// How long the track has been at unity with the stretch stage latched on.
     unity_run_frames: u64,
-    /// Frame count of sustained unity after which the always-on latch becomes eligible for
-    /// release. Derived from the sample rate at construction (~1 second).
+    /// When that is long enough to let the latch go, about a second.
     unlatch_after_frames: u64,
-    /// Optional pre/post tap around this track's effect chain, feeding a control-side
-    /// analyser. Installed and cleared through [`MixerCommand::SetFxTap`].
-    ///
-    /// [`MixerCommand::SetFxTap`]: super::MixerCommand::SetFxTap
+    /// Listens in before and after the effects, for an analyser.
     fx_tap: Option<FxTap>,
-    /// Last routing the audio thread read cleanly off [`Track::shared`]. Kept here so a
-    /// snapshot that lands mid-rewrite can fall back to the previous block's tables instead
-    /// of dropping the track's routing for a block.
+    /// The last routing that came through clean, for when the next read doesn't.
     routing: RouteSnapshot,
-    /// Has the track rendered a block since it last went quiet? While false the gain and pan
-    /// smoothers snap instead of ramping — see [`Track::process_additive`].
+    /// Has it rendered since it last went quiet? If not, gain and pan snap instead of sliding.
     entered: bool,
-    /// The fade ramp in flight, run on the processed block before gain and pan.
+    /// The fade in flight, ahead of gain and pan.
     fade: FadeStage,
 }
 
-/// Output peak below which a block counts as effectively silent, so releasing the always-on
-/// stretch latch there drops only inaudible FIFO tail (no click). ≈ −80 dBFS.
+/// About -80 dBFS. Below it nobody hears the stretch stage's tail being dropped.
 const UNLATCH_SILENCE_EPS: f32 = 1.0e-4;
 
-/// Tempo/pitch deadband within which the stretch is considered to be at unity, matching the
-/// engage threshold used for `needs_stretch`.
+/// Tempo and pitch closer to unity than this need no stretching.
 const UNITY_EPS: f32 = 1.0e-4;
 
-/// Tolerance within which the gain smoother is treated as settled at its target, enabling the
-/// unity-gain fast path in the per-track mix loop.
-const GAIN_SETTLE_EPS: f32 = 1.0e-6;
+/// Sums a track's block into the bus and returns its peaks.
+///
+/// A destination-indexed route wins over the source-indexed map; with neither, channels go
+/// straight through as far as the two widths have them in common.
+fn sum_into_bus(
+    bus: &mut [f32],
+    bus_ch: usize,
+    buf: &[f32],
+    src_ch: usize,
+    routing: &RouteSnapshot,
+    level: &mut LevelRamp,
+) -> Peaks {
+    let mut peaks = Peaks::default();
 
-/// Tolerance within which the pan smoother is treated as settled at its target, so the per-frame
-/// pan gains can be computed once per block instead of re-evaluating the trig each frame.
-const PAN_SETTLE_EPS: f32 = 1.0e-6;
-
-/// Half-width of the pan deadband around center within which the track is considered centered,
-/// enabling the full-bypass fast path in the per-track mix loop.
-const PAN_CENTER_EPS: f32 = 1.0e-6;
-
-/// Maps a stereo pan position `p` in `[-1.0, +1.0]` to `(left, right)` channel gains under an
-/// equal-power law normalized to unity at center: `p == 0` returns `(1.0, 1.0)` so an un-panned
-/// track passes through unchanged, while `p` sweeps the image along a constant-power curve
-/// (`left² + right² == 2` for all `p`) — full-left `p == -1` → `(√2, 0)`, full-right
-/// `p == +1` → `(0, √2)`.
-#[inline]
-pub(crate) fn equal_power_pan(p: f32) -> (f32, f32) {
-    let angle = (p.clamp(-1.0, 1.0) + 1.0) * std::f32::consts::FRAC_PI_4;
-    (
-        std::f32::consts::SQRT_2 * angle.cos(),
-        std::f32::consts::SQRT_2 * angle.sin(),
-    )
-}
-
-/// Folds one source frame into the running per-channel peak of a track's own contribution.
-/// Left and right follow source channels 0 and 1 — nothing above them carries a stereo
-/// image — and `gain_l` / `gain_r` are whatever scaling that frame was placed with, so the
-/// meter reads the level a listener actually gets.
-#[inline]
-fn accumulate_peaks(frame: &[f32], gain_l: f32, gain_r: f32, peak_l: &mut f32, peak_r: &mut f32) {
-    let l = (frame[0] * gain_l).abs();
-    if l > *peak_l {
-        *peak_l = l;
+    // Nothing to scale and nowhere else to go: one flat add, the compiler vectorises it.
+    if routing.route_len == 0 && routing.map_len == 0 && src_ch == bus_ch && level.is_neutral() {
+        for (o, s) in bus.iter_mut().zip(buf) {
+            *o += s;
+        }
+        for frame in buf.chunks(src_ch) {
+            peaks.add(frame, FrameLevel::UNITY);
+        }
+        return peaks;
     }
-    if let Some(&s) = frame.get(1) {
-        let r = (s * gain_r).abs();
-        if r > *peak_r {
-            *peak_r = r;
+
+    let mut next_level = level.frames();
+    let frames = bus.chunks_mut(bus_ch).zip(buf.chunks(src_ch));
+    if routing.route_len > 0 {
+        let route = &routing.route[..routing.route_len];
+        for (out, frame) in frames {
+            let level = next_level();
+            let pulls = out.iter_mut().zip(route).zip(&routing.gain);
+            for (dst, ((o, &src), trim)) in pulls.enumerate() {
+                let Some((src, s)) = usize::try_from(src)
+                    .ok()
+                    .and_then(|src| Some((src, frame.get(src)?)))
+                else {
+                    continue;
+                };
+                // Pan goes by the source channel, wherever on the bus it lands. A mono track
+                // has no right of its own, there the sides of the destination pairs count.
+                let side = if src_ch == 1 { dst % 2 } else { src };
+                *o += s * level.gain * level.pan(side) * trim;
+            }
+            peaks.add(frame, level);
+        }
+    } else if routing.map_len > 0 {
+        let map = &routing.map[..routing.map_len];
+        for (out, frame) in frames {
+            let level = next_level();
+            for (c, (s, &dst)) in frame.iter().zip(map).enumerate() {
+                if let Some(o) = out.get_mut(dst as usize) {
+                    *o += s * level.gain * level.pan(c);
+                }
+            }
+            peaks.add(frame, level);
+        }
+    } else {
+        for (out, frame) in frames {
+            let level = next_level();
+            for (c, (o, s)) in out.iter_mut().zip(frame).enumerate() {
+                *o += s * level.gain * level.pan(c);
+            }
+            peaks.add(frame, level);
         }
     }
+    peaks
 }
 
 impl Track {
-    /// Creates a new idle track with the given id, sample rate (for gain
-    /// smoothing), interleaved channel count, and pre-sized scratch buffer.
-    ///
-    /// `channels` is the mixer's output channel count — the same count the mixer
-    /// passes to [`Track::process_additive`] every block. Passing it here lets the
-    /// per-track SoundTouch stretch stage build and size its processor on this
-    /// (control) thread, so the audio thread never pays for it on the first
-    /// tempo/pitch change.
+    /// An idle track. `channels` is the bus width, so the stretch stage is built and sized here rather
+    /// than on the audio thread at the first tempo change.
     pub fn new(id: u64, sample_rate: f32, channels: u16, max_buffer_size: usize) -> Self {
         let shared = Arc::new(TrackShared::new());
-        let gain_smoother = SmoothedParam::new(shared.gain(), sample_rate, GAIN_SMOOTH_MS);
-        let pan_smoother = SmoothedParam::new(shared.pan(), sample_rate, GAIN_SMOOTH_MS);
+        let level = LevelRamp::new(shared.gain(), shared.pan(), sample_rate, GAIN_SMOOTH_MS);
         // The source brings its own width later. Stereo is the least to be ready for, mono bus
         // or not.
         let width = channels.max(2);
@@ -1021,8 +852,7 @@ impl Track {
             width: 0,
             source: None,
             scratch: vec![0.0f32; samples],
-            gain_smoother,
-            pan_smoother,
+            level,
             stretch: super::stretch::TrackStretch::new(sample_rate, width, samples, id),
             pdc: PdcDelay::new(),
             start_silence_remaining: 0,
@@ -1035,8 +865,8 @@ impl Track {
         }
     }
 
-    /// Marks the track as sitting this block out, so the next one it renders enters on the
-    /// gain and pan it was given in the meantime rather than ramping into them.
+    /// The track sits this block out. When it comes back it starts on the gain and pan it was given
+    /// meanwhile.
     #[inline]
     pub(crate) fn stand_down(&mut self) {
         self.entered = false;
@@ -1048,8 +878,6 @@ impl Track {
         self.source.as_mut().is_none_or(|s| s.ready())
     }
 
-    /// Sets this track's plugin delay compensation in frames (the mixer computes
-    /// `max_chain_latency − this_chain_latency`). Zero disables compensation.
     /// Returns the delay line that went out of use, for the caller to retire.
     pub(crate) fn set_pdc_delay(&mut self, frames: u32, ring: Vec<f32>) -> Vec<f32> {
         self.pdc.set_delay(frames as usize, ring)
@@ -1078,30 +906,16 @@ impl Track {
         self.shared.store_source_channels(channels);
     }
 
-    /// The track's effect-chain tap slot, so the mixer can swap it in and retire
-    /// whatever was there.
     pub(crate) fn fx_tap_slot(&mut self) -> &mut Option<FxTap> {
         &mut self.fx_tap
     }
 
-    /// Replaces the track's audio source, dropping any previous one in place.
-    ///
-    /// Resets the rendered-frame position: a new source restarts playback from
-    /// its own frame zero.
+    /// Swaps the source and drops the old one on the spot. The position starts over.
     pub fn set_source(&mut self, source: Option<Box<dyn TrackSource>>) {
-        self.source = source;
-        self.shared.reset_rendered_frames();
-        self.shared.reset_content_frames();
-        self.stretch.clear();
+        drop(self.replace_source(source));
     }
 
-    /// Replaces the track's audio source and returns the previous one without
-    /// dropping it, so the caller (the audio thread, via a drained command) can
-    /// hand the old source back to the control thread for deallocation instead
-    /// of freeing heap memory on the real-time path.
-    ///
-    /// Resets the rendered-frame position: a new source restarts playback from
-    /// its own frame zero.
+    /// Same, but hands the old source back: on the audio thread it must not be freed here.
     pub fn replace_source(
         &mut self,
         source: Option<Box<dyn TrackSource>>,
@@ -1112,10 +926,7 @@ impl Track {
         std::mem::replace(&mut self.source, source)
     }
 
-    /// Returns `true` when this track contributes audio to the mix.
-    ///
-    /// `any_soloed` is `true` when at least one track in the mixer is soloed; in
-    /// that case only soloed tracks are audible.
+    /// Does it play in this block? With any track soloed, only the soloed ones do.
     #[inline]
     pub fn is_active(&self, any_soloed: bool) -> bool {
         self.shared.state() == TrackState::Playing
@@ -1123,384 +934,127 @@ impl Track {
             && (!any_soloed || self.shared.soloed())
     }
 
-    /// Renders this track and sums it additively into `output`.
+    /// Renders a block and adds it to `output`, on top of what the other tracks put there.
     ///
-    /// The track reads its source into a private scratch buffer (silence-padding
-    /// any underrun), runs its effect chain, scales by a per-frame ramped gain,
-    /// and adds the result to the corresponding samples of `output` — it never
-    /// overwrites the contributions of other tracks (the additive-mix contract).
-    /// `output` must not be longer than the block size the mixer was built for;
-    /// the scratch grows once if a larger block than any seen before arrives.
-    ///
-    /// The gain is interpolated sample-by-sample toward [`TrackShared::gain`]
-    /// rather than applied as a flat block multiplier, so a gain change between
-    /// blocks fades in over a few milliseconds instead of clicking.
+    /// The track works at its own width all the way, only the last step goes up to the bus.
+    /// A block bigger than the mixer was built for grows the scratch, once.
     #[inline]
     pub(crate) fn process_additive(&mut self, output: &mut [f32], channels: u16) {
         let ch = channels.max(1) as usize;
-        // The track works at its own width and only the summation step steps up to the bus,
-        // so a stereo file on an eight-channel bus still decodes and stretches in stereo.
         let src_ch = match self.width {
             0 => ch,
             n => n as usize,
         };
-        let src_channels = src_ch as u16;
-        let total_frames = output.len() / ch;
 
-        // Consume a pending start-offset silence request (control thread) once, then
-        // emit that many output frames of silence at the head of the block WITHOUT
-        // reading the source. This delays the track against the shared clock to
-        // realise a positive per-track start offset (the managed engine's
-        // "masterTimestamp − startOffset < 0 ⇒ silence" behaviour), sample-accurately:
-        // the silent frames get no contribution (other tracks' sums are preserved) and
-        // the source is not advanced, so the track enters from its current position.
-        if let Some(n) = self.shared.take_start_silence() {
-            self.start_silence_remaining = n;
-        }
-        let sil = self.start_silence_remaining.min(total_frames as u64) as usize;
-        if sil > 0 {
-            self.start_silence_remaining -= sil as u64;
-        }
-        let active_frames = total_frames - sil;
-        if active_frames == 0 {
-            // The whole block is start-offset silence: nothing is rendered and the
-            // rendered position stays frozen until the track enters.
+        let silent = self.start_silence(output.len() / ch);
+        let frames = output.len() / ch - silent;
+        if frames == 0 {
+            // The position stands still too, until the track comes in.
             self.shared.store_peaks(0.0, 0.0);
             return;
         }
 
-        let src_samples = active_frames * src_ch;
-        let out_samples = active_frames * ch;
-        let out_off = sil * ch;
-        if self.scratch.len() < src_samples {
-            self.scratch.resize(src_samples, 0.0);
+        if self.scratch.len() < frames * src_ch {
+            self.scratch.resize(frames * src_ch, 0.0);
         }
-        let buf = &mut self.scratch[..src_samples];
+        let (tempo, idling) = self.read_source(frames * src_ch, src_ch as u16);
 
-        // Honor a pending seek: drop the stretch FIFO's pre-seek tail before rendering so the
-        // jump is clean.
-        if self.shared.take_stretch_flush() {
-            self.stretch.clear();
-            // Drop the compensation delay's pre-seek tail too, so the jump is clean
-            // and no stale audio leaks out after a seek.
-            self.pdc.reset();
-        }
-
-        // Route a live source through the SoundTouch stage when the tempo/pitch is engaged, or
-        // whenever the track is marked always-on (file-backed tracks): keeping the FIFO warm
-        // means a mid-playback tempo/pitch change lands on a primed processor instead of a cold
-        // one, so it does not click from the latency refill a cold start would incur. Generic
-        // mixer tracks at unity bypass the stage and stay bit-exact passthrough.
-        let tempo = self.shared.tempo_ratio();
-        let pitch = self.shared.pitch_semitones();
-        let always_on = self.shared.stretch_always_on();
-        let pinned = self.shared.stretch_pinned();
-        let at_unity = (tempo - 1.0).abs() <= UNITY_EPS && pitch.abs() <= UNITY_EPS;
-        let needs_stretch = pinned || always_on || !at_unity;
-        let read = match self.source {
-            None => 0,
-            Some(_) if needs_stretch => {
-                self.stretch
-                    .fill(&mut self.source, buf, src_channels, tempo, pitch)
-            }
-            Some(ref mut src) => src.read(buf),
-        };
-        for s in &mut buf[read..] {
-            *s = 0.0;
-        }
-        if let Some(jumped) = self
-            .source
-            .as_mut()
-            .map(|s| s.take_jump())
-            .filter(|&j| j != 0)
-        {
-            self.shared.add_jump(jumped, tempo);
-        }
-
+        let buf = &mut self.scratch[..frames * src_ch];
         if let Some(tap) = self.fx_tap.as_mut() {
             tap.write_pre(buf);
         }
-        self.effects.process_all(buf, src_channels);
+        self.effects.process_all(buf, src_ch as u16);
         if let Some(tap) = self.fx_tap.as_mut() {
             tap.write_post(buf);
         }
+        self.pdc.process(buf, src_ch as u16);
+        // After the effects, so their tails fade along and the meters read what is heard.
+        self.fade.apply(&self.shared.fade, buf, src_ch);
 
-        // Plugin delay compensation: delay this track's output so it lines up
-        // sample-accurately with the highest-latency track. A zero delay (the
-        // common case) is a passthrough.
-        self.pdc.process(buf, src_channels);
-
-        // The fade goes on the processed block, so an effect tail fades with the dry signal and
-        // the meters read what is heard.
-        self.fade
-            .apply(&self.shared.fade, buf, src_channels as usize);
-
-        // A track entering the mix takes its gain and pan as they stand instead of sliding into
-        // them from wherever the smoother was left. That slide is a ~5 ms fade down from unity
-        // on a track the mixer has just been handed, and a metronome muted before playback
-        // spends it playing its downbeat.
+        // Coming in there is nothing to slide from. That slide would be a 5 ms fade down from
+        // unity, and a metronome muted before playback spends it playing its downbeat.
+        let (gain, pan) = (self.shared.gain(), self.shared.pan());
         if self.entered {
-            self.gain_smoother.set_target(self.shared.gain());
-            self.pan_smoother.set_target(self.shared.pan());
+            self.level.set_target(gain, pan);
         } else {
-            self.gain_smoother.snap(self.shared.gain());
-            self.pan_smoother.snap(self.shared.pan());
+            self.level.snap(gain, pan);
             self.entered = true;
         }
-        // Peak of this track's own (post-gain, post-pan) contribution, per channel,
-        // for per-track metering. Measured on the scaled sample, not the raw source,
-        // so a muted-down track reads a low level as a user would expect.
-        let mut peak_l = 0.0f32;
-        let mut peak_r = 0.0f32;
-        // Advance the gain and pan once per frame so both channels of a stereo frame
-        // share the same (smoothed) gain. The active region is written starting at
-        // `out_off` so any start-offset silence prefix is left untouched.
-        let out_active = &mut output[out_off..out_off + out_samples];
 
-        // Both routing tables come off the shared block in one seqlock pass; a torn read
-        // leaves last block's routing in place rather than glitching the audio. The
-        // destination-indexed route wins where it is set — it is the only one that can fan
-        // a source channel out to several bus channels; the source-indexed map is the
-        // fallback, and with neither set the track sums straight through.
         self.shared.load_routing(&mut self.routing);
-        let routing = self.routing;
-        let (route_buf, out_route, out_gain) = (routing.map, routing.route, routing.gain);
-        let (route_len, out_route_len) = (routing.map_len, routing.route_len);
-
-        let settled_unity = self.gain_smoother.is_settled(GAIN_SETTLE_EPS)
-            && (self.gain_smoother.target() - 1.0).abs() <= GAIN_SETTLE_EPS;
-        // Pan is centered when the smoother has both settled and rests at 0.0; only then does the
-        // full-bypass fast path apply (an un-panned, unity-gain track passes through bit-for-bit).
-        let pan_centered = self.pan_smoother.is_settled(PAN_SETTLE_EPS)
-            && self.pan_smoother.target().abs() <= PAN_CENTER_EPS;
-        let bypass = settled_unity && pan_centered;
-        // When the pan smoother is settled the per-channel pan gains are constant for the whole
-        // block, so compute the trig once here; otherwise they are recomputed per frame as the
-        // position ramps.
-        let pan_settled = self.pan_smoother.is_settled(PAN_SETTLE_EPS);
-        let (const_pan_l, const_pan_r) = equal_power_pan(self.pan_smoother.current());
-
-        if out_route_len > 0 {
-            // Destination-indexed routing: every bus channel the route names pulls from its
-            // source channel, so nothing stops two destinations naming the same source —
-            // that is the fan-out the source-indexed map cannot express.
-            let n = out_route_len.min(ch);
-            if bypass {
-                for (out_frame, in_frame) in out_active.chunks_mut(ch).zip(buf.chunks(src_ch)) {
-                    for (dst, &src) in out_route.iter().enumerate().take(n) {
-                        if let Some(&s) = usize::try_from(src).ok().and_then(|s| in_frame.get(s)) {
-                            out_frame[dst] += s * out_gain[dst];
-                        }
-                    }
-                    accumulate_peaks(in_frame, 1.0, 1.0, &mut peak_l, &mut peak_r);
-                }
-            } else {
-                for (out_frame, in_frame) in out_active.chunks_mut(ch).zip(buf.chunks(src_ch)) {
-                    let gain = self.gain_smoother.advance();
-                    let p = self.pan_smoother.advance();
-                    let (pan_l, pan_r) = if pan_settled {
-                        (const_pan_l, const_pan_r)
-                    } else {
-                        equal_power_pan(p)
-                    };
-                    for (dst, &src) in out_route.iter().enumerate().take(n) {
-                        let Ok(src) = usize::try_from(src) else {
-                            continue;
-                        };
-                        let Some(&s) = in_frame.get(src) else {
-                            continue;
-                        };
-                        // Pan follows the SOURCE channel, so a routed left/right channel keeps
-                        // its weight wherever on the bus it lands. A mono track has no right
-                        // of its own, there the sides of the destination pairs count.
-                        let side = if src_ch == 1 { dst % 2 } else { src };
-                        let ch_pan = if side == 0 {
-                            pan_l
-                        } else if side == 1 {
-                            pan_r
-                        } else {
-                            1.0
-                        };
-                        out_frame[dst] += s * gain * ch_pan * out_gain[dst];
-                    }
-                    accumulate_peaks(
-                        in_frame,
-                        gain * pan_l,
-                        gain * pan_r,
-                        &mut peak_l,
-                        &mut peak_r,
-                    );
-                }
-            }
-        } else if route_len > 0 {
-            // Legacy source-indexed routing: source channel `c` is summed into output channel
-            // `route_buf[c]`, several sources may share one destination (fan-in), and every
-            // output the map does not name stays silent for this track.
-            let n = route_len.min(src_ch);
-            if bypass {
-                for (out_frame, in_frame) in out_active.chunks_mut(ch).zip(buf.chunks(src_ch)) {
-                    for c in 0..n {
-                        let dst = route_buf[c] as usize;
-                        if dst < ch {
-                            out_frame[dst] += in_frame[c];
-                        }
-                    }
-                    accumulate_peaks(in_frame, 1.0, 1.0, &mut peak_l, &mut peak_r);
-                }
-            } else {
-                for (out_frame, in_frame) in out_active.chunks_mut(ch).zip(buf.chunks(src_ch)) {
-                    let gain = self.gain_smoother.advance();
-                    let p = self.pan_smoother.advance();
-                    let (pan_l, pan_r) = if pan_settled {
-                        (const_pan_l, const_pan_r)
-                    } else {
-                        equal_power_pan(p)
-                    };
-                    for c in 0..n {
-                        let dst = route_buf[c] as usize;
-                        if dst < ch {
-                            // Pan by source channel index, so a routed left/right source
-                            // channel keeps its pan weight regardless of its destination.
-                            let ch_pan = if c == 0 {
-                                pan_l
-                            } else if c == 1 {
-                                pan_r
-                            } else {
-                                1.0
-                            };
-                            out_frame[dst] += in_frame[c] * gain * ch_pan;
-                        }
-                    }
-                    accumulate_peaks(
-                        in_frame,
-                        gain * pan_l,
-                        gain * pan_r,
-                        &mut peak_l,
-                        &mut peak_r,
-                    );
-                }
-            }
-        } else if src_ch == ch {
-            // Fast path: once gain has settled at unity and pan is centered, every frame would
-            // multiply by 1.0 and re-advance no-op ramps. Skip both with a flat additive copy the
-            // compiler can vectorise cleanly, measuring the per-channel peak in a separate pass.
-            if bypass {
-                for (o, &s) in out_active.iter_mut().zip(buf.iter()) {
-                    *o += s;
-                }
-                for frame in buf.chunks(ch) {
-                    accumulate_peaks(frame, 1.0, 1.0, &mut peak_l, &mut peak_r);
-                }
-            } else {
-                for (out_frame, in_frame) in out_active.chunks_mut(ch).zip(buf.chunks(ch)) {
-                    let gain = self.gain_smoother.advance();
-                    let p = self.pan_smoother.advance();
-                    let (pan_l, pan_r) = if pan_settled {
-                        (const_pan_l, const_pan_r)
-                    } else {
-                        equal_power_pan(p)
-                    };
-                    for (i, (o, &s)) in out_frame.iter_mut().zip(in_frame.iter()).enumerate() {
-                        // Pan positions source channel 0 (left) and 1 (right); any further
-                        // channel carries gain only (there is no meaningful stereo image for it).
-                        let ch_pan = if i == 0 {
-                            pan_l
-                        } else if i == 1 {
-                            pan_r
-                        } else {
-                            1.0
-                        };
-                        let scaled = s * gain * ch_pan;
-                        *o += scaled;
-                        let abs = scaled.abs();
-                        if i == 0 {
-                            if abs > peak_l {
-                                peak_l = abs;
-                            }
-                        } else if i == 1 && abs > peak_r {
-                            peak_r = abs;
-                        }
-                    }
-                }
-            }
-        } else {
-            // Unrouted track that is narrower (or wider) than the bus: still the identity mix,
-            // just over the channels the two have in common.
-            let n = src_ch.min(ch);
-            for (out_frame, in_frame) in out_active.chunks_mut(ch).zip(buf.chunks(src_ch)) {
-                let (gain, pan_l, pan_r) = if bypass {
-                    (1.0, 1.0, 1.0)
-                } else {
-                    let g = self.gain_smoother.advance();
-                    let p = self.pan_smoother.advance();
-                    let (l, r) = if pan_settled {
-                        (const_pan_l, const_pan_r)
-                    } else {
-                        equal_power_pan(p)
-                    };
-                    (g, l, r)
-                };
-                for i in 0..n {
-                    let ch_pan = if i == 0 {
-                        pan_l
-                    } else if i == 1 {
-                        pan_r
-                    } else {
-                        1.0
-                    };
-                    out_frame[i] += in_frame[i] * gain * ch_pan;
-                }
-                accumulate_peaks(
-                    in_frame,
-                    gain * pan_l,
-                    gain * pan_r,
-                    &mut peak_l,
-                    &mut peak_r,
-                );
-            }
-        }
+        let bus = &mut output[silent * ch..][..frames * ch];
+        let mut peaks = sum_into_bus(bus, ch, buf, src_ch, &self.routing, &mut self.level);
         if src_ch == 1 {
-            peak_r = peak_l;
+            peaks = peaks.mono();
         }
-        self.shared.store_peaks(peak_l, peak_r);
+        self.shared.store_peaks(peaks.left, peaks.right);
 
-        // Opportunistically release the always-on stretch latch once the track has run at unity
-        // tempo/pitch for a sustained period AND the current output is effectively silent. The
-        // latch exists so a live tempo/pitch change lands on a warm FIFO without clicking; but a
-        // track that latched on a one-off change (or a transient network-sync tempo nudge) and
-        // then sat at unity would otherwise run the full WSOLA path forever — added latency and
-        // CPU for no benefit. Releasing only during a quiet moment means the dropped FIFO tail is
-        // inaudible, so the return to the cheaper bypass path is click-free. A later non-unity
-        // tempo/pitch simply re-latches it.
-        if always_on && at_unity && !pinned {
-            self.unity_run_frames = self.unity_run_frames.saturating_add(active_frames as u64);
-            if self.unity_run_frames >= self.unlatch_after_frames
-                && peak_l < UNLATCH_SILENCE_EPS
-                && peak_r < UNLATCH_SILENCE_EPS
-            {
-                self.shared.set_stretch_always_on(false);
-                self.stretch.clear();
-                self.unity_run_frames = 0;
+        self.release_idle_stretch(idling, frames, peaks);
+        self.shared.add_rendered_frames(frames as u64);
+        self.shared.add_content_frames(frames as f64 * tempo as f64);
+    }
+
+    /// How many frames at the head of this block belong to the start silence.
+    fn start_silence(&mut self, block: usize) -> usize {
+        if let Some(n) = self.shared.take_start_silence() {
+            self.start_silence_remaining = n;
+        }
+        let silent = self.start_silence_remaining.min(block as u64);
+        self.start_silence_remaining -= silent;
+        silent as usize
+    }
+
+    /// Fills the scratch from the source, through the stretch stage when it's needed, and pads
+    /// what is missing with silence. Returns the tempo it went by, and whether the stretch stage
+    /// ran only because it is latched on.
+    fn read_source(&mut self, samples: usize, src_channels: u16) -> (f32, bool) {
+        // A seek: what the stretch and the delay line still hold is from before the jump.
+        if self.shared.take_stretch_flush() {
+            self.stretch.clear();
+            self.pdc.reset();
+        }
+
+        let tempo = self.shared.tempo_ratio();
+        let pitch = self.shared.pitch_semitones();
+        let latched = self.shared.stretch_always_on();
+        let pinned = self.shared.stretch_pinned();
+        let at_unity = (tempo - 1.0).abs() <= UNITY_EPS && pitch.abs() <= UNITY_EPS;
+
+        let buf = &mut self.scratch[..samples];
+        let read = match self.source.as_mut() {
+            None => 0,
+            Some(_) if pinned || latched || !at_unity => {
+                self.stretch
+                    .fill(&mut self.source, buf, src_channels, tempo, pitch)
             }
-        } else {
+            Some(src) => src.read(buf),
+        };
+        buf[read..].fill(0.0);
+
+        let jumped = self.source.as_mut().map_or(0, |s| s.take_jump());
+        if jumped != 0 {
+            self.shared.add_jump(jumped, tempo);
+        }
+        (tempo, latched && at_unity && !pinned)
+    }
+
+    /// Lets the stretch latch go once the track has idled at unity long enough and is quiet, so
+    /// one tempo nudge doesn't cost WSOLA and its latency for good. The next change latches it
+    /// again.
+    fn release_idle_stretch(&mut self, idling: bool, frames: usize, peaks: Peaks) {
+        if !idling {
+            self.unity_run_frames = 0;
+            return;
+        }
+        self.unity_run_frames = self.unity_run_frames.saturating_add(frames as u64);
+        if self.unity_run_frames >= self.unlatch_after_frames
+            && peaks.left < UNLATCH_SILENCE_EPS
+            && peaks.right < UNLATCH_SILENCE_EPS
+        {
+            self.shared.set_stretch_always_on(false);
+            self.stretch.clear();
             self.unity_run_frames = 0;
         }
-
-        // Advance the rendered position by the number of *output* frames actually produced
-        // this block (wall-clock time), excluding any start-offset silence prefix. The
-        // multi-track master clock is driven from this position and must advance at the real
-        // playback rate regardless of per-track tempo — otherwise a stretched track would run
-        // the shared clock at its content rate and desync every other track against it.
-        self.shared.add_rendered_frames(active_frames as u64);
-
-        // Advance the content (source-timeline) position by the same output frames scaled by
-        // the tempo active for this block. At tempo `r` the stretch stage consumed ~`r` source
-        // frames per output frame, so this integrates the live tempo into a content-time
-        // position that tracks the audio actually heard — the tempo-aware quantity a file
-        // source reports as its `Position`, matching the legacy chain. At unity (bypass) the
-        // factor is 1.0, so it advances identically to the rendered position.
-        self.shared
-            .add_content_frames(active_frames as f64 * tempo as f64);
     }
 }
 

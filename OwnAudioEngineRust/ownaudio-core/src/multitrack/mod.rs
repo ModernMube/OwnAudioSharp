@@ -6,6 +6,7 @@ pub mod command;
 pub mod file_source;
 pub mod fx_tap;
 pub mod group_source;
+mod level;
 pub mod memory_source;
 mod seq;
 pub mod stretch;
@@ -25,11 +26,12 @@ pub use track::{
 
 use crate::effects::{EffectChain, EffectEntry};
 use crate::fade::{FadeShared, FadeStage};
-use crate::smoothing::{SmoothedParam, DEFAULT_SMOOTH_MS};
+use crate::smoothing::DEFAULT_SMOOTH_MS;
 use rtrb::Producer;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use self::level::{FrameLevel, LevelRamp, Peaks};
 use self::seq::Seq;
 use self::track::MAX_EFFECTS_PER_TRACK;
 
@@ -271,8 +273,10 @@ pub const MAX_TRACKS: usize = 256;
 /// other tracks are removed.
 pub struct MultiTrackMixer {
     /// Tracks in insertion order, each with a stable id.  Pre-allocated to
-    /// [`MAX_TRACKS`] so audio-thread inserts never reallocate.
-    tracks: Vec<Track>,
+    /// [`MAX_TRACKS`] so audio-thread inserts never reallocate. Boxed as they came through the
+    /// command queue, so they are never unwrapped, and never freed, on this side.
+    #[allow(clippy::vec_box)]
+    tracks: Vec<Box<Track>>,
     /// Shared sample-accurate clock.
     clock: SampleClock,
     /// Number of audio channels (1 = mono, 2 = stereo, …).
@@ -297,14 +301,8 @@ pub struct MultiTrackMixer {
     /// Lock-free master-bus block: the control thread sets the master gain here
     /// and reads back the metering peaks the audio thread writes every block.
     master_shared: Arc<MixerShared>,
-    /// Per-frame smoother for the master gain, ramping toward
-    /// [`MixerShared::master_gain`] so a live master-volume change fades in over
-    /// a few milliseconds instead of clicking.
-    master_gain_smoother: SmoothedParam,
-    /// Per-frame smoother for the master pan position, ramping toward
-    /// [`MixerShared::master_pan`] so a live master-pan move sweeps rather than
-    /// clicks. Mapped to per-channel gains by [`crate::multitrack::track::equal_power_pan`].
-    master_pan_smoother: SmoothedParam,
+    /// Master gain and pan on their way to what [`MixerShared`] asks for.
+    master_level: LevelRamp,
     /// Optional master-output capture sink. When present, the audio thread copies
     /// every fully rendered master block (post effects and gain) into it, so the
     /// control thread can persist the mix (e.g. record to disk). Installed and
@@ -347,8 +345,7 @@ impl MultiTrackMixer {
             commands: None,
             master_effects: EffectChain::with_capacity(MAX_EFFECTS_PER_TRACK),
             master_shared: Arc::new(MixerShared::new()),
-            master_gain_smoother: SmoothedParam::new(1.0, sample_rate, DEFAULT_SMOOTH_MS),
-            master_pan_smoother: SmoothedParam::new(0.0, sample_rate, DEFAULT_SMOOTH_MS),
+            master_level: LevelRamp::new(1.0, 0.0, sample_rate, DEFAULT_SMOOTH_MS),
             capture_sink: None,
             master_fade: FadeStage::new(),
             master_fx_tap: None,
@@ -410,7 +407,7 @@ impl MultiTrackMixer {
         self.next_id += 1;
         let track = Track::new(id, self.sample_rate, self.channels, self.max_buffer_size);
         let shared = track.shared.clone();
-        self.tracks.push(track);
+        self.tracks.push(Box::new(track));
         (id, shared)
     }
 
@@ -426,7 +423,7 @@ impl MultiTrackMixer {
 
     /// Returns a mutable reference to the track with the given id, or `None`.
     pub fn track_mut(&mut self, id: u64) -> Option<&mut Track> {
-        self.tracks.iter_mut().find(|t| t.id == id)
+        self.tracks.iter_mut().find(|t| t.id == id).map(Box::as_mut)
     }
 
     /// Returns a clone of the shared parameter block for the track with `id`.
@@ -520,7 +517,7 @@ impl MultiTrackMixer {
             self.master_scope = scope;
         }
         let scope = self.master_scope;
-        let (peak_l, peak_r) = if scope.channels().is_empty() {
+        let peaks = if scope.channels().is_empty() {
             if let Some(tap) = self.master_fx_tap.as_mut() {
                 tap.write_pre(output);
             }
@@ -532,7 +529,8 @@ impl MultiTrackMixer {
         } else {
             self.mix_scoped_master(output, ch, scope.channels())
         };
-        self.master_shared.store_master_peaks(peak_l, peak_r);
+        self.master_shared
+            .store_master_peaks(peaks.left, peaks.right);
 
         // Tap the fully rendered master block for any active capture sink (e.g. a
         // recorder). Non-blocking: overflow is dropped rather than stalling the
@@ -579,83 +577,36 @@ impl MultiTrackMixer {
     }
 
     /// Applies the master fade, gain and pan over `buf` (already through the master chain)
-    /// and returns the block's left/right peaks.
+    /// and returns the block's peaks. A master nobody touched leaves the block bit-exact.
     ///
-    /// Both are ramped per frame — like a track's — so a live master change fades rather
-    /// than clicks; at unity gain and center pan the smoothers rest at their neutral values
-    /// and the whole multiply is skipped, so a mixer whose master is never touched stays
-    /// bit-exact. `ch` is the width of `buf`, which under a scope is the scope width, not
-    /// the bus width.
-    fn master_stage(&mut self, buf: &mut [f32], ch: usize) -> (f32, f32) {
-        const MASTER_GAIN_SETTLE_EPS: f32 = 1.0e-6;
-        const MASTER_PAN_SETTLE_EPS: f32 = 1.0e-6;
-
+    /// `ch` is the width of `buf`, which under a scope is the scope width, not the bus width.
+    fn master_stage(&mut self, buf: &mut [f32], ch: usize) -> Peaks {
         self.master_fade
             .apply(self.master_shared.master_fade(), buf, ch);
+        self.master_level.set_target(
+            self.master_shared.master_gain(),
+            self.master_shared.master_pan(),
+        );
 
-        self.master_gain_smoother
-            .set_target(self.master_shared.master_gain());
-        self.master_pan_smoother
-            .set_target(self.master_shared.master_pan());
-
-        let mut peak_l = 0.0f32;
-        let mut peak_r = 0.0f32;
-        let gain_unity = self.master_gain_smoother.is_settled(MASTER_GAIN_SETTLE_EPS)
-            && (self.master_gain_smoother.target() - 1.0).abs() <= MASTER_GAIN_SETTLE_EPS;
-        let pan_centered = self.master_pan_smoother.is_settled(MASTER_PAN_SETTLE_EPS)
-            && self.master_pan_smoother.target().abs() <= MASTER_PAN_SETTLE_EPS;
-        let pan_settled = self.master_pan_smoother.is_settled(MASTER_PAN_SETTLE_EPS);
-        let (const_pan_l, const_pan_r) =
-            crate::multitrack::track::equal_power_pan(self.master_pan_smoother.current());
-
-        if gain_unity && pan_centered {
-            for frame in buf.chunks(ch) {
-                let l = frame[0].abs();
-                if l > peak_l {
-                    peak_l = l;
-                }
-                if ch > 1 {
-                    let r = frame[1].abs();
-                    if r > peak_r {
-                        peak_r = r;
-                    }
-                }
-            }
-        } else {
+        if !self.master_level.is_neutral() {
+            let mut next_level = self.master_level.frames();
             for frame in buf.chunks_mut(ch) {
-                let gain = self.master_gain_smoother.advance();
-                let p = self.master_pan_smoother.advance();
-                let (pan_l, pan_r) = if pan_settled {
-                    (const_pan_l, const_pan_r)
-                } else {
-                    crate::multitrack::track::equal_power_pan(p)
-                };
+                let level = next_level();
                 for (i, sample) in frame.iter_mut().enumerate() {
-                    // Master pan positions output channel 0 (left) and 1 (right); any further
-                    // channel carries gain only.
-                    let ch_pan = if i == 0 {
-                        pan_l
-                    } else if i == 1 {
-                        pan_r
-                    } else {
-                        1.0
-                    };
-                    *sample *= gain * ch_pan;
-                    let abs = sample.abs();
-                    if i == 0 {
-                        if abs > peak_l {
-                            peak_l = abs;
-                        }
-                    } else if i == 1 && abs > peak_r {
-                        peak_r = abs;
-                    }
+                    *sample *= level.gain * level.pan(i);
                 }
             }
+        }
+
+        let mut peaks = Peaks::default();
+        for frame in buf.chunks(ch) {
+            peaks.add(frame, FrameLevel::UNITY);
         }
         if ch == 1 {
-            peak_r = peak_l;
+            peaks.mono()
+        } else {
+            peaks
         }
-        (peak_l, peak_r)
     }
 
     /// Runs the master chain, gain and pan over just the scoped bus channels.
@@ -664,7 +615,7 @@ impl MultiTrackMixer {
     /// scope's own width (so a stereo-minded limiter stays stereo on a wide bus), and written
     /// back. Two memcpys per block, no allocation; channels outside the scope are never read
     /// and never written, which is what makes a direct out actually direct.
-    fn mix_scoped_master(&mut self, output: &mut [f32], ch: usize, scope: &[u32]) -> (f32, f32) {
+    fn mix_scoped_master(&mut self, output: &mut [f32], ch: usize, scope: &[u32]) -> Peaks {
         let width = scope.len();
         let frames = output.len() / ch;
         let needed = frames * width;
@@ -945,7 +896,7 @@ mod tests {
 
     #[test]
     fn equal_power_pan_is_unity_at_center_and_constant_power() {
-        use crate::multitrack::track::equal_power_pan;
+        use crate::multitrack::level::equal_power_pan;
         // Center passes through unchanged (both channels at unity), so adding a pan
         // control never attenuates an un-panned track.
         let (l, r) = equal_power_pan(0.0);
