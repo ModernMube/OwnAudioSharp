@@ -18,6 +18,7 @@
 use super::{Effect, EffectType, PARAM_ENABLED, PARAM_MIX};
 use crate::denormal;
 use crate::smoothing::{RampedParam, DEFAULT_SMOOTH_MS};
+use std::any::Any;
 
 /// Below this dB delta a smoothed band gain is considered unchanged, so its
 /// coefficients are not recomputed for the block.
@@ -251,6 +252,13 @@ impl Effect for Equalizer30 {
 
     fn prepare(&mut self, channels: u16, _max_samples: usize) {
         self.ensure_channel_state(channels as usize);
+    }
+
+    fn take_buffers(&mut self, spare: &mut dyn Any) {
+        if let Some(spare) = spare.downcast_mut::<Self>() {
+            std::mem::swap(&mut self.z1, &mut spare.z1);
+            std::mem::swap(&mut self.z2, &mut spare.z2);
+        }
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: u16) {

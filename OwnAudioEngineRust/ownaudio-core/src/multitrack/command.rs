@@ -32,11 +32,15 @@
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::sync::Arc;
 
-use crate::effects::{Effect, EffectEntry, LatencyParam, LatencyStage, METER_CURRENT_GAIN};
+use crate::effects::{
+    spare_for, Effect, EffectEntry, EffectType, LatencyParam, LatencyStage, METER_CURRENT_GAIN,
+};
 use crate::ringbuffer::{ring_buffer, RingBufferReader, RingBufferWriter};
 
 use super::fx_tap::{fx_tap, FxTap, FxTapReader};
-use super::track::{PdcDelay, Track, TrackShared, TrackSource, TrackState};
+use super::track::{
+    PdcDelay, SourceWidth, Track, TrackShared, TrackSource, TrackState, WiderBuffers,
+};
 
 /// Upper bound (exclusive) of effect parameter ids probed for their default
 /// values when an effect is added, so the control-side shadow can answer
@@ -65,6 +69,15 @@ pub enum MixerCommand {
         track_id: u64,
         /// New source, or `None` to silence the track.
         source: Option<Box<dyn TrackSource>>,
+        /// Width that goes with the source, `None` leaves it.
+        width: Option<SourceWidth>,
+    },
+    /// Move a track to another processing width.
+    SetSourceWidth {
+        /// Target track id.
+        track_id: u64,
+        /// The width and the buffers for it.
+        width: SourceWidth,
     },
     /// Append an effect (with its stable id) to a track's chain.
     AddEffect {
@@ -156,6 +169,8 @@ pub enum Retired {
     FxTap(FxTap),
     /// A delay line the compensation has outgrown, or one for a track that is gone.
     DelayLine(Vec<f32>),
+    /// What a track had before it got wider.
+    Buffers(Box<WiderBuffers>),
 }
 
 /// Error returned when a command cannot be enqueued because the queue is full.
@@ -179,6 +194,7 @@ struct EffectShadow {
     /// Id of the track that owns the effect, so the shadow can be dropped when
     /// the whole track is removed.
     track_id: u64,
+    kind: EffectType,
     /// Cached `(param_id, value)` pairs.  A small linear vector: the parameter
     /// count per effect is tiny (≤ 32) and lookups happen off the audio thread.
     params: Vec<(u32, f32)>,
@@ -262,6 +278,8 @@ pub struct MixerController {
     /// compensation actually changes — otherwise the command queue would take a
     /// write for every track on every effect edit.
     pdc_sent: Vec<(u64, u32)>,
+    /// Tracks that had to get wider than they were built, and the width they are good for now.
+    widened: Vec<(u64, u16)>,
 }
 
 /// Creates a paired [`MixerController`] / [`CommandReceiver`].
@@ -291,6 +309,7 @@ pub fn command_channel(
         track_registry: Vec::with_capacity(super::MAX_TRACKS),
         effect_shadows: Vec::new(),
         pdc_sent: Vec::with_capacity(super::MAX_TRACKS),
+        widened: Vec::new(),
     };
     let receiver = CommandReceiver {
         commands: cmd_rx,
@@ -345,6 +364,7 @@ impl MixerController {
         // Drop the shadows of every effect that lived on the removed track.
         self.effect_shadows.retain(|s| s.track_id != id);
         self.pdc_sent.retain(|(tid, _)| *tid != id);
+        self.widened.retain(|(tid, _)| *tid != id);
         // Removing the highest-latency track can lower the max, so re-slacken the
         // others' compensation.
         self.recompute_pdc();
@@ -444,13 +464,101 @@ impl MixerController {
         })
     }
 
-    /// Enqueues a replacement of the track's audio source.
+    /// Enqueues a replacement of the track's audio source. Its width stays.
     pub fn set_track_source(
         &mut self,
         track_id: u64,
         source: Option<Box<dyn TrackSource>>,
     ) -> Result<(), CommandError> {
-        self.enqueue(MixerCommand::SetTrackSource { track_id, source })
+        self.enqueue(MixerCommand::SetTrackSource {
+            track_id,
+            source,
+            width: None,
+        })
+    }
+
+    /// Same, for a source that brings `channels` along. Both arrive on the same block, so the
+    /// old source is never read at the new width.
+    pub fn set_track_source_with_channels(
+        &mut self,
+        track_id: u64,
+        source: Box<dyn TrackSource>,
+        channels: u16,
+    ) -> Result<(), CommandError> {
+        let width = Some(self.width_for(track_id, channels));
+        self.enqueue(MixerCommand::SetTrackSource {
+            track_id,
+            source: Some(source),
+            width,
+        })?;
+        self.width_sent(track_id, channels);
+        Ok(())
+    }
+
+    /// Sets how many channels the track decodes and processes at, `0` follows the bus.
+    ///
+    /// Wider than what the track was built for, it gets new buffers, made right here. What the
+    /// stretch stage and the effects hold is dropped, so it's for binding a source rather than
+    /// for mid-playback.
+    pub fn set_source_channels(
+        &mut self,
+        track_id: u64,
+        channels: u16,
+    ) -> Result<(), CommandError> {
+        let Some(shared) = self.track_shared(track_id) else {
+            return Ok(());
+        };
+        // Spelling out the bus width is no change to a track that follows it.
+        let on_bus = |n: u16| if n == 0 { self.channels } else { n };
+        if on_bus(channels) == on_bus(shared.source_channels()) {
+            shared.store_source_channels(channels);
+            return Ok(());
+        }
+
+        let width = self.width_for(track_id, channels);
+        self.enqueue(MixerCommand::SetSourceWidth { track_id, width })?;
+        self.width_sent(track_id, channels);
+        Ok(())
+    }
+
+    /// Builds what `track_id` is missing to work at `channels`.
+    fn width_for(&self, track_id: u64, channels: u16) -> SourceWidth {
+        if channels <= self.prepared_width(track_id) {
+            return SourceWidth {
+                channels,
+                wider: None,
+            };
+        }
+
+        let spares = self
+            .effect_shadows
+            .iter()
+            .filter(|s| s.track_id == track_id)
+            .filter_map(|s| Some((s.effect_id, spare_for(s.kind, self.sample_rate)?)))
+            .collect();
+        let wider = WiderBuffers::new(
+            track_id,
+            self.sample_rate,
+            channels,
+            self.max_frames() * channels as usize,
+            PdcDelay::ring_for(self.sent_delay(track_id), channels),
+            spares,
+        );
+        SourceWidth {
+            channels,
+            wider: Some(Box::new(wider)),
+        }
+    }
+
+    /// Notes a width once its command is in the queue.
+    fn width_sent(&mut self, track_id: u64, channels: u16) {
+        if let Some(shared) = self.track_shared(track_id) {
+            shared.store_source_channels(channels);
+        }
+        if channels > self.prepared_width(track_id) {
+            self.widened.retain(|(tid, _)| *tid != track_id);
+            self.widened.push((track_id, channels));
+        }
     }
 
     /// Builds an effect insertion command, returning the new effect's stable id.
@@ -466,9 +574,8 @@ impl MixerController {
     ) -> Result<u64, CommandError> {
         let effect_id = self.next_effect_id;
 
-        let width = self.prepared_width();
-        let frames = self.max_buffer_size.div_ceil(self.channels.max(1) as usize);
-        effect.prepare(width, frames * width as usize);
+        let width = self.prepared_width(track_id);
+        effect.prepare(width, self.max_frames() * width as usize);
 
         // Snapshot the effect's defaults before it moves to the audio thread.
         let mut params = Vec::new();
@@ -477,6 +584,7 @@ impl MixerController {
                 params.push((param_id, value));
             }
         }
+        let kind = effect.effect_type();
         let latency = effect.latency_samples();
         let latency_param = effect.latency_param();
         let latency_stage = effect.latency_stage();
@@ -490,6 +598,7 @@ impl MixerController {
         self.effect_shadows.push(EffectShadow {
             effect_id,
             track_id,
+            kind,
             params,
             latency,
             latency_param,
@@ -510,9 +619,26 @@ impl MixerController {
         Ok(())
     }
 
-    /// Channels everything on a track is sized for. Same as [`Track::new`] goes by.
-    fn prepared_width(&self) -> u16 {
-        self.channels.max(2)
+    /// Channels everything on a track is sized for: what [`Track::new`] goes by, unless a wider
+    /// source came since.
+    fn prepared_width(&self, track_id: u64) -> u16 {
+        self.widened
+            .iter()
+            .find(|(tid, _)| *tid == track_id)
+            .map_or(self.channels.max(2), |(_, width)| *width)
+    }
+
+    /// Largest block in frames.
+    fn max_frames(&self) -> usize {
+        self.max_buffer_size.div_ceil(self.channels.max(1) as usize)
+    }
+
+    /// Compensation the track was last told to hold, in frames.
+    fn sent_delay(&self, track_id: u64) -> u32 {
+        self.pdc_sent
+            .iter()
+            .find(|(tid, _)| *tid == track_id)
+            .map_or(0, |(_, comp)| *comp)
     }
 
     /// Total effect-chain latency for a track, in frames (sum of its effects'
@@ -551,13 +677,7 @@ impl MixerController {
                 // A track with no recorded entry is already at zero delay, so a
                 // zero compensation needs no command (avoids a redundant write for
                 // every freshly added track).
-                let already = self
-                    .pdc_sent
-                    .iter()
-                    .find(|(t, _)| t == tid)
-                    .map(|(_, c)| *c)
-                    .unwrap_or(0);
-                (already != comp).then_some((*tid, comp))
+                (self.sent_delay(*tid) != comp).then_some((*tid, comp))
             })
             .collect();
 
@@ -566,7 +686,7 @@ impl MixerController {
                 .enqueue(MixerCommand::SetTrackDelay {
                     track_id: tid,
                     delay_frames: comp,
-                    ring: PdcDelay::ring_for(comp, self.prepared_width()),
+                    ring: PdcDelay::ring_for(comp, self.prepared_width(tid)),
                 })
                 .is_ok()
             {
@@ -1752,5 +1872,112 @@ mod tests {
         ctl.remove_track(id).unwrap();
         assert_eq!(ctl.track_count(), 0);
         assert!(ctl.track_shared(id).is_none());
+    }
+
+    /// 5.1 noise, every channel different.
+    struct Surround(u32);
+    impl TrackSource for Surround {
+        fn read(&mut self, out: &mut [f32]) -> usize {
+            for s in out.iter_mut() {
+                self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                *s = self.0 as f32 / u32::MAX as f32 * 0.4 - 0.2;
+            }
+            out.len()
+        }
+    }
+
+    /// A stereo bus with a 5.1 source on it, each side fed from the surround pair. The limiter
+    /// goes on a second track, so the first one has a delay to hold as well.
+    fn surround_on_stereo(effects_first: bool) -> Vec<f32> {
+        use crate::effects::{Equalizer, Equalizer30, Limiter, PitchShift, SmartMaster};
+        const RATE: f32 = 48_000.0;
+
+        let mut mixer = MultiTrackMixer::with_buffer_size(RATE, 2, 1024);
+        let (mut ctl, rx) = command_channel(512, RATE, 2, 1024);
+        mixer.attach_command_receiver(rx);
+        let mut out = vec![0.0; 512];
+
+        let add_effects = |ctl: &mut MixerController, id: u64| {
+            let eq = ctl.add_effect(id, Box::new(Equalizer::new(RATE))).unwrap();
+            ctl.set_effect_param(id, eq, 13, 9.0).unwrap();
+            let eq = ctl.add_effect(id, Box::new(Equalizer30::new(RATE)));
+            ctl.set_effect_param(id, eq.unwrap(), 12, -9.0).unwrap();
+            let shift = ctl.add_effect(id, Box::new(PitchShift::new(RATE)));
+            ctl.set_effect_param(id, shift.unwrap(), 2, 5.0).unwrap();
+            let limiter = ctl.add_effect(id, Box::new(Limiter::new(RATE)));
+            ctl.set_effect_param(id, limiter.unwrap(), 2, -20.0)
+                .unwrap();
+            ctl.add_effect(id, Box::new(SmartMaster::new(RATE)))
+                .unwrap();
+        };
+
+        let tracks = [ctl.add_track().unwrap(), ctl.add_track().unwrap()];
+        let fx_track = tracks[1].0;
+        if effects_first {
+            add_effects(&mut ctl, fx_track);
+            mixer.mix(&mut out);
+        }
+        for (id, shared) in &tracks {
+            ctl.set_track_source_with_channels(*id, Box::new(Surround(*id as u32)), 6)
+                .unwrap();
+            shared.set_output_route(&[4, 5], None);
+            shared.set_pitch_semitones(-3.0);
+        }
+        if !effects_first {
+            add_effects(&mut ctl, fx_track);
+        }
+        for (_, shared) in &tracks {
+            shared.set_state(TrackState::Playing);
+        }
+
+        let mut rendered = Vec::new();
+        for _ in 0..200 {
+            mixer.mix(&mut out);
+            rendered.extend_from_slice(&out);
+        }
+        rendered
+    }
+
+    /// Effects that were on the track before it got wider have to sound like ones that came
+    /// after, settings and all.
+    #[test]
+    fn widening_a_track_keeps_its_effects() {
+        let before = surround_on_stereo(true);
+        let after = surround_on_stereo(false);
+
+        assert!(before.iter().any(|s| s.abs() > 0.01), "nothing came out");
+        assert!(before == after, "the effects changed on the way");
+    }
+
+    #[test]
+    fn a_wider_source_is_ready_before_the_audio_thread_sees_it() {
+        let (mut ctl, mut rx) = command_channel(16, 48_000.0, 2, 1024);
+        let (id, shared) = ctl.add_track().unwrap();
+
+        ctl.set_source_channels(id, 2).unwrap();
+        ctl.set_source_channels(id, 6).unwrap();
+        ctl.set_source_channels(id, 4).unwrap();
+        ctl.set_source_channels(id, 6).unwrap();
+        assert_eq!(shared.source_channels(), 6);
+
+        let widths: Vec<_> = std::iter::from_fn(|| rx.commands.pop().ok())
+            .filter_map(|cmd| match cmd {
+                MixerCommand::SetSourceWidth { width, .. } => {
+                    Some((width.channels, width.wider.is_some()))
+                }
+                _ => None,
+            })
+            .collect();
+        // The bus width is what it had anyway, and once grown it stays that big.
+        assert_eq!(widths, [(6, true), (4, false), (6, false)]);
+    }
+
+    #[test]
+    fn a_full_queue_leaves_the_width_alone() {
+        let (mut ctl, _rx) = command_channel(1, 48_000.0, 2, 1024);
+        let (id, shared) = ctl.add_track().unwrap();
+
+        assert_eq!(ctl.set_source_channels(id, 6), Err(CommandError::QueueFull));
+        assert_eq!(shared.source_channels(), 0);
     }
 }

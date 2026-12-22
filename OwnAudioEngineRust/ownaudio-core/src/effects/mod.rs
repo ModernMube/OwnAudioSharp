@@ -49,6 +49,8 @@ pub use rotary::Rotary;
 pub use smartmaster::SmartMaster;
 pub use vst::{VstAudioBuffer, VstEffect, VstProcessFn};
 
+use std::any::Any;
+
 // Effect type identifier
 
 /// Identifies the variant of a native audio effect.
@@ -205,7 +207,7 @@ impl LatencyStage {
 /// All implementations must be allocation-free inside `process` and must not
 /// panic.  Internal state (delay lines, filter histories, LFO phases) must be
 /// pre-allocated during construction.
-pub trait Effect: Send {
+pub trait Effect: Any + Send {
     /// Returns the static type tag of this effect.
     fn effect_type(&self) -> EffectType;
 
@@ -262,10 +264,28 @@ pub trait Effect: Send {
     /// `max_samples` is the largest interleaved block. Narrower and shorter blocks can follow.
     fn prepare(&mut self, _channels: u16, _max_samples: usize) {}
 
+    /// Swaps in the buffers of `spare`, an effect of the same type that was prepared for more
+    /// channels. That's how one already playing gets wider: this runs on the audio thread, and
+    /// the outgrown buffers leave with the spare. Settings stay, the history is dropped.
+    fn take_buffers(&mut self, _spare: &mut dyn Any) {}
+
     /// Same idea when the latency comes with a stage and not with a knob.
     fn latency_stage(&self) -> Option<LatencyStage> {
         None
     }
+}
+
+/// An effect that is only there to lend its buffers, see [`Effect::take_buffers`]. `None` for
+/// the types that don't care how many channels they get.
+pub(crate) fn spare_for(kind: EffectType, sample_rate: f32) -> Option<Box<dyn Effect>> {
+    Some(match kind {
+        EffectType::Equalizer => Box::new(Equalizer::new(sample_rate)),
+        EffectType::Equalizer30 => Box::new(Equalizer30::new(sample_rate)),
+        EffectType::Limiter => Box::new(Limiter::new(sample_rate)),
+        EffectType::PitchShift => Box::new(PitchShift::new(sample_rate)),
+        EffectType::SmartMaster => Box::new(SmartMaster::new(sample_rate)),
+        _ => return None,
+    })
 }
 
 // Common parameter IDs (shared across all effects)
@@ -386,7 +406,7 @@ impl EffectChain {
     }
 
     /// Returns a mutable reference to the effect with the given id, or `None`.
-    pub fn effect_mut_by_id(&mut self, id: u64) -> Option<&mut (dyn Effect + '_)> {
+    pub fn effect_mut_by_id(&mut self, id: u64) -> Option<&mut (dyn Effect + 'static)> {
         for entry in &mut self.effects {
             if entry.id == id {
                 return Some(entry.effect.as_mut());

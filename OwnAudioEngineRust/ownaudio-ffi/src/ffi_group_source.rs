@@ -155,13 +155,10 @@ pub unsafe extern "C" fn ownaudio_v1_track_open_group(
         let track_id = track_wrapper.id;
         let (source, control) = GroupTrackSource::new(sample_rate, channels);
 
-        track_wrapper
-            .shared
-            .set_source_channels(channels.min(u16::MAX as u32) as u16);
-
+        let width = channels.min(u16::MAX as u32) as u16;
         if mixer_wrapper
             .controller
-            .set_track_source(track_id, Some(Box::new(source)))
+            .set_track_source_with_channels(track_id, Box::new(source), width)
             .is_err()
         {
             set_last_error("mixer command queue is full; group source not set");

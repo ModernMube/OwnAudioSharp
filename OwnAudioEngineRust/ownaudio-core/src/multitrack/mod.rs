@@ -18,7 +18,8 @@ pub use fx_tap::{FxTap, FxTapReader};
 pub use group_source::{GroupClipData, GroupSourceControl, GroupTrackSource, MAX_GROUP_CLIPS};
 pub use memory_source::{MemorySourceControl, MemoryTrackSource};
 pub use track::{
-    RouteSnapshot, Track, TrackShared, TrackSource, TrackState, MAX_ROUTE_CHANNELS, ROUTE_UNBOUND,
+    RouteSnapshot, SourceWidth, Track, TrackShared, TrackSource, TrackState, WiderBuffers,
+    MAX_ROUTE_CHANNELS, ROUTE_UNBOUND,
 };
 
 use crate::effects::{EffectChain, EffectEntry};
@@ -712,6 +713,17 @@ impl MultiTrackMixer {
         self.master_effects.len()
     }
 
+    /// Moves a track to another width and sends back whatever buffers are left over.
+    fn apply_width(&mut self, track_id: u64, width: SourceWidth, retire: &mut Producer<Retired>) {
+        let unused = match self.track_mut(track_id) {
+            Some(track) => track.set_width(width),
+            None => width.wider,
+        };
+        if let Some(unused) = unused {
+            let _ = retire.push(Retired::Buffers(unused));
+        }
+    }
+
     /// Applies one drained [`MixerCommand`] to the mixer's owned data.
     ///
     /// Runs on the audio thread.  Never reallocates: inserts only use the
@@ -734,18 +746,25 @@ impl MultiTrackMixer {
                     let _ = retire.push(Retired::Track(removed));
                 }
             }
-            MixerCommand::SetTrackSource { track_id, source } => match self.track_mut(track_id) {
-                Some(t) => {
-                    if let Some(old) = t.replace_source(source) {
-                        let _ = retire.push(Retired::Source(old));
-                    }
+            MixerCommand::SetTrackSource {
+                track_id,
+                source,
+                width,
+            } => {
+                if let Some(width) = width {
+                    self.apply_width(track_id, width, retire);
                 }
-                None => {
-                    if let Some(orphan) = source {
-                        let _ = retire.push(Retired::Source(orphan));
-                    }
+                let unused = match self.track_mut(track_id) {
+                    Some(t) => t.replace_source(source),
+                    None => source,
+                };
+                if let Some(unused) = unused {
+                    let _ = retire.push(Retired::Source(unused));
                 }
-            },
+            }
+            MixerCommand::SetSourceWidth { track_id, width } => {
+                self.apply_width(track_id, width, retire);
+            }
             MixerCommand::AddEffect {
                 track_id,
                 effect_id,

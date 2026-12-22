@@ -1148,8 +1148,8 @@ pub unsafe extern "C" fn ownaudio_v1_track_clear_output_route(
 /// touches eight channels. `ownaudio_v1_track_open_file` / `_open_memory` already set it
 /// from what they actually decoded, so this is for callers wiring their own sources.
 ///
-/// Set it while binding a source, not mid-playback: the per-track SoundTouch stage is built
-/// for the bus width up front, and a change makes the next block rebuild it.
+/// Set it while binding a source, not mid-playback: what the SoundTouch stage and the effects
+/// hold is dropped. A width past what the track was built for gets its buffers made in here.
 ///
 /// Returns `OwnAudioErrorCode::Success` (0) on success.
 ///
@@ -1167,7 +1167,16 @@ pub unsafe extern "C" fn ownaudio_v1_track_set_source_channels(
             None => return OwnAudioErrorCode::InvalidHandle as i32,
         };
 
-        wrapper.shared.set_source_channels(channels);
+        // SAFETY: the mixer outlives its tracks' handles.
+        let mut mixer = unsafe { &*wrapper.mixer }.lock();
+        if mixer
+            .controller
+            .set_source_channels(wrapper.id, channels)
+            .is_err()
+        {
+            set_last_error("mixer command queue is full; source channels not set");
+            return OwnAudioErrorCode::CommandQueueFull as i32;
+        }
 
         OwnAudioErrorCode::Success as i32
     }));

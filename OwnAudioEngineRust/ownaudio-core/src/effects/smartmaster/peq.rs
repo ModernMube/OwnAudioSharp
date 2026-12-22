@@ -188,6 +188,12 @@ impl ParametricEq {
         }
     }
 
+    /// Trades the filter state for the one in `other`.
+    pub fn swap_state(&mut self, other: &mut Self) {
+        std::mem::swap(&mut self.state, &mut other.state);
+        std::mem::swap(&mut self.channels, &mut other.channels);
+    }
+
     pub fn reset(&mut self) {
         for s in self.state.iter_mut() {
             s.clear();

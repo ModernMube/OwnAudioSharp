@@ -7,7 +7,7 @@ use std::sync::atomic::{
 };
 use std::sync::Arc;
 
-use crate::effects::EffectChain;
+use crate::effects::{Effect, EffectChain};
 use crate::fade::{FadeShared, FadeStage};
 use crate::multitrack::fx_tap::FxTap;
 use crate::ringbuffer::RingBufferReader;
@@ -460,14 +460,10 @@ impl TrackShared {
         self.src_channels.load(Ordering::Relaxed)
     }
 
-    /// Sets the width the track decodes and processes at; `0` restores the default of
-    /// following the bus.
-    ///
-    /// Any width up to the bus (or stereo) fits the buffers the track was built with. A wider one
-    /// grows them on the audio thread in the next block, so do that while binding a source, not
-    /// mid-playback. Either way what the stretch stage holds is dropped.
+    /// Keeps [`source_channels`](Self::source_channels) in step. Doesn't move the track, that
+    /// takes [`MixerController::set_source_channels`](super::MixerController::set_source_channels).
     #[inline]
-    pub fn set_source_channels(&self, channels: u16) {
+    pub(crate) fn store_source_channels(&self, channels: u16) {
         self.src_channels.store(channels, Ordering::Relaxed);
     }
 
@@ -809,6 +805,12 @@ impl PdcDelay {
         std::mem::replace(&mut self.ring, ring)
     }
 
+    /// Same delay on a wider ring, the old one is left in `ring`.
+    fn swap_ring(&mut self, ring: &mut Vec<f32>) {
+        std::mem::swap(&mut self.ring, ring);
+        self.write_frame = 0;
+    }
+
     /// Clears the buffered history without changing the delay length.
     fn reset(&mut self) {
         self.write_frame = 0;
@@ -827,7 +829,7 @@ impl PdcDelay {
             self.channels = ch;
             self.reset();
         }
-        // Only a source wider than the ring was built for gets here.
+        // Only a track driven without a controller gets here.
         if self.ring.len() < cap * ch {
             self.ring.resize(cap * ch, 0.0);
         }
@@ -841,6 +843,51 @@ impl PdcDelay {
                 buf[f * ch + c] = delayed;
             }
             self.write_frame = (self.write_frame + 1) % cap;
+        }
+    }
+}
+
+/// How many channels a track works at, along with what it needs for that.
+pub struct SourceWidth {
+    /// `0` follows the bus.
+    pub(crate) channels: u16,
+    /// Only there when the track wasn't built for this many.
+    pub(crate) wider: Option<Box<WiderBuffers>>,
+}
+
+/// Everything on a track that grows with its channel count, built on the control thread. The
+/// audio thread swaps it with what the track has, so the same box carries the old ones back.
+pub struct WiderBuffers {
+    scratch: Vec<f32>,
+    stretch: super::stretch::TrackStretch,
+    /// For the delay the track has at that point.
+    pdc_ring: Vec<f32>,
+    /// By effect id, for those already on the track.
+    effects: Vec<(u64, Box<dyn Effect>)>,
+}
+
+impl WiderBuffers {
+    pub(crate) fn new(
+        track_id: u64,
+        sample_rate: f32,
+        channels: u16,
+        max_samples: usize,
+        pdc_ring: Vec<f32>,
+        mut effects: Vec<(u64, Box<dyn Effect>)>,
+    ) -> Self {
+        for (_, effect) in &mut effects {
+            effect.prepare(channels, max_samples);
+        }
+        Self {
+            scratch: vec![0.0; max_samples],
+            stretch: super::stretch::TrackStretch::new(
+                sample_rate,
+                channels,
+                max_samples,
+                track_id,
+            ),
+            pdc_ring,
+            effects,
         }
     }
 }
@@ -861,6 +908,8 @@ pub struct Track {
     pub shared: Arc<TrackShared>,
     /// Ordered list of effects applied to this track.
     pub effects: EffectChain,
+    /// Channels the track works at, `0` follows the bus.
+    width: u16,
     /// Audio source feeding this track; `None` produces silence.
     source: Option<Box<dyn TrackSource>>,
     /// Pre-allocated per-track scratch buffer (the track renders into this
@@ -982,6 +1031,7 @@ impl Track {
             id,
             shared,
             effects: EffectChain::with_capacity(MAX_EFFECTS_PER_TRACK),
+            width: 0,
             source: None,
             scratch: vec![0.0f32; samples],
             gain_smoother,
@@ -1016,6 +1066,29 @@ impl Track {
     /// Returns the delay line that went out of use, for the caller to retire.
     pub(crate) fn set_pdc_delay(&mut self, frames: u32, ring: Vec<f32>) -> Vec<f32> {
         self.pdc.set_delay(frames as usize, ring)
+    }
+
+    /// Moves the track to another width, for the caller to retire what it has outgrown.
+    pub(crate) fn set_width(&mut self, width: SourceWidth) -> Option<Box<WiderBuffers>> {
+        self.width = width.channels;
+        let mut wider = width.wider?;
+
+        std::mem::swap(&mut self.scratch, &mut wider.scratch);
+        std::mem::swap(&mut self.stretch, &mut wider.stretch);
+        self.pdc.swap_ring(&mut wider.pdc_ring);
+        for (id, spare) in &mut wider.effects {
+            if let Some(effect) = self.effects.effect_mut_by_id(*id) {
+                effect.take_buffers(spare.as_mut());
+            }
+        }
+        Some(wider)
+    }
+
+    /// Sets the width of a track you own yourself. Wider than it was built for, the next block
+    /// grows the buffers.
+    pub fn set_source_channels(&mut self, channels: u16) {
+        self.width = channels;
+        self.shared.store_source_channels(channels);
     }
 
     /// The track's effect-chain tap slot, so the mixer can swap it in and retire
@@ -1080,7 +1153,7 @@ impl Track {
         let ch = channels.max(1) as usize;
         // The track works at its own width and only the summation step steps up to the bus,
         // so a stereo file on an eight-channel bus still decodes and stretches in stereo.
-        let src_ch = match self.shared.source_channels() {
+        let src_ch = match self.width {
             0 => ch,
             n => n as usize,
         };
@@ -1674,7 +1747,7 @@ mod tests {
         let mut narrow = Track::new(29, 48_000.0, 4, 64);
         narrow.set_source(Some(Box::new(ConstSource(0.3))));
         narrow.shared.set_state(TrackState::Playing);
-        narrow.shared.set_source_channels(2);
+        narrow.set_source_channels(2);
         narrow.shared.set_output_route(&[0, 1], None);
 
         let mut a = vec![0.0f32; 16];
@@ -1690,7 +1763,7 @@ mod tests {
         let mut track = Track::new(32, 48_000.0, 4, 64);
         track.set_source(Some(Box::new(ConstSource(0.5))));
         track.shared.set_state(TrackState::Playing);
-        track.shared.set_source_channels(2);
+        track.set_source_channels(2);
 
         let mut out = vec![0.0f32; 8];
         track.process_additive(&mut out, 4);
@@ -1710,7 +1783,7 @@ mod tests {
         let mut track = Track::new(35, 48_000.0, 2, 64);
         track.set_source(Some(Box::new(ConstSource(0.5))));
         track.shared.set_state(TrackState::Playing);
-        track.shared.set_source_channels(1);
+        track.set_source_channels(1);
         track.shared.set_output_route(&[0, 0], None);
 
         let mut out = vec![0.0f32; 8];
@@ -1744,7 +1817,7 @@ mod tests {
             read_samples: narrow_reads.clone(),
         })));
         narrow.shared.set_state(TrackState::Playing);
-        narrow.shared.set_source_channels(2);
+        narrow.set_source_channels(2);
 
         let mut out = vec![0.0f32; block];
         wide.process_additive(&mut out, 4);

@@ -44,7 +44,14 @@ public sealed partial class MultiTrackSession : IDisposable
         var track = new AudioTrack(handle, _mixerHandle.DangerousGetHandle(), _sampleRate, channels == 0 ? _channels : channels);
         _tracks.Add(track);
 
-        if (channels != 0) track.SourceChannels = channels;
+        if (channels == 0) { return track; }
+
+        try { track.SourceChannels = channels; }
+        catch
+        {
+            RemoveTrack(track);
+            throw;
+        }
         return track;
     }
 

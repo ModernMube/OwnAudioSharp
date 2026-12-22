@@ -179,16 +179,14 @@ unsafe fn install_file_source(
     // width — which for a caller passing the session channel count (everyone, today) is
     // the same number, and for a narrower file on a wide bus is the difference between a
     // stereo effect chain and an eight-channel one.
-    track_wrapper
-        .shared
-        .set_source_channels(source.stream_info().channels.min(u16::MAX as u32) as u16);
+    let channels = source.stream_info().channels.min(u16::MAX as u32) as u16;
 
     // Hand the decoding source to the audio thread via the command queue; it
     // becomes the track's source on the next render block (the old one is
     // retired off the real-time path).
     if mixer_wrapper
         .controller
-        .set_track_source(track_id, Some(Box::new(source)))
+        .set_track_source_with_channels(track_id, Box::new(source), channels)
         .is_err()
     {
         set_last_error("mixer command queue is full; file source not set");

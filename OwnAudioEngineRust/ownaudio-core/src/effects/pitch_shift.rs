@@ -42,6 +42,7 @@
 
 use super::{Effect, EffectType, PARAM_ENABLED, PARAM_MIX};
 use ownaudio_soundtouch::{SettingId, SoundTouchProcessor};
+use std::any::Any;
 
 /// Parameter ID 2 — pitch shift in semitones (-12.0 … +12.0).
 pub const PARAM_SEMITONES: u32 = 2;
@@ -152,12 +153,16 @@ impl PitchShift {
         proc.get_setting(SettingId::InitialLatency).max(0) as usize
     }
 
-    /// Builds the SoundTouch processor and the dry look-behind line for the given
-    /// channel count, or re-lays the ones we have when only the width changed.  Returns `false` if it could not be configured
-    /// (invalid sample rate / channel count), in which case the effect bypasses.
+    /// Builds the SoundTouch processor and the dry look-behind line for the given channel
+    /// count, or re-lays the ones we have when only the width changed.  Returns `false` if it
+    /// could not be configured (invalid sample rate / channel count), in which case the effect
+    /// bypasses.
     fn ensure_configured(&mut self, channels: u16) -> bool {
         if self.processor.is_some() && self.channels == channels {
             return true;
+        }
+        if channels as usize > ownaudio_soundtouch::MAX_CHANNELS {
+            return false;
         }
 
         let mut proc = match self.processor.take() {
@@ -251,6 +256,25 @@ impl Effect for PitchShift {
         if self.scratch.len() < max_samples {
             self.scratch.resize(max_samples, 0.0);
         }
+    }
+
+    fn take_buffers(&mut self, spare: &mut dyn Any) {
+        let Some(spare) = spare.downcast_mut::<Self>() else {
+            return;
+        };
+        if spare.sample_rate != self.sample_rate {
+            return;
+        }
+        std::mem::swap(&mut self.processor, &mut spare.processor);
+        std::mem::swap(&mut self.scratch, &mut spare.scratch);
+        std::mem::swap(&mut self.dry_delay, &mut spare.dry_delay);
+        self.channels = spare.channels;
+        if let Some(proc) = self.processor.as_mut() {
+            proc.set_pitch_semitones(self.semitones as f64);
+        }
+        self.wet_state = WetState::Idle;
+        self.wet_fade = 1.0;
+        self.dry_write = 0;
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: u16) {

@@ -19,6 +19,7 @@
 use super::{Effect, EffectType, PARAM_ENABLED, PARAM_MIX};
 use crate::denormal;
 use crate::smoothing::{RampedParam, DEFAULT_SMOOTH_MS};
+use std::any::Any;
 
 /// Band filter gain parameter IDs (dB, -18 … +18).
 pub const PARAM_BAND_0: u32 = 2; // 31.25 Hz
@@ -249,6 +250,13 @@ impl Effect for Equalizer {
 
     fn prepare(&mut self, channels: u16, _max_samples: usize) {
         self.ensure_channel_state(channels as usize);
+    }
+
+    fn take_buffers(&mut self, spare: &mut dyn Any) {
+        if let Some(spare) = spare.downcast_mut::<Self>() {
+            std::mem::swap(&mut self.z1, &mut spare.z1);
+            std::mem::swap(&mut self.z2, &mut spare.z2);
+        }
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: u16) {

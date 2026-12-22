@@ -260,10 +260,9 @@ pub unsafe extern "C" fn ownaudio_v1_track_attach_capture(
 
         // The track works at the tap's width, and only takes the source once the tap is in
         // — a failed attach must not leave a silent orphan reader on the track.
-        track_wrapper.shared.set_source_channels(len as u16);
         if mixer_wrapper
             .controller
-            .set_track_source(track_id, Some(Box::new(reader)))
+            .set_track_source_with_channels(track_id, Box::new(reader), len as u16)
             .is_err()
         {
             let _ = capture_wrapper.controller.detach(track_id);

@@ -60,6 +60,8 @@ mod phase_alignment;
 mod subharmonic;
 mod subsonic;
 
+use std::any::Any;
+
 use crossover::Crossover;
 use peq::{BandShape, ParametricEq};
 use phase_alignment::PhaseAlignment;
@@ -377,6 +379,15 @@ impl Effect for SmartMaster {
         self.eq.prepare(channels, max_samples);
         self.limiter.prepare(channels, max_samples);
         self.ensure_scratch(max_samples / ch);
+    }
+
+    fn take_buffers(&mut self, spare: &mut dyn Any) {
+        if let Some(spare) = spare.downcast_mut::<Self>() {
+            self.subsonic.swap_state(&mut spare.subsonic);
+            self.peq.swap_state(&mut spare.peq);
+            self.eq.take_buffers(&mut spare.eq);
+            self.limiter.take_buffers(&mut spare.limiter);
+        }
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: u16) {

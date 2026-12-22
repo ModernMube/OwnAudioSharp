@@ -427,11 +427,8 @@ impl MixerWrapper {
 /// lock-free without dereferencing the mixer pointer, and stays valid even if
 /// the track is removed from the mixer.
 pub(crate) struct TrackWrapper {
-    /// Back-pointer to the owning mixer (non-owning).
-    /// Reserved for the structural lock-free command-queue (TODO 2.6), which
-    /// will route add/remove through this pointer; parameter setters reach the
-    /// track via `shared` instead.
-    #[allow(dead_code)]
+    /// Back-pointer to the owning mixer (non-owning), for what has to go through its
+    /// command queue. Plain parameters go through `shared`.
     pub mixer: *mut MixerWrapper,
     /// Stable id of the track within the mixer.
     pub id: u64,

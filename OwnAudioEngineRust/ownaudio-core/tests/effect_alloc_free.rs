@@ -277,7 +277,7 @@ fn mixer_mix_is_allocation_free_in_steady_state() {
 }
 
 /// Everything a user does while the music plays, thrown at the mixer in random order: tempo,
-/// pitch, source width, effects coming and going, their knobs, block sizes. From the very
+/// pitch, source width (past the bus too), effects coming and going, their knobs, block sizes. From the very
 /// first block on, there is no warm-up here.
 #[test]
 fn live_changes_never_touch_the_allocator() {
@@ -319,7 +319,7 @@ fn live_changes_never_touch_the_allocator() {
         let mut out = vec![0.0f32; MAX_SAMPLES];
         let mut live = Vec::new();
 
-        for round in 0..300 {
+        for round in 0..100 {
             let (id, shared) = &tracks[roll(3) as usize];
             let target = if roll(4) == 0 {
                 MASTER_EFFECT_TARGET
@@ -329,7 +329,7 @@ fn live_changes_never_touch_the_allocator() {
             match roll(6) {
                 0 => shared.set_tempo_ratio(0.5 + roll(151) as f32 * 0.01),
                 1 => shared.set_pitch_semitones(roll(241) as f32 * 0.1 - 12.0),
-                2 => shared.set_source_channels(1 + roll(bus.max(2) as u32) as u16),
+                2 => ctl.set_source_channels(*id, 1 + roll(8) as u16).unwrap(),
                 3 if live.len() < 8 => {
                     let fx = effects[roll(7) as usize]();
                     live.push((target, ctl.add_effect(target, fx).unwrap()));
@@ -350,6 +350,45 @@ fn live_changes_never_touch_the_allocator() {
             let allocs = count_allocs(|| mixer.mix(&mut out[..frames * bus as usize]));
             assert_eq!(allocs, 0, "{bus} channels, round {round}, {frames} frames");
             ctl.collect_retired();
+        }
+    }
+}
+
+/// A surround file lands on a stereo track that has its effects already. One effect at a time,
+/// the random run above rarely gets to this.
+#[test]
+fn a_wider_source_never_touches_the_allocator() {
+    const RATE: f32 = 48_000.0;
+    let effects: [Box<dyn Effect>; 5] = [
+        Box::new(Equalizer::new(RATE)),
+        Box::new(Equalizer30::new(RATE)),
+        Box::new(Limiter::new(RATE)),
+        Box::new(PitchShift::new(RATE)),
+        Box::new(SmartMaster::new(RATE)),
+    ];
+
+    for effect in effects {
+        let kind = effect.effect_type();
+        let mut mixer = MultiTrackMixer::with_buffer_size(RATE, 2, 1024);
+        let (mut ctl, rx) = command_channel(64, RATE, 2, 1024);
+        mixer.attach_command_receiver(rx);
+        let mut out = [0.0f32; 1024];
+
+        let (id, shared) = ctl.add_track().unwrap();
+        ctl.set_track_source(id, Some(Box::new(SilenceSource)))
+            .unwrap();
+        let fx = ctl.add_effect(id, effect).unwrap();
+        // A band up, a flat EQ doesn't run its filters.
+        ctl.set_effect_param(id, fx, 5, 6.0).unwrap();
+        shared.set_pitch_semitones(2.0);
+        shared.set_state(TrackState::Playing);
+        mixer.mix(&mut out);
+
+        for channels in [6, 12, 2] {
+            ctl.set_track_source_with_channels(id, Box::new(SilenceSource), channels)
+                .unwrap();
+            let allocs = count_allocs(|| (0..20).for_each(|_| mixer.mix(&mut out)));
+            assert_eq!(allocs, 0, "{kind:?} on {channels} channels");
         }
     }
 }

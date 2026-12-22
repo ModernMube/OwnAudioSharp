@@ -33,6 +33,7 @@
 //! well away from the subnormal range.
 
 use super::{Effect, EffectType, LatencyParam, METER_CURRENT_GAIN, PARAM_ENABLED, PARAM_MIX};
+use std::any::Any;
 
 /// Param ID 2 — threshold in dB (-20 … 0).
 pub const PARAM_THRESHOLD: u32 = 2;
@@ -387,6 +388,14 @@ impl Effect for Limiter {
 
     fn prepare(&mut self, channels: u16, _max_samples: usize) {
         self.ensure_channels(channels.max(1) as usize);
+    }
+
+    fn take_buffers(&mut self, spare: &mut dyn Any) {
+        if let Some(spare) = spare.downcast_mut::<Self>() {
+            std::mem::swap(&mut self.delay_buffer, &mut spare.delay_buffer);
+            // The next block lays it out and clears the detector.
+            self.channels = 0;
+        }
     }
 
     fn process(&mut self, buffer: &mut [f32], channels: u16) {

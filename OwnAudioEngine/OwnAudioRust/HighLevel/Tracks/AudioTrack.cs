@@ -421,13 +421,14 @@ public sealed class AudioTrack : IDisposable
             if (value < 0 || value > ushort.MaxValue)
                 throw new ArgumentOutOfRangeException(nameof(value), value, "Source channel count is out of range.");
 
+            if (!_disposed)
+            {
+                int code = OwnAudioNative.ownaudio_v1_track_set_source_channels(
+                    _handle.DangerousGetHandle(),
+                    (ushort)value);
+                ErrorCodeMapper.ThrowIfError(code, nameof(SourceChannels));
+            }
             _sourceChannels = value;
-            if (_disposed) { return; }
-
-            int code = OwnAudioNative.ownaudio_v1_track_set_source_channels(
-                _handle.DangerousGetHandle(),
-                (ushort)value);
-            ErrorCodeMapper.ThrowIfError(code, nameof(SourceChannels));
         }
     }
 

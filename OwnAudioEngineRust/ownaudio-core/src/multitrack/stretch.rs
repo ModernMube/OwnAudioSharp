@@ -82,8 +82,8 @@ impl TrackStretch {
     ///
     /// Everything gets its final size **here**, on the control thread that builds the track, so
     /// [`TrackStretch::fill`] has nothing to allocate. A narrower source only re-lays the same
-    /// buffers; a wider one than `channels` still grows them, once. With `channels` at 0 the
-    /// stage stays empty until the first `fill`.
+    /// buffers, for a wider one the track gets a new stage. With `channels` at 0 it stays empty
+    /// until the first `fill`.
     ///
     /// `track_id` only picks the phase slot the stage settles into (see `scatter_slot`); the
     /// mixer hands out consecutive ids, which spreads neighbouring tracks across every slot.
@@ -123,9 +123,10 @@ impl TrackStretch {
         self.eof_flushed = false;
     }
 
-    /// Builds the processor, or re-lays the one we have for another width, applying the mandatory settings that
-    /// match the managed wrapper (quick-seek off, anti-alias filter on). Returns `false` when
-    /// the sample rate or channel count is rejected, in which case the caller passes through.
+    /// Builds the processor, or re-lays the one we have for another width, applying the
+    /// mandatory settings that match the managed wrapper (quick-seek off, anti-alias filter on).
+    /// Returns `false` when the sample rate or channel count is rejected, in which case the
+    /// caller passes through.
     fn ensure_configured(&mut self, channels: u16) -> bool {
         if self.processor.is_some() && self.channels == channels {
             return true;
