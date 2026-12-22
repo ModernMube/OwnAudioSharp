@@ -3,6 +3,37 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## 4.0.15-preview.3 — 2026-12-22
+
+Effects that look ahead delay their track, and the mixer holds the others back to match. Several of the
+fixes below are about the two not agreeing, which was heard as tracks drifting a few milliseconds apart.
+
+### Changed
+
+- **Less CPU and memory.** The decoder threads rest while they have nothing to do; with 32 files open they
+  took a third of a core, playing or not. Summing the tracks is faster, and a mixer takes 2.4 MB less.
+- Setting `AudioTrack.SourceChannels` goes through the engine's command queue now and throws when that is
+  full, like the other structural changes. `MultiTrackSession.AddTrack` takes the track off again then.
+
+### Fixed
+
+- **SmartMaster: all eight parametric EQ bands work.** Only the first one reached the native effect.
+- **Switching an effect off no longer pulls its track ahead of the others.** The limiter, AutoGain and
+  SmartMaster came 5 ms early while bypassed, PitchShift 91 ms.
+- **The other tracks follow when an effect's delay changes later**: the look-ahead of a limiter, or the
+  crossover of a SmartMaster, which left its track 5 ms late.
+- **PitchShift stays in time and has no holes.** The shifted sound came up to 40 ms early and ran dry now
+  and then. Going from a shift down to a shift up left a silence of up to 22 ms. Switching it off fades,
+  and switching it on again no longer plays what was left in it.
+- **AutoGain delays every channel of a surround track**, not just the first two. The level still follows
+  the front pair alone.
+- **No memory is allocated on the audio thread by live changes**: a pitch change, a source of another
+  width, a 5.1 file on a stereo output, or an effect's first block. Each of them could cause a dropout.
+- **A start offset is always kept.** Now and then a delayed track started without its silence, or a block
+  of it was heard ahead of it.
+- **Changing the channels the master stage runs on** no longer lets the master effects onto the direct
+  outs for a block.
+
 ## 4.0.15-preview.2 — 2026-12-19
 
 ### Fixed
