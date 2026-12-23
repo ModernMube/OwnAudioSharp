@@ -37,9 +37,28 @@ namespace OwnaudioNET.Features.OwnChordDetect.Analysis
         private const float MaximumIntervalRatio = 1.25f;
 
         /// <summary>
+        /// How much more an onset counts when its pitch class hasn't been heard for a while. In
+        /// even eighths the beat and the "and" are equally loud, but new harmony comes in on
+        /// the beat.
+        /// </summary>
+        private const float NewPitchEmphasis = 2.5f;
+
+        /// <summary>
+        /// How much more a low note counts than one above the staff. The left hand plays the beat,
+        /// the right hand fills in.
+        /// </summary>
+        private const float LowNoteEmphasis = 2f;
+
+        /// <summary>
+        /// How long a pitch class has to be gone to be new again, in beats.
+        /// </summary>
+        private const float NewPitchBeats = 1.5f;
+
+        /// <summary>
         /// Beat times in seconds, ascending. The first one sits at or before zero and the last one
         /// at least a period past the end, so a window grid built on them covers the whole song.
-        /// Too little material to track falls back to a plain grid from zero.
+        /// Too little material to track falls back to a plain grid from zero. The notes have to be
+        /// in order of their start.
         /// </summary>
         internal static List<float> Track(List<Note> notes, float period, float duration)
         {
@@ -72,20 +91,27 @@ namespace OwnaudioNET.Features.OwnChordDetect.Analysis
 
         /// <summary>
         /// Onset strength per frame: every note adds amplitude times its length, capped at one
-        /// beat, so held chord tones outweigh ornaments. Scaled to unit standard deviation, null
-        /// when there is nothing to track.
+        /// beat, so held chord tones outweigh ornaments. New pitch classes count for more. Scaled
+        /// to unit standard deviation, null when there is nothing to track.
         /// </summary>
         private static float[]? _onsetEnvelope(List<Note> notes, float period, int frameCount)
         {
             var impulses = new float[frameCount];
+            Span<float> heardUntil = stackalloc float[12];
+            heardUntil.Fill(float.NegativeInfinity);
 
             foreach (var note in notes)
             {
+                ref float lastHeard = ref heardUntil[note.Pitch % 12];
+                bool isNew = note.StartTime - lastHeard > period * NewPitchBeats;
+                lastHeard = Math.Max(lastHeard, note.EndTime);
+
                 int frame = (int)Math.Round(note.StartTime / FrameSeconds);
                 if (frame < 0 || frame >= frameCount) continue;
 
                 float length = Math.Min(Math.Max(note.EndTime - note.StartTime, 0f), period);
-                impulses[frame] += note.Amplitude * length;
+                impulses[frame] += note.Amplitude * length * (isNew ? NewPitchEmphasis : 1f)
+                    * (1f + LowNoteEmphasis * Math.Clamp((72 - note.Pitch) / 24f, 0f, 1f));
             }
 
             int radius = (int)Math.Ceiling(OnsetSpreadFrames * 3f);

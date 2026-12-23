@@ -8,8 +8,7 @@ using System.Numerics;
 namespace OwnaudioNET.Features.OwnChordDetect.Detectors
 {
     /// <summary>
-    /// Key-aware analysis: detecting the key, holding on to it, and the scale mask the scoring
-    /// uses to favour diatonic chords.
+    /// Key-aware analysis: detecting the key and holding on to it.
     /// </summary>
     public partial class ChordDetector
     {
@@ -67,6 +66,14 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
         }
 
         /// <summary>
+        /// Second opinion on the key of a stretch, from the chords found in it.
+        /// </summary>
+        internal MusicalKey DetectKeyFromChords(List<Note> notes, float start, float end, IReadOnlyList<(int[] tones, float duration)> chords)
+        {
+            return _keyDetector.DetectKeyFromChords(notes, start, end, chords);
+        }
+
+        /// <summary>
         /// Realtime call: detect, push into the history, then report whichever chord shows up most.
         /// </summary>
         /// <returns>The winner and how much of the history it holds, 0..1.</returns>
@@ -117,7 +124,7 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
 
             Span<ScoredChord> top = topN <= 32
                 ? stackalloc ScoredChord[topN]
-                : new ScoredChord[topN];
+                : new ScoredChord[Math.Min(topN, _templateEntries.Length)];
 
             int count = _rankChords(chromagram, ComputeBassPitchClass(notes), top);
 
@@ -135,62 +142,6 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
         {
             var (chord, confidence, _, _) = DetectChordAdvancedBase(chromagram);
             return (chord, confidence);
-        }
-
-        /// <summary>
-        /// 12 bit mask of the key's scale, all ones without a key so the diatonic bonus goes flat.
-        /// Minor keys take natural and harmonic minor together: the raised leading tone belongs to
-        /// the key, so the major dominant (E and E7 in A minor) and the diminished seventh on the
-        /// leading tone count as in-key instead of losing the tie-break to the minor v.
-        /// </summary>
-        private static int _buildScaleMask(MusicalKey? key)
-        {
-            if (key == null) return 0xFFF;
-
-            string tonicName = key.IsMajor ? key.KeyName : key.KeyName.TrimEnd('m');
-            int tonic = _pitchClassOf(tonicName);
-            if (tonic < 0) return 0xFFF;
-
-            ReadOnlySpan<int> intervals = key.IsMajor
-                ? stackalloc int[] { 0, 2, 4, 5, 7, 9, 11 }
-                : stackalloc int[] { 0, 2, 3, 5, 7, 8, 10, 11 };
-
-            int mask = 0;
-            foreach (int interval in intervals)
-                mask |= 1 << ((tonic + interval) % 12);
-
-            return mask;
-        }
-
-        /// <summary>
-        /// Pitch class of a note name like "C", "F#" or "Cb", -1 when it isn't one. Parsed rather
-        /// than looked up in the key's spelling table, which has no entry for Cb.
-        /// </summary>
-        private static int _pitchClassOf(string noteName)
-        {
-            if (string.IsNullOrEmpty(noteName)) return -1;
-
-            int pitchClass = noteName[0] switch
-            {
-                'C' => 0,
-                'D' => 2,
-                'E' => 4,
-                'F' => 5,
-                'G' => 7,
-                'A' => 9,
-                'B' => 11,
-                _ => -1
-            };
-            if (pitchClass < 0) return -1;
-
-            for (int i = 1; i < noteName.Length; i++)
-            {
-                if (noteName[i] == '#') pitchClass++;
-                else if (noteName[i] == 'b') pitchClass--;
-                else return -1;
-            }
-
-            return (pitchClass % 12 + 12) % 12;
         }
 
         /// <summary>

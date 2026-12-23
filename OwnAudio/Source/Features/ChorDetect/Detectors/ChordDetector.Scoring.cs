@@ -82,26 +82,8 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
         public float[] ComputeChromagram(List<Note> notes, float windowStart = -1f, float windowEnd = -1f)
         {
             var chroma = new float[12];
-
-            foreach (var note in notes)
-            {
-                chroma[note.Pitch % 12] += note.Amplitude
-                    * _effectiveDuration(note, windowStart, windowEnd)
-                    * _registerWeight(note.Pitch);
-            }
-
-            float max = 0f;
-            for (int i = 0; i < 12; i++)
-            {
-                if (chroma[i] > max) max = chroma[i];
-            }
-
-            if (max > 0f)
-            {
-                float inverseMax = 1f / max;
-                for (int i = 0; i < 12; i++)
-                    chroma[i] = _compress(chroma[i] * inverseMax);
-            }
+            AddEnergy(notes, windowStart, windowEnd, chroma);
+            _compressAll(chroma);
 
             float sum = 0f;
             for (int i = 0; i < 12; i++)
@@ -115,6 +97,93 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
             }
 
             return chroma;
+        }
+
+        /// <summary>
+        /// The raw energies of a window on top of what is in there already, before any compression.
+        /// </summary>
+        internal static void AddEnergy(List<Note> notes, float windowStart, float windowEnd, Span<float> energy)
+        {
+            foreach (var note in notes)
+            {
+                energy[note.Pitch % 12] += note.Amplitude
+                    * _effectiveDuration(note, windowStart, windowEnd)
+                    * _registerWeight(note.Pitch);
+            }
+        }
+
+        /// <summary>
+        /// Log compression against the loudest bin, which ends up at 1.
+        /// </summary>
+        private static void _compressAll(Span<float> chroma)
+        {
+            float max = 0f;
+            for (int i = 0; i < 12; i++)
+                max = Math.Max(max, chroma[i]);
+
+            if (max <= 0f) return;
+
+            float inverseMax = 1f / max;
+            for (int i = 0; i < 12; i++)
+                chroma[i] = _compress(chroma[i] * inverseMax);
+        }
+
+        /// <summary>
+        /// Every template against pooled raw energies: cosine less the parsimony and missing-tone
+        /// penalties. entryBass is the bass note the chord starts on, it counts in full even if it is
+        /// gone after a beat. The bonuses are up to the caller. False when a single pitch class is all
+        /// there is, that names no chord.
+        /// </summary>
+        internal bool ScoreChords(ReadOnlySpan<float> energy, int entryBass, Span<float> scores)
+        {
+            Span<float> chroma = stackalloc float[12];
+            energy.CopyTo(chroma);
+            _compressAll(chroma);
+            if (entryBass >= 0) chroma[entryBass] = Math.Max(chroma[entryBass], EntryBassLevel);
+
+            float magnitudeSquared = 0f;
+            int sounding = 0;
+            for (int pc = 0; pc < 12; pc++)
+            {
+                magnitudeSquared += chroma[pc] * chroma[pc];
+                if (chroma[pc] >= _missingToneThresholdRatio) sounding++;
+            }
+
+            if (sounding < 2) return false;
+
+            float inverseMagnitude = (float)(1.0 / Math.Sqrt(magnitudeSquared));
+            for (int e = 0; e < _templateEntries.Length; e++)
+            {
+                ref readonly TemplateEntry entry = ref _templateEntries[e];
+                scores[e] = _match(entry, chroma, 1f, out float missing) * inverseMagnitude * entry.InverseMagnitude
+                    - entry.ComplexityPenalty
+                    - MissingTonePenaltyWeight * missing;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Dot product of chroma and template, and what the silent chord tones cost.
+        /// </summary>
+        private static float _match(in TemplateEntry entry, ReadOnlySpan<float> chroma, float loudest, out float missing)
+        {
+            float[] vector = entry.Vector;
+            float[] missingWeights = entry.MissingWeights;
+            float dot = 0f;
+            missing = 0f;
+
+            for (int pc = 0; pc < 12; pc++)
+            {
+                if (vector[pc] <= 0f) continue;
+
+                dot += chroma[pc] * vector[pc];
+
+                float expected = entry.ExpectedLevels[pc] * loudest;
+                if (chroma[pc] < expected) missing += missingWeights[pc] * (1f - chroma[pc] / expected);
+            }
+
+            return dot;
         }
 
         /// <summary>
@@ -150,7 +219,7 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
         /// (usually stack allocated) — no allocations, no LINQ, insertion sort on the way in.
         /// <para>
         /// Score is cosine minus the parsimony penalty, minus the missing-tone penalty, plus the
-        /// diatonic and bass-root bonuses. The raw cosine travels along untouched so callers can
+        /// key and bass-root bonuses. The raw cosine travels along untouched so callers can
         /// report honest confidence.
         /// </para>
         /// </summary>
@@ -169,7 +238,6 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
             if (chromaMagnitudeSquared <= 0f) return 0;
 
             float inverseChromaMagnitude = (float)(1.0 / Math.Sqrt(chromaMagnitudeSquared));
-            float missingThreshold = chromaMax * _missingToneThresholdRatio;
 
             int capacity = top.Length;
             int filled = 0;
@@ -178,29 +246,15 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
             for (int e = 0; e < entries.Length; e++)
             {
                 ref readonly TemplateEntry entry = ref entries[e];
-                float[] vector = entry.Vector;
-
-                float dot = 0f;
-                float missingWeight = 0f;
-                for (int pc = 0; pc < 12; pc++)
-                {
-                    float templateWeight = vector[pc];
-                    float chromaValue = chromagram[pc];
-
-                    dot += chromaValue * templateWeight;
-
-                    if (templateWeight > 0f && chromaValue < missingThreshold)
-                        missingWeight += templateWeight;
-                }
-
+                float dot = _match(entry, chromagram, chromaMax, out float missingWeight);
                 float cosine = dot * inverseChromaMagnitude * entry.InverseMagnitude;
                 if (cosine <= 0f) continue;
 
                 float score = cosine
                     - entry.ComplexityPenalty
-                    - MissingTonePenaltyWeight * missingWeight * entry.InverseWeightSum;
-                if (entry.IsDiatonic) score += DiatonicBonus;
-                if (bassPitchClass >= 0 && entry.Root == bassPitchClass) score += BassRootBonus;
+                    - MissingTonePenaltyWeight * missingWeight
+                    + entry.KeyBonus;
+                if (bassPitchClass >= 0 && entry.Root == bassPitchClass) score += BassRootBonus + BassEntryBonus;
 
                 if (filled == capacity && score <= top[capacity - 1].Score) continue;
 

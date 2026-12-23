@@ -3,6 +3,29 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## Unreleased
+
+### Added
+
+- **Chord detection knows more chords**: power chords (`C5`), `7sus4`, `9sus4`, `mMaj7`, `7b9` and `69`.
+- **A held bass note from outside the chord is named**: `F/G`.
+
+### Changed
+
+- **Chord and key names follow the key.** In C it is `Bb` and `Ab`, no longer `A#` and `G#`; `C# major` is
+  `Db major`, `A#m` is `Bbm`. `TimedChord.Notes` starts at the root and is spelled for the chord: C7 is
+  C E G Bb. Check your code if it compares names.
+- **Songs are analysed in whole stretches and not beat by beat.** Broken chords, power chords and a walking bass
+  come out as the chords they are. On our synthetic test songs in 14 styles, root and quality are right 95% of
+  the time (was 64%), the root 97% (was 75%). Jazz with a walking bass went from 15% to 82%.
+- Chords that make sense in the key get a small preference, borrowed chords and secondary dominants included. A
+  chord from outside the key that is clearly played stays.
+- The key is decided with the help of the chords, so a major key is mixed up with its relative minor less often.
+
+### Fixed
+
+- C E Bb is `C7`. Without the fifth it could come out as `C7b5` or `C7#5`.
+
 ## 4.0.15-preview.5 — 2026-12-23
 
 ### Added

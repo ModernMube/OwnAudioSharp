@@ -5,202 +5,383 @@ using OwnaudioNET.Features.OwnChordDetect.Detectors;
 namespace OwnaudioNET.Features.OwnChordDetect.Analysis
 {
     /// <summary>
-    /// One slice of the lattice: a time span plus its ranked guesses. Empty candidates means
-    /// the window can only end up as no-chord.
+    /// The smallest stretch a chord can start or end on, a beat when we have a tempo.
     /// </summary>
-    internal readonly struct ChordWindow
+    internal sealed class HarmonyCell
     {
-        /// <summary>
-        /// Window start, seconds.
-        /// </summary>
         internal readonly float StartTime;
-
-        /// <summary>
-        /// Window end, seconds.
-        /// </summary>
         internal readonly float EndTime;
 
         /// <summary>
-        /// Best first.
+        /// Energy per pitch class, not compressed yet so cells can be added up.
         /// </summary>
-        internal readonly ChordCandidate[] Candidates;
+        internal readonly float[] Energy;
 
         /// <summary>
-        /// Straight assignment.
+        /// How long each pitch class holds the bottom.
         /// </summary>
-        internal ChordWindow(float startTime, float endTime, ChordCandidate[] candidates)
+        internal readonly float[] Bass;
+
+        /// <summary>
+        /// Lowest note to be taken seriously, -1 in silence. For the chord that starts here.
+        /// </summary>
+        internal readonly int EntryBass;
+
+        /// <summary>
+        /// Key bonus of every chord in the key that holds here.
+        /// </summary>
+        internal readonly float[] KeyBonus;
+
+        internal HarmonyCell(float startTime, float endTime, float[] energy, float[] bass, int entryBass, float[] keyBonus)
         {
             StartTime = startTime;
             EndTime = endTime;
-            Candidates = candidates;
+            Energy = energy;
+            Bass = bass;
+            EntryBass = entryBass;
+            KeyBonus = keyBonus;
         }
     }
 
     /// <summary>
-    /// Picks the best chord path across the windows with Viterbi — the usual temporal smoothing
-    /// of chord estimation systems (Sheh &amp; Ellis 2003, Bello &amp; Pickens 2005).
-    /// <para>
-    /// Windows don't vote on their own: staying put is free, changing costs, and the cost grows
-    /// with circle-of-fifths distance. A real chord change keeps its advantage over many windows
-    /// and still wins, single window flicker doesn't. A no-chord state soaks up the windows where
-    /// nothing convincing happens.
-    /// </para>
+    /// A run of cells under one chord. Chord is a template index.
+    /// </summary>
+    internal readonly record struct DecodedChord(int FirstCell, int LastCell, int Chord);
+
+    /// <summary>
+    /// Finds the chords and where they change in one go. It tries every stretch of cells as one
+    /// chord and scores it on all the notes in there together, the way a listener does: a picked
+    /// chord is complete after a bar and not after a beat, the root of a Dm7 may only be in the
+    /// bass on the one, and a melody note passing by is small against four beats of harmony.
+    /// Dynamic programming picks the best chain, every change costs a bit.
     /// </summary>
     internal sealed class ChordProgressionDecoder
     {
         /// <summary>
-        /// Flat cost of switching chords. Sized above what an extension relabel (F to Fadd9)
-        /// can gain on a transition window, so root-preserving flicker dies too.
+        /// Longest stretch scored as a whole, in cells. A chord can go on after that for free.
         /// </summary>
-        private const float ChordChangePenalty = 0.10f;
+        private const int LongestStretch = 8;
 
         /// <summary>
-        /// Multiplied by the 0-6 fifths distance between the two roots. Progressions mostly
-        /// move between close harmonies.
+        /// Price of a chord change, in cells of score.
         /// </summary>
-        private const float FifthsDistanceWeight = 0.008f;
+        private const float ChordChangePenalty = 0.08f;
 
         /// <summary>
-        /// Cost of stepping in or out of no-chord. Deliberately cheaper than a chord-to-chord
-        /// jump, silence boundaries shouldn't be expensive.
+        /// Extra per level of <see cref="_rootMotion"/>.
         /// </summary>
-        private const float NoChordTransitionPenalty = 0.05f;
+        private const float RootMotionWeight = 0.03f;
 
         /// <summary>
-        /// Marks the no-chord pick in the decoded path.
+        /// How unusual a root moving up by 0-11 semitones is. Fifths and fourths carry most
+        /// progressions (V-I, ii-V), steps and thirds are everyday (IV-V, I-vi, I-iii),
+        /// semitones less so, a tritone hardly ever.
         /// </summary>
-        internal const int NoChordState = -1;
-
-        private readonly float _noChordEmission;
+        private static readonly int[] _rootMotion = { 1, 2, 1, 1, 1, 0, 3, 0, 1, 1, 1, 2 };
 
         /// <summary>
-        /// noChordEmission is what a candidate has to beat to be worth picking — pass the
-        /// caller's confidence threshold and it behaves like the old per-window cutoff.
+        /// Extra for a chord that only leaves something out of the one before it, Cmaj7 to Em or
+        /// Dm7 to F. Mostly that isn't a change, the root just stopped sounding.
         /// </summary>
-        internal ChordProgressionDecoder(float noChordEmission)
+        private const float SubsetPenalty = 0.15f;
+
+        /// <summary>
+        /// For every beat with a note at the bottom that isn't in the chord. Enough to tell a C from
+        /// the Am after it when both are picked note by note, little enough for a bass to walk.
+        /// </summary>
+        private const float ForeignBassPenalty = 0.09f;
+
+        /// <summary>
+        /// For the share of a beat's notes that isn't in the chord. Four beats added up can hide
+        /// one that belongs to the next chord already, a beat on its own can't.
+        /// </summary>
+        private const float ForeignNotePenalty = 0.3f;
+
+        /// <summary>
+        /// Into or out of no-chord. In and out together cost as much as a change, or the decoder
+        /// would slip through a beat of no-chord to save on it.
+        /// </summary>
+        private const float NoChordTransitionPenalty = ChordChangePenalty * 0.5f;
+
+        /// <summary>
+        /// What a chord scores on an empty cell. Just under the no-chord threshold, so a chord
+        /// holds through one beat of rest but not through two.
+        /// </summary>
+        private const float RestShortfall = NoChordTransitionPenalty * 4f / 3f;
+
+        private readonly ChordDetector _detector;
+        private readonly float _noChordScore;
+        private readonly float _cellLength;
+        private readonly float _minimumDuration;
+        private readonly int[] _toneMasks;
+
+        /// <summary>
+        /// The same without ninths and beyond. Those are passing notes more often than not, and the
+        /// chord that has them shouldn't win on that.
+        /// </summary>
+        private readonly int[] _coreMasks;
+
+        private readonly float[][] _changeCosts;
+
+        /// <summary>
+        /// noChordScore is what a chord has to beat, minimumDuration the shortest one in seconds.
+        /// </summary>
+        internal ChordProgressionDecoder(ChordDetector detector, float noChordScore, float cellLength, float minimumDuration)
         {
-            _noChordEmission = noChordEmission;
+            _detector = detector;
+            _noChordScore = noChordScore;
+            _cellLength = cellLength;
+            _minimumDuration = minimumDuration;
+            _toneMasks = new int[detector.TemplateCount];
+            _coreMasks = new int[detector.TemplateCount];
+            _buildMasks();
+            _changeCosts = _buildChangeCosts();
         }
 
         /// <summary>
-        /// Viterbi over the lattice.
+        /// The chords in order, stretches without one left out.
         /// </summary>
-        /// <returns>Per window: the chosen candidate index, or NoChordState.</returns>
-        internal int[] Decode(IReadOnlyList<ChordWindow> windows)
+        internal List<DecodedChord> Decode(IReadOnlyList<HarmonyCell> cells)
         {
-            int windowCount = windows.Count;
-            var selection = new int[windowCount];
+            int chordCount = _detector.TemplateCount;
+            int noChord = chordCount;
+            int cellCount = cells.Count;
 
-            if (windowCount == 0) return selection;
+            //score[t][c] is the best chain over the first t cells that ends in chord c
+            var score = new float[cellCount + 1][];
+            var cameFrom = new (int cell, int chord)[cellCount + 1][];
 
-            var scores = new float[windowCount][];
-            var backpointers = new int[windowCount][];
-
-            int firstStates = _stateCount(windows[0]);
-            scores[0] = new float[firstStates];
-            backpointers[0] = new int[firstStates];
-
-            for (int s = 0; s < firstStates; s++)
+            for (int t = 0; t <= cellCount; t++)
             {
-                scores[0][s] = _emission(windows[0], s);
-                backpointers[0][s] = 0;
+                score[t] = new float[chordCount + 1];
+                Array.Fill(score[t], t == 0 ? 0f : float.NegativeInfinity);
+                cameFrom[t] = new (int, int)[chordCount + 1];
             }
 
-            for (int t = 1; t < windowCount; t++)
+            var entry = new float[chordCount + 1];
+            var entryChord = new int[chordCount + 1];
+            var fit = new float[chordCount];
+            var bonus = new float[chordCount];
+            var energy = new float[12];
+            var bass = new float[12];
+
+            for (int start = 0; start < cellCount; start++)
             {
-                int stateCount = _stateCount(windows[t]);
-                int previousCount = scores[t - 1].Length;
+                _enter(score[start], entry, entryChord, start == 0);
 
-                scores[t] = new float[stateCount];
-                backpointers[t] = new int[stateCount];
-
-                for (int s = 0; s < stateCount; s++)
+                //No-chord explains none of the notes, so it pays too. Half, or a chromatic run turns into a chord
+                float noChordScore = _noChordScore - (_isHarmony(cells[start].Energy) ? ForeignNotePenalty * 0.5f : 0f);
+                float rest = entry[noChord] + _weight(cells[start]) * noChordScore;
+                if (rest > score[start + 1][noChord])
                 {
-                    float best = float.MinValue;
-                    int bestPrevious = 0;
+                    score[start + 1][noChord] = rest;
+                    cameFrom[start + 1][noChord] = (start, entryChord[noChord]);
+                }
 
-                    for (int p = 0; p < previousCount; p++)
+                Array.Clear(energy);
+                Array.Clear(bass);
+                Array.Clear(bonus);
+                float sounding = 0f;
+                float resting = 0f;
+                int entryBass = cells[start].EntryBass;
+
+                for (int end = start + 1; end <= Math.Min(cellCount, start + LongestStretch); end++)
+                {
+                    var cell = cells[end - 1];
+                    float weight = _weight(cell);
+                    bool silent = cell.EntryBass < 0;
+
+                    if (silent) resting += weight;
+                    else sounding += weight;
+
+                    for (int pc = 0; pc < 12; pc++)
                     {
-                        float candidateScore = scores[t - 1][p]
-                            - _transitionPenalty(windows[t - 1], p, windows[t], s);
-
-                        if (candidateScore > best)
-                        {
-                            best = candidateScore;
-                            bestPrevious = p;
-                        }
+                        energy[pc] += cell.Energy[pc];
+                        bass[pc] += cell.Bass[pc];
+                    }
+                    for (int c = 0; c < chordCount && !silent; c++)
+                    {
+                        bonus[c] += weight * cell.KeyBonus[c];
+                        if ((_toneMasks[c] & (1 << cell.EntryBass)) == 0) bonus[c] -= weight * ForeignBassPenalty;
+                        bonus[c] -= weight * ForeignNotePenalty * _outside(cell.Energy, _coreMasks[c]);
                     }
 
-                    scores[t][s] = best + _emission(windows[t], s);
-                    backpointers[t][s] = bestPrevious;
+                    //Too short to be a chord of its own
+                    if (cell.EndTime - cells[start].StartTime < _minimumDuration - 0.001f) continue;
+
+                    bool named = _detector.ScoreChords(energy, entryBass, fit);
+                    float bassTotal = 0f;
+                    foreach (float value in bass)
+                        bassTotal += value;
+                    float bassScale = bassTotal > 0f ? ChordDetector.BassRootBonus / bassTotal : 0f;
+
+                    for (int c = 0; c < chordCount; c++)
+                    {
+                        int root = _detector.RootAt(c);
+                        float perCell = named
+                            ? fit[c] + bass[root] * bassScale + (root == entryBass ? ChordDetector.BassEntryBonus : 0f)
+                            : _noChordScore - RestShortfall;
+
+                        float total = entry[c] + sounding * perCell + resting * (_noChordScore - RestShortfall) + bonus[c];
+                        if (total <= score[end][c]) continue;
+
+                        score[end][c] = total;
+                        cameFrom[end][c] = (start, entryChord[c]);
+                    }
                 }
             }
 
-            int lastCount = scores[windowCount - 1].Length;
-            int state = 0;
-            float bestFinal = float.MinValue;
+            return _readBack(score[cellCount], cameFrom, noChord);
+        }
 
-            for (int s = 0; s < lastCount; s++)
+        private static float _outside(float[] energy, int toneMask)
+        {
+            float outside = 0f;
+            float total = 0f;
+
+            for (int pc = 0; pc < 12; pc++)
             {
-                if (scores[windowCount - 1][s] > bestFinal)
+                total += energy[pc];
+                if ((toneMask & (1 << pc)) == 0) outside += energy[pc];
+            }
+
+            return total > 0f ? outside / total : 0f;
+        }
+
+        /// <summary>
+        /// More than one pitch class in there, leaving out what is barely audible.
+        /// </summary>
+        private static bool _isHarmony(float[] energy)
+        {
+            float loudest = 0f;
+            foreach (float value in energy)
+                loudest = Math.Max(loudest, value);
+
+            int sounding = 0;
+            foreach (float value in energy)
+            {
+                if (value > loudest * ChordDetector.MissingToneThresholdRatio) sounding++;
+            }
+
+            return sounding > 1;
+        }
+
+        private float _weight(HarmonyCell cell)
+        {
+            return (cell.EndTime - cell.StartTime) / _cellLength;
+        }
+
+        /// <summary>
+        /// Best way into every chord from what came before: going on with the same one is free,
+        /// a change is paid for.
+        /// </summary>
+        private void _enter(float[] previous, float[] entry, int[] entryChord, bool isStart)
+        {
+            int noChord = previous.Length - 1;
+
+            if (isStart)
+            {
+                Array.Clear(entry);
+                Array.Fill(entryChord, -1);
+                return;
+            }
+
+            entry[noChord] = previous[noChord];
+            entryChord[noChord] = noChord;
+
+            for (int to = 0; to < noChord; to++)
+            {
+                float best = previous[noChord] - NoChordTransitionPenalty;
+                int bestFrom = noChord;
+                var costs = _changeCosts[to];
+
+                for (int from = 0; from < noChord; from++)
                 {
-                    bestFinal = scores[windowCount - 1][s];
-                    state = s;
+                    float value = previous[from] - costs[from];
+                    if (value <= best) continue;
+
+                    best = value;
+                    bestFrom = from;
+                }
+
+                entry[to] = best;
+                entryChord[to] = bestFrom;
+
+                if (previous[to] - NoChordTransitionPenalty > entry[noChord])
+                {
+                    entry[noChord] = previous[to] - NoChordTransitionPenalty;
+                    entryChord[noChord] = to;
+                }
+            }
+        }
+
+        private void _buildMasks()
+        {
+            for (int c = 0; c < _toneMasks.Length; c++)
+            {
+                var tones = _detector.TonesAt(c);
+                for (int i = 0; i < tones.Length; i++)
+                {
+                    int interval = (tones[i] - tones[0] + 12) % 12;
+
+                    _toneMasks[c] |= 1 << tones[i];
+                    if (i < 3 || interval >= 9) _coreMasks[c] |= 1 << tones[i];
+                }
+            }
+        }
+
+        /// <summary>
+        /// Price of every change, by target and then source.
+        /// </summary>
+        private float[][] _buildChangeCosts()
+        {
+            int count = _toneMasks.Length;
+            var costs = new float[count][];
+            for (int to = 0; to < count; to++)
+            {
+                costs[to] = new float[count];
+                for (int from = 0; from < count; from++)
+                {
+                    if (from == to) continue;
+
+                    int motion = (_detector.RootAt(to) - _detector.RootAt(from) + 12) % 12;
+                    costs[to][from] = ChordChangePenalty + RootMotionWeight * _rootMotion[motion];
+                    if ((_toneMasks[to] & ~_toneMasks[from]) == 0) costs[to][from] += SubsetPenalty;
                 }
             }
 
-            for (int t = windowCount - 1; t >= 0; t--)
+            return costs;
+        }
+
+        private static List<DecodedChord> _readBack(float[] final, (int cell, int chord)[][] cameFrom, int noChord)
+        {
+            int chord = 0;
+            for (int c = 1; c < final.Length; c++)
             {
-                selection[t] = state < windows[t].Candidates.Length ? state : NoChordState;
-                state = backpointers[t][state];
+                if (final[c] > final[chord]) chord = c;
             }
 
-            return selection;
-        }
+            var chords = new List<DecodedChord>();
+            int end = cameFrom.Length - 1;
 
-        private static int _stateCount(in ChordWindow window)
-        {
-            return window.Candidates.Length + 1;
-        }
+            while (end > 0)
+            {
+                var (start, previous) = cameFrom[end][chord];
 
-        private float _emission(in ChordWindow window, int state)
-        {
-            return state < window.Candidates.Length
-                ? window.Candidates[state].Score
-                : _noChordEmission;
-        }
+                if (chord != noChord)
+                {
+                    if (chords.Count > 0 && chords[^1].Chord == chord && chords[^1].FirstCell == end)
+                        chords[^1] = new DecodedChord(start, chords[^1].LastCell, chord);
+                    else
+                        chords.Add(new DecodedChord(start, end - 1, chord));
+                }
 
-        /// <summary>
-        /// Same chord (or no-chord to no-chord) is free, chord to chord costs the base penalty
-        /// plus fifths distance, crossing the no-chord boundary costs less.
-        /// </summary>
-        private static float _transitionPenalty(
-            in ChordWindow previous, int previousState,
-            in ChordWindow current, int currentState)
-        {
-            bool previousIsChord = previousState < previous.Candidates.Length;
-            bool currentIsChord = currentState < current.Candidates.Length;
+                end = start;
+                chord = previous;
+            }
 
-            if (!previousIsChord && !currentIsChord) return 0f;
-            if (previousIsChord != currentIsChord) return NoChordTransitionPenalty;
-
-            ref readonly ChordCandidate from = ref previous.Candidates[previousState];
-            ref readonly ChordCandidate to = ref current.Candidates[currentState];
-
-            if (string.Equals(from.Name, to.Name, StringComparison.Ordinal)) return 0f;
-
-            return ChordChangePenalty + FifthsDistanceWeight * _fifthsDistance(from.RootPitchClass, to.RootPitchClass);
-        }
-
-        /// <summary>
-        /// 0-6 steps around the circle of fifths. C-G or C-F is 1, tritone is 6.
-        /// </summary>
-        private static int _fifthsDistance(int pitchClassA, int pitchClassB)
-        {
-            int positionA = pitchClassA * 7 % 12;
-            int positionB = pitchClassB * 7 % 12;
-            int difference = Math.Abs(positionA - positionB);
-            return Math.Min(difference, 12 - difference);
+            chords.Reverse();
+            return chords;
         }
     }
 }

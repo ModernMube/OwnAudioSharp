@@ -35,6 +35,9 @@ namespace OwnaudioNET.Features.OwnChordDetect.Evaluation
         Minor11,
         Dominant13,
         Minor13,
+        Power,
+        Dominant7Sus4,
+        SixNine,
         Other
     }
 
@@ -114,6 +117,7 @@ namespace OwnaudioNET.Features.OwnChordDetect.Evaluation
             ["min11"] = ChordQuality.Minor11,
             ["13"] = ChordQuality.Dominant13,
             ["min13"] = ChordQuality.Minor13,
+            ["5"] = ChordQuality.Power,
         };
 
         private static readonly Dictionary<string, ChordQuality> _detectorSuffixes = new()
@@ -143,6 +147,12 @@ namespace OwnaudioNET.Features.OwnChordDetect.Evaluation
             ["7b5"] = ChordQuality.Dominant7,
             ["7#5"] = ChordQuality.Dominant7,
             ["7#9"] = ChordQuality.Dominant7,
+            ["7b9"] = ChordQuality.Dominant7,
+            ["5"] = ChordQuality.Power,
+            ["7sus4"] = ChordQuality.Dominant7Sus4,
+            ["9sus4"] = ChordQuality.Dominant7Sus4,
+            ["mMaj7"] = ChordQuality.MinorMajor7,
+            ["69"] = ChordQuality.SixNine,
         };
 
         /// <summary>
@@ -195,8 +205,8 @@ namespace OwnaudioNET.Features.OwnChordDetect.Evaluation
         }
 
         /// <summary>
-        /// Our own naming ("C", "Am7", "Bbmaj7", "F#dim"). An ambiguity label like "C/C7" keeps
-        /// the first alternative only.
+        /// Our own naming ("C", "Am7", "Bbmaj7", "F#dim"). An ambiguity label like "C | C7" keeps
+        /// the first alternative only, a bass after a slash is dropped.
         /// </summary>
         internal static ChordSymbol ParseDetectorName(string name)
         {
@@ -208,8 +218,8 @@ namespace OwnaudioNET.Features.OwnChordDetect.Evaluation
             if (name == "N") return new ChordSymbol(-1, ChordQuality.NoChord);
             if (name == "Unknown") return new ChordSymbol(-1, ChordQuality.Unknown);
 
-            int slash = name.IndexOf('/');
-            if (slash >= 0) name = name.Substring(0, slash);
+            int end = name.IndexOfAny(new[] { '/', ' ' });
+            if (end >= 0) name = name.Substring(0, end);
 
             int rootLength = _rootLength(name);
             if (rootLength == 0) return new ChordSymbol(-1, ChordQuality.Unknown);
@@ -237,7 +247,8 @@ namespace OwnaudioNET.Features.OwnChordDetect.Evaluation
                 {
                     ChordQuality.Major or ChordQuality.Dominant7 or ChordQuality.Major7 or
                     ChordQuality.MajorSixth or ChordQuality.Dominant9 or ChordQuality.Major9 or
-                    ChordQuality.Add9 or ChordQuality.Dominant11 or ChordQuality.Dominant13
+                    ChordQuality.Add9 or ChordQuality.Dominant11 or ChordQuality.Dominant13 or
+                    ChordQuality.SixNine
                         => ComparisonQuality.Major,
 
                     ChordQuality.Minor or ChordQuality.Minor7 or ChordQuality.MinorSixth or
@@ -251,7 +262,7 @@ namespace OwnaudioNET.Features.OwnChordDetect.Evaluation
 
             return Quality switch
             {
-                ChordQuality.Major or ChordQuality.Add9 or ChordQuality.MajorSixth
+                ChordQuality.Major or ChordQuality.Add9 or ChordQuality.MajorSixth or ChordQuality.SixNine
                     => ComparisonQuality.Major,
 
                 ChordQuality.Minor or ChordQuality.MinorAdd9 or ChordQuality.MinorSixth

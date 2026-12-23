@@ -24,8 +24,9 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
         /// </summary>
         public void AddChordTemplate(string chordName, int[] pitchClasses)
         {
-            var copy = (int[])pitchClasses.Clone();
+            var copy = Array.ConvertAll(pitchClasses, pc => pc % 12);
             _customChords[chordName] = copy;
+            _chordTones[chordName] = copy;
             _templates[chordName] = ChordTemplates.CreateTemplate(copy);
             _rebuildEntries();
         }
@@ -40,9 +41,13 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
 
         private void _updateTemplates()
         {
-            _templates = ChordTemplates.CreateAllTemplates(_currentKey, _mode != DetectionMode.Basic);
+            _chordTones = ChordTemplates.CreateAllChords(_currentKey, _mode != DetectionMode.Basic);
 
             foreach (var (chordName, pitchClasses) in _customChords)
+                _chordTones[chordName] = pitchClasses;
+
+            _templates = new Dictionary<string, float[]>(_chordTones.Count);
+            foreach (var (chordName, pitchClasses) in _chordTones)
                 _templates[chordName] = ChordTemplates.CreateTemplate(pitchClasses);
 
             _rebuildEntries();
@@ -50,55 +55,79 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
 
         /// <summary>
         /// Bakes the templates into the matching entries: inverse magnitude, parsimony penalty,
-        /// weight sum and diatonic flag, so the ranking loop has no square roots or allocations left.
+        /// missing-tone weights and the key bonus, so the ranking loop has no square roots or
+        /// allocations left.
         /// </summary>
         private void _rebuildEntries()
         {
-            _scaleMask = _buildScaleMask(_currentKey);
-
+            var keyFit = new KeyFit(_currentKey);
             var entries = new TemplateEntry[_templates.Count];
             int index = 0;
 
             foreach (var (chordName, template) in _templates)
             {
+                var tones = _chordTones[chordName];
                 float magnitudeSquared = 0f;
                 float weightSum = 0f;
                 int toneCount = 0;
-                int activeMask = 0;
-                int root = 0;
-                float rootWeight = 0f;
 
                 for (int pc = 0; pc < 12; pc++)
                 {
                     float value = template[pc];
+                    if (value <= 0f) continue;
+
                     weightSum += value;
-
-                    if (value > 0f)
-                    {
-                        magnitudeSquared += value * value;
-                        toneCount++;
-                        activeMask |= 1 << pc;
-
-                        if (value > rootWeight)
-                        {
-                            rootWeight = value;
-                            root = pc;
-                        }
-                    }
+                    magnitudeSquared += value * value;
+                    toneCount++;
                 }
 
-                float inverseMagnitude = magnitudeSquared > 0f
-                    ? (float)(1.0 / Math.Sqrt(magnitudeSquared))
-                    : 0f;
+                int root = tones[0] % 12;
+                var missingWeights = new float[12];
+                for (int pc = 0; pc < 12; pc++)
+                    missingWeights[pc] = weightSum > 0f ? template[pc] / weightSum : 0f;
+
+                if (_hasThird(template, root))
+                    missingWeights[(root + 7) % 12] *= OmittedFifthFactor;
 
                 entries[index++] = new TemplateEntry(
-                    chordName, template, inverseMagnitude,
-                    _complexityPenalty(toneCount),
-                    weightSum > 0f ? 1f / weightSum : 0f,
-                    (activeMask & ~_scaleMask) == 0, root);
+                    chordName, template, missingWeights, _expectedLevels(tones, root),
+                    magnitudeSquared > 0f ? (float)(1.0 / Math.Sqrt(magnitudeSquared)) : 0f,
+                    _complexityPenalty(toneCount) + (_isColoured(template, root) ? ColourTonePenalty : 0f) + (tones.Length > 2 && !_hasThird(template, root) ? SusPenalty : 0f), keyFit.BonusOf(tones), root);
             }
 
             _templateEntries = entries;
+        }
+
+        /// <summary>
+        /// A sixth or a ninth without a seventh. A melody passing over a plain triad looks just
+        /// like that. The dim7 has its own seventh there.
+        /// </summary>
+        private static bool _isColoured(float[] template, int root)
+        {
+            bool has(int interval) => template[(root + interval) % 12] > 0f;
+
+            return !has(10) && !has(11) && has(7) && _hasThird(template, root) && (has(9) || has(2));
+        }
+
+        /// <summary>
+        /// Root, third and fifth of any kind may be soft, the rest has to be heard properly
+        /// before it gets into the name.
+        /// </summary>
+        private static float[] _expectedLevels(int[] tones, int root)
+        {
+            var levels = new float[12];
+            foreach (int tone in tones)
+            {
+                int interval = (tone - root + 12) % 12;
+                levels[tone] = interval is 0 or 3 or 4 or 7 ? ExpectedToneLevel : ExpectedExtensionLevel;
+            }
+
+            return levels;
+        }
+
+        private static bool _hasThird(float[] template, int root)
+        {
+            return template[(root + 3) % 12] > 0f || template[(root + 4) % 12] > 0f;
         }
 
         /// <summary>

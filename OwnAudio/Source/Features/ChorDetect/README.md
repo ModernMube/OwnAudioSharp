@@ -23,7 +23,14 @@ The first two also accept an `INoteTranscriber` as their second argument, see [b
 - If no tempo can be found (speech, for example) `bpm` is 120. The analysis then uses windows of `intervalSecond` instead of beats. In all other cases `intervalSecond` is ignored.
 - `progress` goes from 0 to 1 over the whole run and is called on your thread. Transcription takes up most of it (5% to 85%).
 
-A chord name can also be `C/E` for an inversion, `N` for silence, or `Unknown` when there are notes but no chord fits well enough.
+Other names you can get:
+
+| Name | |
+| --- | --- |
+| `C/E` | An inversion. |
+| `F/G` | A bass note from outside the chord, held for most of it. |
+| `C5` | A power chord. Next to a C or a Cm it becomes part of that chord. |
+| `N`, `Unknown` | Silence, and notes that fit no chord. Only from `AnalyzeChord` and the realtime detector, a song just has a gap there. |
 
 ## How it works
 
@@ -35,7 +42,7 @@ INoteTranscriber     BasicPitch or MT3
    ▼
 List<Note>           drums are dropped here
    ▼
-SongChordAnalyzer    key, then one chord per window, then merged
+SongChordAnalyzer    key, chords, key again from the chords, chords again
    ▼
 (List<TimedChord>, MusicalKey, int bpm)
 ```
@@ -81,24 +88,45 @@ What a transcriber returns. Defined in [Note.cs](../Extensions/Transcription/Not
 - `TimedChord`: `StartTime`, `EndTime`, `ChordName`, `Confidence` (0–1), `Notes`.
 - `ChordAnalysis`: the result for a single set of notes. On top of name and confidence it has
   an `Explanation`, the `Alternatives`, and the `Chromagram` it was based on.
-- `MusicalKey`: `KeyName`, `IsMajor`, `Sharps`, `Flats`. `PreferredNoteNames` decides
-  between C♯ and D♭.
+- `MusicalKey`: `KeyName`, `IsMajor`, `Sharps`, `Flats`. `PreferredNoteNames` spells
+  the notes of the scale.
 
 ## Internals
 
 ### Key: [KeyDetector](Core/KeyDetector.cs)
 
 Krumhansl–Schmuckler: a 12-bin chromagram, weighted by duration and amplitude, is
-correlated with the 24 major and minor key profiles. The `_keyDefs` table decides
-between sharps and flats.
+correlated with the 24 major and minor key profiles. Keys go by the name with fewer
+accidentals (Db major, Bb minor), F# and Eb minor where it is a tie.
+
+Notes alone mix up a key and its relative minor. So once the chords are there,
+`DetectKeyFromChords` decides again: how well they fit the key, whether there is a V–I into it,
+and whether the song starts and ends on its tonic.
+
+### Chords and the key: [KeyFit](Core/KeyFit.cs)
+
+The key only ever adds a small bonus to a chord, it never rules one out. A clearly played C#m
+in C major stays a C#m.
+
+| Bonus | Chords |
+| --- | --- |
+| `InKeyBonus` | In the scale. In minor the harmonic one counts too, so E7 belongs to A minor. |
+| `FunctionalBonus` | Borrowed from the parallel key (Fm, Ab and Bb in C), secondary dominants (E7 to Am), leading-tone diminished chords (C#dim7 to Dm), tritone substitutes (Db7), the Neapolitan. |
+| none | Everything else. |
+
+### Spelling: [NoteSpelling](Core/NoteSpelling.cs)
+
+Roots are spelled by their place in the key: `Bb` and not `A#` in C, but `C#dim7` before Dm.
+Chord tones are stacked in thirds, so C7 is C E G Bb and A7 is A C# E G. Double accidentals are
+written as the plain note. Without a key roots get sharps.
 
 ### Chord dictionary: [ChordTemplates](Core/ChordTemplates.cs)
 
 Each chord is a 12-element template. The root weighs 1.0, the third 0.85, the fifth 0.65
 and extensions less and less, following Krumhansl and Kessler's probe-tone ratings.
 
-The basic dictionary has major, minor, 7, maj7 and m7. The extended one adds sus, dim, aug,
-6ths, 9ths, 11ths, 13ths, altered and half-diminished chords.
+The basic dictionary has major, minor, 7, maj7, m7 and 5. The extended one adds sus, 7sus4, dim,
+aug, mMaj7, 6ths, 6/9, 9ths, 11ths, 13ths, altered and half-diminished chords.
 
 ### Matching: [ChordDetector](Detectors/ChordDetector.cs)
 
@@ -120,20 +148,18 @@ How a window is scored:
 2. `_rankChords` takes the cosine similarity with every template and then adjusts the
    ranking:
    - chords with four or more tones lose a little, and more the bigger they are, so a
-     plain triad wins a near-tie;
-   - chords with tones that aren't sounding lose more;
-   - a chord whose root is in the bass gains a little, and so does one that fits the key
-     (`DiatonicBonus`). Minor keys count natural and harmonic minor, so E7 belongs to A minor.
+     plain triad wins a near-tie. So do sus chords, and sixths and ninths without a seventh;
+   - tones that are missing or too soft cost more. Leaving out a perfect fifth costs half,
+     players do that all the time;
+   - a chord whose root is in the bass gains a little, and so does one that fits the key.
 
    The confidence you get back is the plain cosine, without these adjustments.
 3. In `Optimized` mode, candidates within `ambiguityThreshold` of the best are
    reported as ambiguous (names joined with ` | `) plus an `Alternatives` list.
-4. **Inversions** are named with a slash (`C/E`) when one chord tone other than
-   the root holds the bottom of the texture for at least 60% of the time. The
-   lowest sounding note is followed through the span. A bass alternating
-   between root and fifth stays root position, and a bass outside the chord is
-   not written. `AnalyzeChord` does this per call, `SongChordAnalyzer` once per
-   merged segment.
+4. **The bass** is named with a slash (`C/E`, `F/G`) when one note other than the root holds
+   the bottom of the texture for at least 60% of the time. The lowest sounding note is
+   followed through the span, so a bass that alternates between root and fifth, or walks,
+   stays root position. `AnalyzeChord` does this per call, `SongChordAnalyzer` once per chord.
 
 Matching doesn't allocate: the templates are prepared up front and the ranking runs on the
 stack. Please keep it that way.
@@ -145,51 +171,60 @@ stack. Please keep it that way.
 
 Turns a full note list into a `List<TimedChord>`:
 
-1. Sort notes, detect the key, and hand it to a `KeyAware` `ChordDetector`.
-2. Slide a window (`_windowSize`, hop `_hopSize`) across the song. For each
-   window, collect the notes and prune them (`_selectNoteSet`): try all notes first, then repeatedly drop the weakest
-   note (amplitude × time inside the window) until a chord is found or only 3
-   notes remain. The bass note is never dropped, since it is the best hint at the
-   root. This gets rid of passing tones and ornaments that would hide the chord.
-3. Viterbi picks the path, then `_mergeAdjacent` fuses consecutive identical
-   labels (duration-weighted confidence). A segment shorter than
-   `minimumChordDuration` hands its time to the chords it touches instead of
-   leaving a hole: between two different chords the boundary moves to its
-   middle, between two of the same chord the three become one. Only short
-   segments with no chord next to them (silence on both sides) are dropped.
-   Without a tempo each window is reported for the stretch between the
-   midpoints to its neighbours' centres; with one, only the on-beat windows are
-   reported, each for its beat cell. Either way the returned segments never
-   overlap even though the windows do; adjacency and the minimum still go by
-   the windows' full span.
+1. Detect the key, or the keys if the song modulates.
+2. Cut the song into beats. Without a tempo, into pieces of `hopSize`.
+3. [ChordProgressionDecoder](Analysis/ChordProgressionDecoder.cs) finds the chords and where
+   they change together. It tries every stretch of up to 8 beats as one chord, scored on all the
+   notes in it, and dynamic programming picks the best chain. That is how a picked chord or a
+   walking bass is understood: no single beat has the whole chord, the bar does.
+4. Decide on the key again from the chords, and repeat step 3 with it.
+5. Merge power chords into a neighbour with the same root, then name the bass and collect the
+   notes over the whole length of each chord.
+
+What the decoder weighs up:
+
+- Every change costs something, less for a fourth or a fifth in the root than for a tritone.
+  Going to a chord that only leaves notes out (Cmaj7 to Em) costs extra.
+- Each beat is also checked on its own, for notes that aren't in the chord and for a bass that
+  isn't. This keeps the changes on the right beat.
+- The bass note a chord starts on counts for all of it.
+- A chord holds through one beat of rest, not through two.
 
 Use `AnalyzeSongInKey(notes, key)` to skip auto-detection and force a key.
 
-#### Beat-driven window sizing
+#### Beats
 
-When `bpm > 0` the beat sets all three sizes and the `windowSize` / `hopSize` /
-`minimumChordDuration` arguments are ignored:
+When `bpm > 0` chords change on beats and last a quarter note at least. `windowSize`, `hopSize`
+and `minimumChordDuration` are ignored.
 
-| | Length | At 60 BPM | At 120 BPM | At 180 BPM |
-| --- | --- | --- | --- | --- |
-| Window | quarter note (`60/bpm` s) | 1.000 s | 0.500 s | 0.333 s |
-| Hop | eighth note (50% overlap) | 0.500 s | 0.250 s | 0.167 s |
-| Minimum chord | quarter note | 1.000 s | 0.500 s | 0.333 s |
-
-A shorter window mostly sees passing tones. A longer one sees two chords at once
-whenever the harmony changes. No chord shorter than a quarter note is reported.
-
-The windows sit on tracked beats.
 [Analysis/BeatTracker.cs](Analysis/BeatTracker.cs) builds an onset envelope
 from the note starts (amplitude × length, capped at one beat) and places the
 beats with dynamic programming (Ellis 2007): each beat may land 0.8–1.25 periods
 after the previous one, with a log-squared penalty for straying from the
-nominal period. That finds the phase and follows a tempo that drifts. Beat
-windows run beat to beat, off-beat windows between them; only the beat windows
-are reported, so chord changes land on the beats. The tempo is passed to the
+nominal period. That finds the phase and follows a tempo that drifts. Low notes and
+notes that weren't sounding just before count for more, that is where the harmony changes.
+The tempo is passed to the
 analyzer unrounded; `ChordDetect` only rounds what it returns.
 
-Without a tempo (`bpm == 0`) all three arguments are used exactly as given.
+Without a tempo (`bpm == 0`) a chord can change every `hopSize`, and lasts for `windowSize` or
+`minimumChordDuration`, whichever is longer.
+
+#### How accurate it is
+
+`MusicalCorpusTests` plays 14 styles in all twelve keys, with missing, wrong and doubled notes
+like a transcriber makes, and measures the share of the time where the chord is right. These are
+synthetic notes: on a recording the transcription adds errors of its own.
+
+| Style | Root and quality | Root |
+| --- | --- | --- |
+| Pop, minor keys, power chords, borrowed chords, secondary dominants, sus and altered | 97–100% | 98–100% |
+| Broken chords | 94–96% | 98% |
+| Pedal bass | 94% | 94% |
+| Jazz with a walking bass | 82% | 84% |
+| Alberti bass under a melody | 74% | 85% |
+
+A melody with nothing under it gets chords too, the ones its notes suggest. Bar lines aren't
+detected, so a Cmaj7 can turn into Em on a weak beat, after the C is gone from the bass.
 
 ### Streaming: [RealTimeChordDetector](Detectors/RealTimeChordDetector.cs)
 
@@ -211,7 +246,9 @@ if (stability > 0.6f) { /* accept */ }
 | `confidenceThreshold` | `ChordDetector` ctor | Below this similarity a chord is `"Unknown"`. |
 | `ambiguityThreshold` | `ChordDetector` ctor (Optimized) | How close rivals must be to be reported as ambiguous. |
 | `FourthTonePenalty`, `FifthTonePenalty`, `SixthTonePenalty` | `ChordDetector` consts | How strongly simpler chords are preferred. |
-| `DiatonicBonus` | `ChordDetector` const | How strongly chords in the key are preferred. |
+| `ColourTonePenalty`, `SusPenalty` | `ChordDetector` consts | The same for sixths, ninths and sus chords. |
+| `InKeyBonus`, `FunctionalBonus` | `KeyFit` consts | How strongly chords that fit the key are preferred. |
+| `ChordChangePenalty`, `ForeignNotePenalty`, `ForeignBassPenalty` | `ChordProgressionDecoder` consts | How easily the chord changes. |
 | `minimumChordDuration` | `SongChordAnalyzer` ctor | Shortest chord reported. Only used without a tempo. |
 | `OnsetThreshold` / `FrameThreshold` / `MinNoteLength` | `NotesConvertOptions`, passed to `BasicPitchTranscriber` | How readily BasicPitch reports notes. |
 | `bufferSize` | `RealTimeChordDetector` ctor | How many calls the stability is based on. |

@@ -21,8 +21,13 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
         private Dictionary<string, float[]> _templates;
 
         /// <summary>
+        /// Name to pitch classes, root first. The spelling and the bass naming go by this.
+        /// </summary>
+        private Dictionary<string, int[]> _chordTones;
+
+        /// <summary>
         /// The same templates with everything precomputed that the matching loop would otherwise
-        /// redo per call — inverse magnitude, tone count, diatonic flag.
+        /// redo per call — inverse magnitude, tone count, key bonus.
         /// </summary>
         private TemplateEntry[] _templateEntries;
 
@@ -39,13 +44,40 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
         /// <summary>
         /// Fourth tone (7ths, 6ths, add9). Cheap, a real tetrad still has to be able to win.
         /// </summary>
-        private const float FourthTonePenalty = 0.012f;
+        private const float FourthTonePenalty = 0.03f;
+
+        /// <summary>
+        /// On top of that for a sixth or an added ninth, the two a melody makes up most easily.
+        /// </summary>
+        private const float ColourTonePenalty = 0.065f;
+
+        /// <summary>
+        /// For the sus chords, no third in them. Same reason.
+        /// </summary>
+        private const float SusPenalty = 0.07f;
+
+        /// <summary>
+        /// How loud root, third and fifth have to be next to the loudest note to count in full.
+        /// On the compressed scale, a fifth of its energy.
+        /// </summary>
+        private const float ExpectedToneLevel = 0.35f;
+
+        /// <summary>
+        /// The same for sevenths, ninths, suspensions and altered tones, a good two thirds.
+        /// </summary>
+        private const float ExpectedExtensionLevel = 0.8f;
+
+        /// <summary>
+        /// Level of the bass note a chord starts on. The ear keeps hearing the root after the
+        /// bass has walked away from it.
+        /// </summary>
+        private const float EntryBassLevel = 1f;
 
         /// <summary>
         /// Fifth tone (9ths). Steeper — five tones cover so much of the octave that they latch
         /// onto noisy windows unless the voicing really backs them up.
         /// </summary>
-        private const float FifthTonePenalty = 0.06f;
+        private const float FifthTonePenalty = 0.05f;
 
         /// <summary>
         /// Sixth tone and beyond (11ths, 13ths). Steepest: those templates are basically whole
@@ -55,28 +87,34 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
         private const float SixthTonePenalty = 0.12f;
 
         /// <summary>
-        /// How hard we hit template tones that have no energy behind them, as a fraction of the
+        /// How hard we hit template tones with too little energy behind them, as a fraction of the
         /// template's total weight. Parsimony with evidence: a seventh that's actually sounding
         /// costs nothing, one hallucinated onto a bare triad drops below the triad.
         /// </summary>
-        private const float MissingTonePenaltyWeight = 0.4f;
+        private const float MissingTonePenaltyWeight = 0.7f;
 
         /// <summary>
         /// Below this fraction of the loudest bin a tone counts as not there.
         /// </summary>
-        private const float MissingToneThresholdRatio = 0.05f;
+        internal const float MissingToneThresholdRatio = 0.05f;
 
         /// <summary>
-        /// Tie-breaker for chords that sit entirely inside the key's scale. Small on purpose —
-        /// it nudges, it doesn't overrule a clearly better cosine.
+        /// A missing perfect fifth costs only this much of its weight, when there is a third.
+        /// Players leave it out all the time. An altered fifth has to be heard.
         /// </summary>
-        private const float DiatonicBonus = 0.02f;
+        private const float OmittedFifthFactor = 0.5f;
 
         /// <summary>
-        /// Bonus when the chord root is the lowest sounding pitch class. The bass is the strongest
-        /// root evidence there is, this settles C6 vs Am7 and Cmaj7 vs Em/C.
+        /// For the root holding the bottom all the time. The bass is the strongest root evidence
+        /// there is, this settles C6 vs Am7 and Cmaj7 vs Em/C.
         /// </summary>
-        private const float BassRootBonus = 0.03f;
+        internal const float BassRootBonus = 0.04f;
+
+        /// <summary>
+        /// For the root in the bass where the chord starts. That is where bass players put it,
+        /// even if they walk away from it right after.
+        /// </summary>
+        internal const float BassEntryBonus = 0.06f;
 
         /// <summary>
         /// The bass note has to last at least this much of the longest note to count, otherwise
@@ -116,11 +154,6 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
         /// An alternating root–fifth bass never gets there, a held inversion does.
         /// </summary>
         private const float BassLineDominance = 0.6f;
-
-        /// <summary>
-        /// Scale of the active key as a 12 bit mask, all ones when we don't know the key.
-        /// </summary>
-        private int _scaleMask = 0xFFF;
 
         private readonly float _confidenceThreshold;
         private readonly float _ambiguityThreshold;
@@ -181,8 +214,8 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
         }
 
         /// <summary>
-        /// Pitch classes actually sounding, plus their key-aware names. With a known chord the
-        /// list is filtered to that chord's tones, so passing notes don't show up in the result.
+        /// Pitch classes actually sounding, plus their names. With a known chord only its own tones
+        /// are listed, from the root up and spelled for it, so passing notes don't show up.
         /// </summary>
         private (int[] pitchClasses, string[] noteNames) _buildPresentNotes(List<Note> notes, string chord)
         {
@@ -190,31 +223,51 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
             foreach (var note in notes)
                 presentMask |= 1 << (note.Pitch % 12);
 
-            if (chord != "Unknown" && chord != "N" && _templates.TryGetValue(chord, out var chordTemplate))
+            int root = 0;
+            if (_chordTones.TryGetValue(chord, out var tones))
             {
-                int filteredMask = 0;
-                for (int pc = 0; pc < 12; pc++)
-                {
-                    if ((presentMask & (1 << pc)) != 0 && chordTemplate[pc] > 0f)
-                        filteredMask |= 1 << pc;
-                }
-                presentMask = filteredMask;
+                root = tones[0] % 12;
+
+                int chordMask = 0;
+                foreach (int tone in tones)
+                    chordMask |= 1 << (tone % 12);
+                presentMask &= chordMask;
             }
 
             int pitchCount = BitOperations.PopCount((uint)presentMask);
             var pitchClasses = new int[pitchCount];
             var noteNames = new string[pitchCount];
-            for (int pc = 0, w = 0; pc < 12; pc++)
+            for (int i = 0, w = 0; i < 12; i++)
             {
-                if ((presentMask & (1 << pc)) != 0)
-                {
-                    pitchClasses[w] = pc;
-                    noteNames[w] = ChordTemplates.GetNoteName(pc, _currentKey);
-                    w++;
-                }
+                int pc = (root + i) % 12;
+                if ((presentMask & (1 << pc)) == 0) continue;
+
+                pitchClasses[w] = pc;
+                noteNames[w] = tones != null ? _toneName(pc, tones) : NoteSpelling.NoteName(pc, _currentKey);
+                w++;
             }
 
             return (pitchClasses, noteNames);
+        }
+
+        /// <summary>
+        /// A chord tone spelled for its chord, or by the key when it isn't one.
+        /// </summary>
+        private string _toneName(int pitchClass, int[] tones)
+        {
+            int root = tones[0] % 12;
+            var intervals = new int[tones.Length];
+            bool inChord = false;
+
+            for (int i = 0; i < tones.Length; i++)
+            {
+                intervals[i] = (tones[i] - root + 12) % 12;
+                if (tones[i] % 12 == pitchClass) inChord = true;
+            }
+
+            if (!inChord) return NoteSpelling.NoteName(pitchClass, _currentKey);
+
+            return NoteSpelling.ToneName(pitchClass, NoteSpelling.RootName(root, intervals, _currentKey), intervals);
         }
 
         /// <summary>
@@ -244,17 +297,6 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
         /// </summary>
         internal static int ComputeBassPitchClass(List<Note> notes, float windowStart = -1f, float windowEnd = -1f)
         {
-            int bassPitch = ComputeBassPitch(notes, windowStart, windowEnd);
-            return bassPitch < 0 ? -1 : bassPitch % 12;
-        }
-
-        /// <summary>
-        /// MIDI pitch of the lowest note that lasts long enough to be taken seriously, -1 when
-        /// nothing qualifies. Same rule as <see cref="ComputeBassPitchClass"/>, without folding
-        /// to a pitch class, so callers can tell the bass note itself apart from its octaves.
-        /// </summary>
-        internal static int ComputeBassPitch(List<Note> notes, float windowStart = -1f, float windowEnd = -1f)
-        {
             if (notes == null || notes.Count == 0) return -1;
 
             float maxDuration = 0f;
@@ -276,7 +318,7 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
                     bassPitch = note.Pitch;
             }
 
-            return bassPitch == int.MaxValue ? -1 : bassPitch;
+            return bassPitch == int.MaxValue ? -1 : bassPitch % 12;
         }
 
         /// <summary>
@@ -304,8 +346,25 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
 
             Span<float> votes = stackalloc float[12];
             votes.Clear();
-            float total = 0f;
+            AddBassVotes(notes, spanStart, spanEnd, votes);
 
+            float total = 0f;
+            int bass = 0;
+            for (int pc = 0; pc < 12; pc++)
+            {
+                total += votes[pc];
+                if (votes[pc] > votes[bass]) bass = pc;
+            }
+
+            return total > 0f && votes[bass] >= total * BassLineDominance ? bass : -1;
+        }
+
+        /// <summary>
+        /// Follows the lowest sounding note through the span, every step votes for its pitch class
+        /// with its amplitude.
+        /// </summary>
+        internal static void AddBassVotes(List<Note> notes, float spanStart, float spanEnd, Span<float> votes)
+        {
             int steps = Math.Max(1, (int)Math.Ceiling((spanEnd - spanStart) / BassLineStepSeconds));
             float step = (spanEnd - spanStart) / steps;
 
@@ -324,65 +383,69 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
                     }
                 }
 
-                if (lowestPitch == int.MaxValue) continue;
-
-                votes[lowestPitch % 12] += lowestAmplitude;
-                total += lowestAmplitude;
+                if (lowestPitch != int.MaxValue) votes[lowestPitch % 12] += lowestAmplitude;
             }
-
-            if (total <= 0f) return -1;
-
-            int bass = 0;
-            for (int pc = 1; pc < 12; pc++)
-            {
-                if (votes[pc] > votes[bass]) bass = pc;
-            }
-
-            return votes[bass] >= total * BassLineDominance ? bass : -1;
         }
 
         /// <summary>
-        /// The chord name with its inversion: "C/E" when the bass is a chord tone other than the
-        /// root, the plain name otherwise — root position, no clear bass, a bass outside the
-        /// chord, or a name we have no template for. The bass is spelled for the current key.
+        /// The chord name with its bass: "C/E" for an inversion, "F/G" when the bass holds a note
+        /// that isn't in the chord. An added ninth in the bass is only the bass, so Fadd9 over G is
+        /// F/G too. Plain name in root position, without a clear bass, or for a chord we don't know.
         /// </summary>
         internal string NameWithBass(string chordName, int bassPitchClass)
         {
-            if (bassPitchClass < 0 || !_templates.TryGetValue(chordName, out var template))
+            if (bassPitchClass < 0 || !_chordTones.TryGetValue(chordName, out var tones) || bassPitchClass == tones[0] % 12)
                 return chordName;
 
-            int root = 0;
-            for (int pc = 1; pc < 12; pc++)
-            {
-                if (template[pc] > template[root]) root = pc;
-            }
+            string bassName = _toneName(bassPitchClass, tones);
 
-            if (bassPitchClass == root || template[bassPitchClass] <= 0f)
-                return chordName;
+            if (chordName.EndsWith("add9", StringComparison.Ordinal) && bassPitchClass == (tones[0] + 2) % 12)
+                chordName = chordName.Substring(0, chordName.Length - 4);
 
-            return chordName + "/" + ChordTemplates.GetNoteName(bassPitchClass, _currentKey);
+            return chordName + "/" + bassName;
         }
 
         /// <summary>
-        /// Whether the notes name a chord above the confidence threshold inside the given window.
-        /// Chromagram and bass are clipped to the window exactly like the lattice candidates, and
-        /// only the best match is ranked — no names, explanations or allocations beyond the chroma.
+        /// Chords we know. Index, root and order don't depend on the key, only the names do.
         /// </summary>
-        internal bool MatchesChord(List<Note> notes, float windowStart, float windowEnd)
+        internal int TemplateCount => _templateEntries.Length;
+
+        internal int RootAt(int index) => _templateEntries[index].Root;
+
+        /// <summary>
+        /// Pitch classes of a chord, root first.
+        /// </summary>
+        internal int[] TonesAt(int index) => _chordTones[NameAt(index)];
+
+        internal string NameAt(int index) => _templateEntries[index].Name;
+
+        /// <summary>
+        /// Key bonus of every chord in the current key, by template index.
+        /// </summary>
+        internal float[] GetKeyBonuses()
         {
-            if (notes == null || notes.Count < 3) return false;
-
-            var chromagram = ComputeChromagram(notes, windowStart, windowEnd);
-
-            Span<ScoredChord> top = stackalloc ScoredChord[1];
-            int count = _rankChords(chromagram, ComputeBassPitchClass(notes, windowStart, windowEnd), top);
-
-            return count > 0 && top[0].Cosine >= _confidenceThreshold;
+            return Array.ConvertAll(_templateEntries, entry => entry.KeyBonus);
         }
 
         /// <summary>
-        /// Lattice input for the Viterbi decoder. No threshold at all here on purpose — even a
-        /// weak window hands back candidates so the decoder can weigh them against no-chord.
+        /// Cosine of one chord against the notes of a window, the number we report as confidence.
+        /// </summary>
+        internal float ConfidenceOf(int index, List<Note> notes, float windowStart, float windowEnd)
+        {
+            var chroma = ComputeChromagram(notes, windowStart, windowEnd);
+
+            float magnitudeSquared = 0f;
+            foreach (float value in chroma)
+                magnitudeSquared += value * value;
+
+            if (magnitudeSquared <= 0f) return 0f;
+
+            ref readonly TemplateEntry entry = ref _templateEntries[index];
+            return _match(entry, chroma, 1f, out _) * entry.InverseMagnitude / (float)Math.Sqrt(magnitudeSquared);
+        }
+
+        /// <summary>
+        /// The ranked chords with their scores, no threshold applied.
         /// </summary>
         /// <returns>Best first, empty when the window has no usable energy.</returns>
         internal List<ChordCandidate> GetChordCandidates(List<Note> notes, int topN = 8, float windowStart = -1f, float windowEnd = -1f)
@@ -396,7 +459,7 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
 
             Span<ScoredChord> top = topN <= 32
                 ? stackalloc ScoredChord[topN]
-                : new ScoredChord[topN];
+                : new ScoredChord[Math.Min(topN, _templateEntries.Length)];
 
             int count = _rankChords(chromagram, bassPitchClass, top);
 
@@ -447,31 +510,37 @@ namespace OwnaudioNET.Features.OwnChordDetect.Detectors
             public readonly float ComplexityPenalty;
 
             /// <summary>
-            /// 1 / total weight, so the missing-tone fraction needs no division.
+            /// What each tone costs when it isn't sounding, as a share of the total weight.
             /// </summary>
-            public readonly float InverseWeightSum;
+            public readonly float[] MissingWeights;
 
             /// <summary>
-            /// True when every tone fits the key's scale.
+            /// How loud each tone has to be next to the loudest one to count in full.
             /// </summary>
-            public readonly bool IsDiatonic;
+            public readonly float[] ExpectedLevels;
 
             /// <summary>
-            /// Root pitch class — the tone carrying the biggest weight.
+            /// How well it sits in the key, see <see cref="KeyFit"/>.
+            /// </summary>
+            public readonly float KeyBonus;
+
+            /// <summary>
+            /// Root pitch class.
             /// </summary>
             public readonly int Root;
 
             /// <summary>
             /// Everything precomputed by _rebuildEntries.
             /// </summary>
-            public TemplateEntry(string name, float[] vector, float inverseMagnitude, float complexityPenalty, float inverseWeightSum, bool isDiatonic, int root)
+            public TemplateEntry(string name, float[] vector, float[] missingWeights, float[] expectedLevels, float inverseMagnitude, float complexityPenalty, float keyBonus, int root)
             {
                 Name = name;
                 Vector = vector;
+                MissingWeights = missingWeights;
+                ExpectedLevels = expectedLevels;
                 InverseMagnitude = inverseMagnitude;
                 ComplexityPenalty = complexityPenalty;
-                InverseWeightSum = inverseWeightSum;
-                IsDiatonic = isDiatonic;
+                KeyBonus = keyBonus;
                 Root = root;
             }
         }

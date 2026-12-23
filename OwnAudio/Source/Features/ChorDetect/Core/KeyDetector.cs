@@ -30,7 +30,8 @@ namespace OwnaudioNET.Features.OwnChordDetect.Core
         public int Flats { get; }
 
         /// <summary>
-        /// The 12 note names to use here — decides sharps vs flats everywhere downstream.
+        /// The 12 note names of the key, sharps or flats. Chords are spelled closer than this, by
+        /// what they do in the key: Bb and C#dim7 both turn up in C major.
         /// </summary>
         public string[] PreferredNoteNames { get; }
 
@@ -90,7 +91,7 @@ namespace OwnaudioNET.Features.OwnChordDetect.Core
 
     /// <summary>
     /// Key detection the Krumhansl-Schmuckler way: correlate the pitch class histogram
-    /// against the 30 key profiles and take the winner.
+    /// against the 24 key profiles and take the winner.
     /// </summary>
     public class KeyDetector
     {
@@ -105,21 +106,22 @@ namespace OwnaudioNET.Features.OwnChordDetect.Core
         };
 
         /// <summary>
-        /// Every key we know, with its spelling preference and tonic pitch class.
+        /// Every key we know, with its spelling preference and tonic pitch class. One name per
+        /// key, the one with fewer accidentals: nobody writes C# major when Db will do.
         /// </summary>
         private static readonly (string name, bool isMajor, bool useFlats, int tonic)[] _keyDefs =
         {
             ("C", true, false, 0), ("G", true, false, 7), ("D", true, false, 2), ("A", true, false, 9),
-            ("E", true, false, 4), ("B", true, false, 11), ("F#", true, false, 6), ("C#", true, false, 1),
+            ("E", true, false, 4), ("B", true, false, 11), ("F#", true, false, 6),
 
             ("F", true, true, 5), ("Bb", true, true, 10), ("Eb", true, true, 3), ("Ab", true, true, 8),
-            ("Db", true, true, 1), ("Gb", true, true, 6), ("Cb", true, true, 11),
+            ("Db", true, true, 1),
 
             ("Am", false, false, 9), ("Em", false, false, 4), ("Bm", false, false, 11), ("F#m", false, false, 6),
-            ("C#m", false, false, 1), ("G#m", false, false, 8), ("D#m", false, false, 3), ("A#m", false, false, 10),
+            ("C#m", false, false, 1), ("G#m", false, false, 8),
 
             ("Dm", false, true, 2), ("Gm", false, true, 7), ("Cm", false, true, 0), ("Fm", false, true, 5),
-            ("Bbm", false, true, 10), ("Ebm", false, true, 3), ("Abm", false, true, 8)
+            ("Bbm", false, true, 10), ("Ebm", false, true, 3)
         };
 
         private static readonly string[] _sharpNames = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
@@ -153,6 +155,71 @@ namespace OwnaudioNET.Features.OwnChordDetect.Core
             }
 
             return _createKey(bestKey.name, bestKey.isMajor, bestKey.useFlats, bestKey.tonic);
+        }
+
+        /// <summary>
+        /// Weights of what the chords say about the key, next to a note correlation of -1..1.
+        /// </summary>
+        private const float ChordFitWeight = 0.5f;
+        private const float CadenceWeight = 1f;
+        private const float FramingWeight = 0.1f;
+
+        /// <summary>
+        /// The key once the chords are known. The notes alone can't tell C major from E minor when
+        /// everybody plays Cmaj7, but a G7 going to C can. Counts the chords that belong to the
+        /// key, the cadences into its tonic and whether the music starts and ends there.
+        /// chords are pitch classes with the root first, in order.
+        /// </summary>
+        internal MusicalKey DetectKeyFromChords(List<Note> notes, float start, float end, IReadOnlyList<(int[] tones, float duration)> chords)
+        {
+            var chromagram = _windowChromagram(notes, start, end);
+            MusicalKey? bestKey = null;
+            float bestScore = float.MinValue;
+
+            foreach (var keyDef in _keyDefs)
+            {
+                var key = _createKey(keyDef.name, keyDef.isMajor, keyDef.useFlats, keyDef.tonic);
+                float score = _keyCorrelation(chromagram, keyDef) + _chordEvidence(chords, new KeyFit(key), keyDef.tonic, keyDef.isMajor);
+
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestKey = key;
+                }
+            }
+
+            return bestKey!;
+        }
+
+        private static float _chordEvidence(IReadOnlyList<(int[] tones, float duration)> chords, KeyFit keyFit, int tonic, bool isMajor)
+        {
+            if (chords.Count == 0) return 0f;
+
+            bool has(int[] tones, int interval) => Array.IndexOf(tones, (tones[0] + interval) % 12) >= 0;
+            bool isTonic(int[] tones) => tones[0] == tonic && !has(tones, isMajor ? 3 : 4) && !(isMajor && has(tones, 10));
+
+            float fitting = 0f;
+            float total = 0f;
+            float cadences = 0f;
+
+            for (int i = 0; i < chords.Count; i++)
+            {
+                var (tones, duration) = chords[i];
+                fitting += duration * keyFit.BonusOf(tones) / KeyFit.InKeyBonus;
+                total += duration;
+
+                if (i == 0 || !isTonic(tones)) continue;
+
+                var before = chords[i - 1].tones;
+                if (before[0] == (tonic + 7) % 12 && has(before, 4)) cadences += has(before, 10) ? 1f : 0.7f;
+                else if (before[0] == (tonic + 5) % 12) cadences += 0.3f;
+            }
+
+            float framing = (isTonic(chords[0].tones) ? 1f : 0f) + (isTonic(chords[^1].tones) ? 1f : 0f);
+
+            return ChordFitWeight * fitting / total
+                + CadenceWeight * cadences / chords.Count
+                + FramingWeight * framing;
         }
 
         /// <summary>

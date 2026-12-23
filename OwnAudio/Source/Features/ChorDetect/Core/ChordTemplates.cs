@@ -47,23 +47,34 @@ namespace OwnaudioNET.Features.OwnChordDetect.Core
         public static Dictionary<string, float[]> CreateAllTemplates(MusicalKey? key = null, bool includeExtended = true)
         {
             var templates = new Dictionary<string, float[]>();
+
+            foreach (var (name, pitchClasses) in CreateAllChords(key, includeExtended))
+                templates[name] = CreateTemplate(pitchClasses);
+
+            return templates;
+        }
+
+        /// <summary>
+        /// The same set as plain pitch classes, root first.
+        /// </summary>
+        internal static Dictionary<string, int[]> CreateAllChords(MusicalKey? key, bool includeExtended)
+        {
+            var chords = new Dictionary<string, int[]>();
             var chordDefinitions = includeExtended ? _allChordDefs() : _basicChordDefs();
 
             for (int root = 0; root < 12; root++)
             {
-                var noteName = GetNoteName(root, key);
-
                 foreach (var (suffix, intervals) in chordDefinitions)
                 {
                     var pitchClasses = new int[intervals.Length];
                     for (int i = 0; i < intervals.Length; i++)
                         pitchClasses[i] = (root + intervals[i]) % 12;
 
-                    templates[noteName + suffix] = CreateTemplate(pitchClasses);
+                    chords[NoteSpelling.RootName(root, intervals, key) + suffix] = pitchClasses;
                 }
             }
 
-            return templates;
+            return chords;
         }
 
         private static (string suffix, int[] intervals)[] _basicChordDefs() => new[]
@@ -72,7 +83,8 @@ namespace OwnaudioNET.Features.OwnChordDetect.Core
             ("m", new[] { 0, 3, 7 }),
             ("7", new[] { 0, 4, 7, 10 }),
             ("maj7", new[] { 0, 4, 7, 11 }),
-            ("m7", new[] { 0, 3, 7, 10 })
+            ("m7", new[] { 0, 3, 7, 10 }),
+            ("5", new[] { 0, 7 })
         };
 
         private static (string suffix, int[] intervals)[] _allChordDefs() => new[]
@@ -102,7 +114,14 @@ namespace OwnaudioNET.Features.OwnChordDetect.Core
             ("7#9", new[] { 0, 4, 7, 10, 3 }),
             ("m7b5", new[] { 0, 3, 6, 10 }),
             ("dim7", new[] { 0, 3, 6, 9 }),
-            ("madd9", new[] { 0, 3, 7, 2 })
+            ("madd9", new[] { 0, 3, 7, 2 }),
+
+            ("5", new[] { 0, 7 }),
+            ("7sus4", new[] { 0, 5, 7, 10 }),
+            ("9sus4", new[] { 0, 5, 7, 10, 2 }),
+            ("mMaj7", new[] { 0, 3, 7, 11 }),
+            ("7b9", new[] { 0, 4, 7, 10, 1 }),
+            ("69", new[] { 0, 4, 7, 9, 2 })
         };
     }
 }

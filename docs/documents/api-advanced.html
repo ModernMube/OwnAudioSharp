@@ -63,9 +63,9 @@ foreach (var chord in chords)
   <thead><tr><th>Member</th><th>Type</th><th>Description</th></tr></thead>
   <tbody>
     <tr><td><code>TimedChord.StartTime</code> / <code>EndTime</code></td><td><code>float</code></td><td>Seconds.</td></tr>
-    <tr><td><code>TimedChord.ChordName</code></td><td><code>string</code></td><td>For example <code>Am7</code>, or <code>C/E</code> for an inversion. <code>N</code> is silence, <code>Unknown</code> is no match.</td></tr>
+    <tr><td><code>TimedChord.ChordName</code></td><td><code>string</code></td><td>For example <code>Am7</code>, <code>C/E</code> for an inversion, <code>F/G</code> for another note held in the bass, <code>C5</code> for a power chord. Spelled for the key: <code>Bb</code> in F major, not <code>A#</code>. Where nothing fits there is a gap in the list.</td></tr>
     <tr><td><code>TimedChord.Confidence</code></td><td><code>float</code></td><td>0 to 1.</td></tr>
-    <tr><td><code>TimedChord.Notes</code></td><td><code>string[]</code></td><td>Names of the notes.</td></tr>
+    <tr><td><code>TimedChord.Notes</code></td><td><code>string[]</code></td><td>The notes of the chord, from the root up.</td></tr>
     <tr><td><code>key</code></td><td><code>MusicalKey</code></td><td>Key.</td></tr>
     <tr><td><code>bpm</code></td><td><code>int</code></td><td>Tempo.</td></tr>
   </tbody>
