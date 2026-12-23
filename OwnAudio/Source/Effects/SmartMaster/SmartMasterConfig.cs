@@ -82,7 +82,7 @@ namespace OwnaudioNET.Effects.SmartMaster
         public bool CompressorEnabled { get; set; } = false;
 
         /// <summary>
-        /// Gets or sets the compressor threshold (0.0 - 1.0 linear).
+        /// Gets or sets the compressor threshold (0.0 - 1.0 linear), an RMS level.
         /// </summary>
         public float CompressorThreshold { get; set; } = 0.5f;
 
@@ -136,8 +136,8 @@ namespace OwnaudioNET.Effects.SmartMaster
         }
 
         /// <summary>
-        /// Per-band output trim in dB, main L / main R / sub. Only bites while the
-        /// crossover section runs.
+        /// Output gain in dB, main L / main R / sub. Without the crossover left and right
+        /// apply to the full range, that is how the measurement evens the two sides out.
         /// </summary>
         public float[] OutputGains
         {
@@ -167,17 +167,17 @@ namespace OwnaudioNET.Effects.SmartMaster
         /// <summary>
         /// Gets or sets the limiter threshold in dBFS.
         /// </summary>
-        public float LimiterThreshold { get; set; } = -0.1f;
+        public float LimiterThreshold { get; set; } = -1.0f;
 
         /// <summary>
         /// Gets or sets the limiter ceiling in dBFS.
         /// </summary>
-        public float LimiterCeiling { get; set; } = -0.1f;
+        public float LimiterCeiling { get; set; } = -0.3f;
 
         /// <summary>
         /// Gets or sets the limiter release time in milliseconds.
         /// </summary>
-        public float LimiterRelease { get; set; } = 50.0f;
+        public float LimiterRelease { get; set; } = 100.0f;
 
         /// <summary>
         /// Gets or sets the microphone input gain (0.0 - 2.0, where 1.0 = unity gain).
@@ -307,7 +307,8 @@ namespace OwnaudioNET.Effects.SmartMaster
         public DateTime MeasurementDate { get; set; }
 
         /// <summary>
-        /// Gets or sets the measured channel levels in dB for L, R, and Sub channels.
+        /// Measured midrange level of L and R in dB, and of the 40-80Hz range. Only their
+        /// differences mean something.
         /// </summary>
         public float[] ChannelLevels
         {
@@ -316,7 +317,8 @@ namespace OwnaudioNET.Effects.SmartMaster
         }
 
         /// <summary>
-        /// Gets or sets the measured channel delays in milliseconds for L, R, and Sub channels.
+        /// Delay in milliseconds that would line the earlier of L and R up with the other one.
+        /// Not applied, it is only right for the spot the mic stood at. The sub is not measured.
         /// </summary>
         public float[] ChannelDelays
         {
@@ -325,7 +327,7 @@ namespace OwnaudioNET.Effects.SmartMaster
         }
 
         /// <summary>
-        /// Gets or sets the measured frequency response deviations in dB, one per EQ band.
+        /// Deviation from flat in dB per EQ band, positive where the room is short.
         /// </summary>
         public float[] FrequencyResponse
         {
@@ -334,7 +336,7 @@ namespace OwnaudioNET.Effects.SmartMaster
         }
 
         /// <summary>
-        /// Gets or sets the channel polarity flags for L, R, and Sub channels (true = inverted).
+        /// True on R when it is wired the other way round than L.
         /// </summary>
         public bool[] ChannelPolarity
         {

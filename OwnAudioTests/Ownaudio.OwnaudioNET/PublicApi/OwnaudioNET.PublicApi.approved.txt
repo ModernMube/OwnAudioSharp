@@ -778,6 +778,16 @@ namespace OwnaudioNET.Effects.SmartMaster.Components
 }
 namespace OwnaudioNET.Effects.SmartMaster
 {
+    public sealed class MeasurementOptions
+    {
+        public const int MaxPositions = 4;
+        public MeasurementOptions() { }
+        public bool KeepCurrentSettings { get; set; }
+        public float[]? MicResponse { get; set; }
+        public System.Func<int, System.Threading.CancellationToken, System.Threading.Tasks.Task>? MoveMicrophone { get; set; }
+        public int Positions { get; set; }
+        public OwnaudioNET.Effects.SmartMaster.MeasurementTarget Target { get; set; }
+    }
     public class MeasurementResults
     {
         public MeasurementResults() { }
@@ -808,6 +818,11 @@ namespace OwnaudioNET.Effects.SmartMaster
         public float Progress { get; set; }
         public OwnaudioNET.Effects.SmartMaster.MeasurementStatus Status { get; set; }
         public string[] Warnings { get; set; }
+    }
+    public enum MeasurementTarget
+    {
+        RecommendedCurve = 0,
+        Flat = 1,
     }
     public class ParametricBand
     {
@@ -886,6 +901,7 @@ namespace OwnaudioNET.Effects.SmartMaster
         public void ResetToDefaults() { }
         public void Save(string presetName) { }
         public System.Threading.Tasks.Task StartMeasurementAsync() { }
+        public System.Threading.Tasks.Task StartMeasurementAsync(OwnaudioNET.Effects.SmartMaster.MeasurementOptions options) { }
         public void StartMicMonitoring() { }
         public void StopMicMonitoring() { }
     }

@@ -242,12 +242,17 @@ master.ApplyConfiguration();
 master.Save("my-studio");
 master.Load("my-studio");</code></pre></div>
 
-<p>It can also measure the room with a microphone and calculate an EQ curve. The engine has to be initialized with <code>EnableInput</code>, and the mixer has to be running.</p>
+<p>It can also measure the room with a microphone and correct it with the parametric EQ. The engine has to be initialized with <code>EnableInput</code>, and the mixer has to be running.</p>
 
-<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">await master.StartMeasurementAsync();   // plays pink noise
+<div class="code-block"><div class="code-header"><span>C#</span><button class="copy-btn">Copy</button></div><pre><code class="language-csharp">await master.StartMeasurementAsync(new MeasurementOptions   // plays sweeps
+{
+    Positions = 3,                                          // 1 to 4, the average of all of them
+    MoveMicrophone = (position, token) =&gt; AskToMoveTheMicAsync(position, token),
+    KeepCurrentSettings = true                              // on top of the settings in use
+});
 master.Load("measured");</code></pre></div>
 
-<p>The measurement doesn't change your settings. It saves a preset called <code>measured</code>. <code>GetMeasurementStatus</code> returns the progress, and <code>CancelMeasurement</code> stops it.</p>
+<p>Without options it measures from one position. The measurement doesn't change your settings. It saves a preset called <code>measured</code>. <code>GetMeasurementStatus</code> returns the progress, and <code>CancelMeasurement</code> stops it.</p>
 
 <h2 id="vst3">Plugins</h2>
 

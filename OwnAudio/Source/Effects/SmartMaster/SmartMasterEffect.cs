@@ -287,13 +287,24 @@ namespace OwnaudioNET.Effects.SmartMaster
         }
         
         /// <summary>
-        /// Plays pink noise through the mixer this effect sits on and measures the room with
-        /// the mic. The mixer has to be running; the effect is bypassed while it measures, so
-        /// it doesn't hear its own EQ back. The result goes to the 'measured' preset, not applied.
+        /// Measures the room from one mic position, see the overload with the options.
         /// </summary>
-        public async Task StartMeasurementAsync()
+        public Task StartMeasurementAsync()
+        {
+            return StartMeasurementAsync(new MeasurementOptions());
+        }
+
+        /// <summary>
+        /// Plays sweeps through the mixer this effect sits on and measures the room with the mic.
+        /// The mixer has to be running; the effect is bypassed while it measures, so it doesn't
+        /// hear its own EQ back. The result goes to the 'measured' preset, not applied.
+        /// </summary>
+        public async Task StartMeasurementAsync(MeasurementOptions options)
         {
             ThrowIfDisposed();
+
+            ArgumentNullException.ThrowIfNull(options);
+            options._validate();
 
             if (_measurementService == null || _config == null)
                 throw new InvalidOperationException("Effect not initialized");
@@ -327,6 +338,8 @@ namespace OwnaudioNET.Effects.SmartMaster
                 await _measurementService.PerformMeasurementAsync(
                     _mixer,
                     mic,
+                    options,
+                    _configuration,
                     status => _measurementStatus = status,
                     _measurementCancellation.Token);
             }

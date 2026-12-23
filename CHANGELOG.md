@@ -11,9 +11,21 @@ Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com
   frequency limits, smooth contour, tilt, and how much of the dynamics and the stereo width gets matched.
 - **Several references** in `ProcessEQMatching`, matched to their average.
 - `AudioSpectrum.MidBands`, `SideBands` and `BandDensityDb`.
+- **SmartMaster measures the room from up to four mic positions.** `StartMeasurementAsync(MeasurementOptions)`
+  also takes a target curve, the calibration of the mic, and `KeepCurrentSettings`, which puts the correction
+  on top of the speaker preset in use.
 
 ### Changed
 
+- **The SmartMaster room measurement is new.** It plays logarithmic sweeps instead of noise and corrects with
+  the eight parametric bands, the graphic EQ stays free for the sound you want. It turns down the louder side
+  (up to 3 dB) and warns about swapped speaker cables. In a simulated live room 1.0 dB of error is left from
+  one position, 0.3 dB from four. A `measured` preset from before still loads.
+- **The SmartMaster compressor follows the RMS level** and not the peaks. Loud music comes out up to 0.8 dB
+  louder with the presets, and a kick drum no longer pulls the mix down.
+- `SmartMasterConfig.OutputGains` works for left and right without the crossover too.
+- A new `SmartMasterConfig` has the limiter at -1 dBFS with a ceiling of -0.3, as in the `Default` preset. At
+  -0.1 for both, the start of a loud passage was clipped.
 - **A rendered match can get much closer to its reference.** The EQ is linear phase on mid and side, the stereo
   width is matched, compression works in four bands, and the result is measured and corrected. Matched in
   full, the tone of our test mix ends up 0.8 dB from the reference instead of 1.6, and the width 3.7 dB
@@ -33,6 +45,12 @@ Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com
 ### Fixed
 
 - **A rendered match stays under its true-peak ceiling.** Bright material went over by up to 0.5 dB.
+- **SmartMaster and the 30-band EQ no longer add noise.** Their low filters ran in single precision: noise at
+  -60 dB at 48 kHz and at -42 dB at 192 kHz, where the EQ also missed its gain at 40 Hz by 2 dB. It is below
+  -140 dB now, with no more CPU.
+- **SmartMaster settings can be moved while the music plays.** The crossover, the delays, the polarity, the
+  gains and the compressor switch used to click.
+- A SmartMaster EQ boost past full scale goes to the limiter. It was clipped in the EQ.
 
 ## 4.0.15-preview.4 — 2026-12-23
 

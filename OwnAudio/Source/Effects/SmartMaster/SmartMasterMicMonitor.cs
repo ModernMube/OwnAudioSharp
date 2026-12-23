@@ -1,7 +1,6 @@
 using System;
 using System.Threading;
 using Logger;
-using OwnaudioNET.Effects.SmartMaster.Components;
 using OwnaudioNET.Mixing;
 using OwnaudioNET.Monitoring;
 using OwnaudioNET.Sources;
@@ -19,7 +18,6 @@ namespace OwnaudioNET.Effects.SmartMaster
 
         private readonly AudioMixer _mixer;
         private readonly object _lock = new object();
-        private readonly SmartMasterSpectrumAnalyzer _spectrum;
 
         private InputSource? _input;
         private EffectTap? _tap;
@@ -27,14 +25,13 @@ namespace OwnaudioNET.Effects.SmartMaster
         private float[] _pre = Array.Empty<float>();
         private float[] _post = Array.Empty<float>();
         private float _lastMicLevel = -100.0f;
-        private double _rmsPower;
-        private long _rmsSamples;
+        private float[]? _recording;
+        private int _recorded;
         private bool _disposed;
 
         public SmartMasterMicMonitor(AudioMixer mixer)
         {
             _mixer = mixer;
-            _spectrum = new SmartMasterSpectrumAnalyzer(mixer.Config.SampleRate);
         }
 
         /// <summary>
@@ -95,7 +92,6 @@ namespace OwnaudioNET.Effects.SmartMaster
                     _post = new float[_capacity];
                 }
 
-                _spectrum.ResetAverage();
                 _input = _source;
                 _timer = new Timer(_ => _poll(), null, PollMilliseconds, PollMilliseconds);
             }
@@ -122,40 +118,39 @@ namespace OwnaudioNET.Effects.SmartMaster
                 _source.Dispose();
 
                 _lastMicLevel = -100.0f;
-                _rmsPower = 0;
-                _rmsSamples = 0;
             }
 
             Log.Info("[SmartMaster] Mic capture stopped");
         }
 
         /// <summary>
-        /// Starts a fresh averaging window, spectrum and RMS both.
+        /// Keeps the next frames of the mic, summed to mono.
         /// </summary>
-        public void BeginWindow()
+        public void BeginRecording(int frames)
         {
+            var _buffer = new float[frames];
             lock (_lock)
             {
-                _spectrum.ResetAverage();
-                _rmsPower = 0;
-                _rmsSamples = 0;
+                _recorded = 0;
+                _recording = _buffer;
             }
         }
 
         /// <summary>
-        /// Mean band levels in dBFS since BeginWindow, plus the true RMS of the same stretch -
-        /// a band sum carries the window's own gain and reads several dB off.
+        /// How much of the recording is in already.
         /// </summary>
-        /// <returns>Windows averaged, 0 means the mic never delivered a full one.</returns>
-        public int ReadWindow(float[] bandsDb, out float rmsDb)
+        public int RecordedFrames => Volatile.Read(ref _recorded);
+
+        /// <summary>
+        /// Stops recording and hands over what there is, nothing if it wasn't running.
+        /// </summary>
+        public float[] EndRecording()
         {
             lock (_lock)
             {
-                rmsDb = _rmsSamples > 0
-                    ? (float)Math.Max(10.0 * Math.Log10(Math.Max(_rmsPower / _rmsSamples, 1e-12)), -100.0)
-                    : -100f;
-
-                return _spectrum.Average(bandsDb);
+                float[] _done = _recording ?? Array.Empty<float>();
+                _recording = null;
+                return _recorded < _done.Length ? _done.AsSpan(0, _recorded).ToArray() : _done;
             }
         }
 
@@ -190,13 +185,26 @@ namespace OwnaudioNET.Effects.SmartMaster
 
                     float _abs = Math.Abs(_v);
                     if (_abs > _peak) _peak = _abs;
-                    _rmsPower += (double)_v * _v;
                 }
 
-                _rmsSamples += _read;
                 _lastMicLevel = _peak > 0.00001f ? MathF.Max(20f * MathF.Log10(_peak), -100f) : -100f;
-                _spectrum.Push(_pre.AsSpan(0, _read), _tap.Channels);
+                _record(_read, Math.Max(1, _tap.Channels));
             }
+        }
+
+        private void _record(int samples, int channels)
+        {
+            if (_recording == null) return;
+
+            int _at = _recorded;
+            for (int i = 0; i + channels <= samples && _at < _recording.Length; i += channels)
+            {
+                float _sum = 0f;
+                for (int c = 0; c < channels; c++) _sum += _pre[i + c];
+                _recording[_at++] = _sum / channels;
+            }
+
+            Volatile.Write(ref _recorded, _at);
         }
 
         public void Dispose()
