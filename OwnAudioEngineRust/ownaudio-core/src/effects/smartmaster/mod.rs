@@ -16,11 +16,15 @@
 //!                                                       output limiter ◄─────┘
 //! ```
 //!
-//! The stages that already exist as standalone effects ([`Equalizer30`],
-//! [`Compressor`], [`Limiter`]) delegate to those, so the composite stays
-//! numerically identical to running them individually.  The C#
-//! `SmartMasterEffect` remains the parameter model and preset owner and mirrors
-//! its config onto the parameters below.
+//! Without the crossover the L/R gains still apply, to the full range.
+//!
+//! The EQ, the compressor and the limiters are the standalone effects ([`Equalizer30`],
+//! [`Compressor`], [`Limiter`]), set up for this chain: the EQ doesn't clip, the limiters take
+//! care of that, and the compressor listens to the RMS level. The C# `SmartMasterEffect` owns
+//! the presets and mirrors its config onto the parameters below.
+//!
+//! Every setting can be moved while the music plays. What can't glide (the crossover switch
+//! moves the latency) dips to silence for a few milliseconds instead of clicking.
 //!
 //! # Parameter map
 //!
@@ -72,6 +76,7 @@ use super::compressor::{self, Compressor};
 use super::equalizer30::{Equalizer30, PARAM_BAND_0, PARAM_BAND_29, PARAM_BAND_Q_0};
 use super::limiter::{self, Limiter};
 use super::{Effect, EffectType, LatencyStage, PARAM_ENABLED, PARAM_MIX};
+use crate::smoothing::{RampedParam, DEFAULT_SMOOTH_MS};
 
 /// Q of every graphic EQ bell, wider than 1/3 octave so the bands overlap into a smooth
 /// curve. The C# side solves the band gains against it (`SmartMasterConfig.GraphicBandQ`),
@@ -112,6 +117,9 @@ const ALIGN: usize = 3;
 /// Initial crossover-scratch capacity in frames, grown off the hot path.
 const INITIAL_SCRATCH_FRAMES: usize = 4_096;
 
+/// Fade on either side of the dip when the crossover is switched.
+const SWITCH_FADE_MS: f32 = 5.0;
+
 /// [`SmartMaster::crossover_active`] as the mixer sees it, from the parameters alone.
 fn crossover_wanted(param: &dyn Fn(u32) -> Option<f32>) -> bool {
     let on = |id| param(id).is_some_and(|v| v >= 0.5);
@@ -145,11 +153,15 @@ pub struct SmartMaster {
 
     crossover: Crossover,
     crossover_engaged: bool,
-    /// Whether the last block went through the band split.
-    crossover_ran: bool,
+    /// Whether the last block went through the band split, `None` before the first one.
+    crossover_ran: Option<bool>,
+    /// Frames of silence and then of fade-in still to come after a switch.
+    switch_hold: usize,
+    switch_fade_in: usize,
+    switch_fade: usize,
     phase: PhaseAlignment,
     /// Per-band trim, linear: main L, main R, sub.
-    out_gain: [f32; ALIGN],
+    out_gain: [RampedParam; ALIGN],
     out_gain_db: [f32; ALIGN],
     main_limiter: Limiter,
     sub_limiter: Limiter,
@@ -164,9 +176,9 @@ pub struct SmartMaster {
 
     temp_l: Vec<f32>,
     temp_r: Vec<f32>,
-    sub_l: Vec<f32>,
-    sub_r: Vec<f32>,
+    /// Lows of the left channel, then the mono sub made of both.
     mono_sub: Vec<f32>,
+    sub_r: Vec<f32>,
     /// Interleaved scratch the main-band limiter runs over.
     band_scratch: Vec<f32>,
 }
@@ -181,6 +193,8 @@ impl SmartMaster {
         compressor.set_param(compressor::PARAM_RATIO, 4.0);
         compressor.set_param(compressor::PARAM_ATTACK, 10.0);
         compressor.set_param(compressor::PARAM_RELEASE, 100.0);
+        compressor.use_rms_detector();
+        compressor.fade_switching();
 
         let mut limiter = Limiter::new(sample_rate);
         limiter.set_param(limiter::PARAM_THRESHOLD, -0.1);
@@ -207,9 +221,12 @@ impl SmartMaster {
             compressor,
             crossover: Crossover::new(sample_rate, 80.0),
             crossover_engaged: false,
-            crossover_ran: false,
+            crossover_ran: None,
+            switch_hold: 0,
+            switch_fade_in: 0,
+            switch_fade: ((SWITCH_FADE_MS * 0.001 * sample_rate) as usize).max(1),
             phase: PhaseAlignment::new(sample_rate),
-            out_gain: [1.0; ALIGN],
+            out_gain: [RampedParam::new(1.0, sample_rate, DEFAULT_SMOOTH_MS); ALIGN],
             out_gain_db: [0.0; ALIGN],
             main_limiter: band_limiter(),
             sub_limiter: band_limiter(),
@@ -221,7 +238,6 @@ impl SmartMaster {
             invert: [false; ALIGN],
             temp_l: vec![0.0; INITIAL_SCRATCH_FRAMES],
             temp_r: vec![0.0; INITIAL_SCRATCH_FRAMES],
-            sub_l: vec![0.0; INITIAL_SCRATCH_FRAMES],
             sub_r: vec![0.0; INITIAL_SCRATCH_FRAMES],
             mono_sub: vec![0.0; INITIAL_SCRATCH_FRAMES],
             band_scratch: vec![0.0; INITIAL_SCRATCH_FRAMES * 2],
@@ -230,6 +246,7 @@ impl SmartMaster {
         for band in 0..=PARAM_BAND_29 - PARAM_BAND_0 {
             sm.eq.set_param(PARAM_BAND_Q_0 + band, GRAPHIC_Q);
         }
+        sm.eq.disable_hard_clip();
         sm.sync_comp_makeup();
         sm
     }
@@ -246,7 +263,6 @@ impl SmartMaster {
         if self.temp_l.len() < frames {
             self.temp_l.resize(frames, 0.0);
             self.temp_r.resize(frames, 0.0);
-            self.sub_l.resize(frames, 0.0);
             self.sub_r.resize(frames, 0.0);
             self.mono_sub.resize(frames, 0.0);
             self.band_scratch.resize(frames * 2, 0.0);
@@ -303,20 +319,78 @@ impl SmartMaster {
 
     /// Crossover, trim, then align: the order a driver sees it, up to the limiters.
     fn split_bands(&mut self, frames: usize) {
-        self.crossover
-            .process_channel(&mut self.temp_l[..frames], &mut self.sub_l[..frames], 0);
-        self.crossover
-            .process_channel(&mut self.temp_r[..frames], &mut self.sub_r[..frames], 1);
+        self.crossover.process(
+            &mut self.temp_l[..frames],
+            &mut self.temp_r[..frames],
+            &mut self.mono_sub[..frames],
+            &mut self.sub_r[..frames],
+        );
 
         for f in 0..frames {
-            self.mono_sub[f] = (self.sub_l[f] + self.sub_r[f]) * 0.5 * self.out_gain[2];
-            self.temp_l[f] *= self.out_gain[0];
-            self.temp_r[f] *= self.out_gain[1];
+            self.mono_sub[f] =
+                (self.mono_sub[f] + self.sub_r[f]) * 0.5 * self.out_gain[2].advance();
+            self.temp_l[f] *= self.out_gain[0].advance();
+            self.temp_r[f] *= self.out_gain[1].advance();
         }
 
         self.phase.process_channel(&mut self.temp_l[..frames], 0);
         self.phase.process_channel(&mut self.temp_r[..frames], 1);
         self.phase.process_channel(&mut self.mono_sub[..frames], 2);
+    }
+
+    /// The L/R gains with no crossover to apply them: a level match works on any system.
+    fn trim_mains(&mut self, buffer: &mut [f32], ch: usize) {
+        let [left, right, _] = &mut self.out_gain;
+        for frame in buffer.chunks_mut(ch) {
+            let (l, r) = (left.advance(), right.advance());
+            frame[0] *= l;
+            if let Some(s) = frame.get_mut(1) {
+                *s *= r;
+            }
+        }
+    }
+
+    /// Runs the band split or not, and hides the switch between the two. The old path plays
+    /// this block out into silence, the new one starts with the next.
+    fn process_outputs(&mut self, buffer: &mut [f32], ch: usize, frames: usize) {
+        self.out_gain.iter_mut().for_each(RampedParam::begin_block);
+
+        let wanted = self.crossover_active();
+        let ran = self.crossover_ran.unwrap_or(wanted);
+        if ran {
+            self.process_crossover_chain(buffer, ch, frames);
+        } else if self.enabled {
+            self.trim_mains(buffer, ch);
+        }
+
+        if self.switch_hold + self.switch_fade_in > 0 {
+            for frame in buffer.chunks_mut(ch) {
+                let gain = if self.switch_hold > 0 {
+                    self.switch_hold -= 1;
+                    0.0
+                } else {
+                    self.switch_fade_in = self.switch_fade_in.saturating_sub(1);
+                    1.0 - self.switch_fade_in as f32 / self.switch_fade as f32
+                };
+                frame.iter_mut().for_each(|s| *s *= gain);
+            }
+        }
+
+        if ran != wanted {
+            let fade = self.switch_fade.min(frames) as f32;
+            for (f, frame) in buffer.chunks_mut(ch).enumerate() {
+                let gain = (1.0 - (f + 1) as f32 / fade).max(0.0);
+                frame.iter_mut().for_each(|s| *s *= gain);
+            }
+            self.reset_bands();
+            self.switch_hold = if wanted {
+                self.main_limiter.latency_samples() as usize
+            } else {
+                0
+            };
+            self.switch_fade_in = self.switch_fade;
+        }
+        self.crossover_ran = Some(wanted);
     }
 
     /// Mirrors the C# `CompressorEffect._autoMakeupGain`: guess a makeup from
@@ -414,14 +488,7 @@ impl Effect for SmartMaster {
 
         // The limiters run either way. Switched off they are plain delay lines, and that
         // delay is the latency we reported.
-        let crossover = self.crossover_active();
-        if crossover {
-            if !self.crossover_ran {
-                self.reset_bands();
-            }
-            self.process_crossover_chain(buffer, ch, frames);
-        }
-        self.crossover_ran = crossover;
+        self.process_outputs(buffer, ch, frames);
         self.limiter.process(buffer, channels);
     }
 
@@ -490,7 +557,7 @@ impl Effect for SmartMaster {
             PARAM_OUT_GAIN_L..=PARAM_OUT_GAIN_SUB => {
                 let ch = (param_id - PARAM_OUT_GAIN_L) as usize;
                 self.out_gain_db[ch] = value.clamp(-24.0, 12.0);
-                self.out_gain[ch] = db_to_lin(self.out_gain_db[ch]);
+                self.out_gain[ch].set(db_to_lin(self.out_gain_db[ch]));
                 true
             }
             PARAM_MAIN_LIMIT_THRESHOLD => {
@@ -573,11 +640,16 @@ impl Effect for SmartMaster {
         self.compressor.reset();
         self.reset_bands();
         self.limiter.reset();
+        self.crossover_ran = None;
+        self.switch_hold = 0;
+        self.switch_fade_in = 0;
+        for gain in &mut self.out_gain {
+            gain.reset(gain.target());
+        }
 
         for buf in [
             &mut self.temp_l,
             &mut self.temp_r,
-            &mut self.sub_l,
             &mut self.sub_r,
             &mut self.mono_sub,
             &mut self.band_scratch,
@@ -950,5 +1022,172 @@ mod tests {
         let mut second = input.clone();
         sm.process(&mut second, 2);
         assert_eq!(first, second);
+    }
+
+    fn play(sm: &mut SmartMaster, buf: &mut [f32]) {
+        for block in buf.chunks_mut(1_024) {
+            sm.process(block, 2);
+        }
+    }
+
+    /// What is left of the left channel's second half without its best fitting sine, in dB
+    /// against that sine: noise and distortion together.
+    fn residual_db(buf: &[f32], freq: f64, sample_rate: f64) -> f64 {
+        let x: Vec<f64> = buf[buf.len() / 2..]
+            .chunks(2)
+            .map(|f| f[0] as f64)
+            .collect();
+        let w = 2.0 * std::f64::consts::PI * freq / sample_rate;
+        let [mut ss, mut cc, mut sc, mut xs, mut xc] = [0.0f64; 5];
+        for (i, v) in x.iter().enumerate() {
+            let (s, c) = (w * i as f64).sin_cos();
+            ss += s * s;
+            cc += c * c;
+            sc += s * c;
+            xs += v * s;
+            xc += v * c;
+        }
+        let det = ss * cc - sc * sc;
+        let (a, b) = ((xs * cc - xc * sc) / det, (xc * ss - xs * sc) / det);
+        let rest: f64 = x
+            .iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let (s, c) = (w * i as f64).sin_cos();
+                (v - a * s - b * c).powi(2)
+            })
+            .sum();
+        10.0 * (rest / (0.5 * (a * a + b * b) * x.len() as f64)).log10()
+    }
+
+    /// In `f32` the filters sat at -60 dB here, and at -40 on a 192 kHz device.
+    #[test]
+    fn the_filters_add_no_noise_at_any_rate() {
+        for sample_rate in [48_000.0f32, 192_000.0] {
+            let mut sm = SmartMaster::new(sample_rate);
+            for (band, gain) in [
+                (0, 2.0),
+                (1, 3.0),
+                (3, 3.0),
+                (5, 2.0),
+                (11, -2.0),
+                (28, 2.0),
+            ] {
+                sm.set_param(PARAM_BAND_0 + band, gain);
+            }
+            for (id, value) in [
+                (PARAM_SUBSONIC_ENABLED, 1.0),
+                (PARAM_CROSSOVER_ENABLED, 1.0),
+                (PARAM_PEQ_BASE + 1, 45.0),
+                (PARAM_PEQ_BASE + 2, 5.0),
+                (PARAM_PEQ_BASE + 3, -6.0),
+                (PARAM_LIMIT_THRESHOLD, 0.0),
+                (PARAM_LIMIT_CEILING, 0.0),
+            ] {
+                sm.set_param(id, value);
+            }
+
+            let mut buf: Vec<f32> = (0..sample_rate as usize)
+                .flat_map(|i| {
+                    let t = i as f64 / sample_rate as f64;
+                    let v = 0.35 * (2.0 * std::f64::consts::PI * 1_000.0 * t).sin();
+                    [v as f32; 2]
+                })
+                .collect();
+            play(&mut sm, &mut buf);
+
+            let left = residual_db(&buf, 1_000.0, sample_rate as f64);
+            assert!(left < -120.0, "{sample_rate} Hz: residual at {left:.1} dB");
+        }
+    }
+
+    /// The fourth difference all but removes a 100 Hz tone, a click stands out of it.
+    #[test]
+    fn settings_move_without_a_click() {
+        let cases: [(&str, &[(u32, f32)], &[(u32, f32)]); 7] = [
+            (
+                "crossover frequency",
+                &[(PARAM_CROSSOVER_ENABLED, 1.0)],
+                &[(PARAM_CROSSOVER_FREQ, 110.0)],
+            ),
+            ("crossover on", &[], &[(PARAM_CROSSOVER_ENABLED, 1.0)]),
+            (
+                "crossover off",
+                &[(PARAM_CROSSOVER_ENABLED, 1.0)],
+                &[(PARAM_CROSSOVER_ENABLED, 0.0)],
+            ),
+            (
+                "gains",
+                &[],
+                &[(PARAM_OUT_GAIN_L, 3.0), (PARAM_OUT_GAIN_L + 1, 3.0)],
+            ),
+            (
+                "sub delay",
+                &[(PARAM_DELAY_SUB, 1.0)],
+                &[(PARAM_DELAY_SUB, 4.0)],
+            ),
+            (
+                "sub polarity",
+                &[(PARAM_CROSSOVER_ENABLED, 1.0)],
+                &[(PARAM_INVERT_SUB, 1.0)],
+            ),
+            (
+                "compressor",
+                &[(PARAM_COMP_THRESHOLD, 0.1)],
+                &[(PARAM_COMP_ENABLED, 1.0)],
+            ),
+        ];
+
+        for (name, before, change) in cases {
+            let mut sm = SmartMaster::new(SR);
+            for &(id, value) in before {
+                sm.set_param(id, value);
+            }
+            let mut buf = stereo_tone(100.0, 0.25, 48_000);
+            let (first, rest) = buf.split_at_mut(24_576 * 2);
+            play(&mut sm, first);
+            for &(id, value) in change {
+                sm.set_param(id, value);
+            }
+            play(&mut sm, rest);
+
+            let left: Vec<f64> = buf.chunks(2).map(|f| f[0] as f64).collect();
+            let click = left[12_000..].windows(5).fold(0.0f64, |m, w| {
+                m.max((w[0] - 4.0 * w[1] + 6.0 * w[2] - 4.0 * w[3] + w[4]).abs())
+            });
+            let click = 20.0 * click.log10();
+            assert!(click < -50.0, "{name} clicks at {click:.1} dB");
+        }
+    }
+
+    #[test]
+    fn left_right_gains_work_without_the_crossover() {
+        let mut sm = SmartMaster::new(SR);
+        sm.set_param(PARAM_OUT_GAIN_L + 1, -6.0);
+        assert_eq!(
+            sm.latency_samples(),
+            240,
+            "a gain must not pull the split in"
+        );
+
+        let mut buf = stereo_tone(60.0, 0.2, 24_000);
+        play(&mut sm, &mut buf);
+        let want = db_to_lin(-6.0);
+        for f in buf[24_000..].chunks(2) {
+            assert!((f[1] - f[0] * want).abs() < 1.0e-6);
+        }
+    }
+
+    /// The EQ used to clip at 1.5 in the middle of the chain, long before any limiter.
+    #[test]
+    fn a_boost_past_full_scale_reaches_the_limiter_unclipped() {
+        let mut sm = SmartMaster::new(SR);
+        sm.set_param(PARAM_BAND_0 + 17, 9.0);
+        sm.set_param(PARAM_LIMIT_THRESHOLD, -3.0);
+        let mut buf = stereo_tone(1_000.0, 0.9, 48_000);
+        play(&mut sm, &mut buf);
+
+        let left = residual_db(&buf, 1_000.0, SR as f64);
+        assert!(left < -60.0, "distorts at {left:.1} dB");
     }
 }

@@ -45,6 +45,9 @@ const KNEE_WIDTH_DB: f32 = 6.0;
 const MIN_KNEE_DB: f32 = 0.0;
 const MAX_KNEE_DB: f32 = 24.0;
 
+/// Averaging time of the RMS detector.
+const RMS_WINDOW_MS: f32 = 10.0;
+
 /// Envelope values below this are treated as silence (reference parity).
 const ENV_FLOOR: f32 = 1.0e-6;
 
@@ -70,6 +73,15 @@ pub struct Compressor {
 
     // Detector state.
     envelope: f32,
+    /// Feed the envelope the RMS level instead of the peaks.
+    rms: bool,
+    mean_square: f32,
+    rms_coeff: f32,
+
+    /// How much of the gain change is applied, 0 while switched off. Without
+    /// [`fade_switching`](Self::fade_switching) it just stays at 1.
+    engage: RampedParam,
+    fades: bool,
 
     // Makeup gain smoother (linear): a makeup change during playback glides to
     // avoid a level step; it snaps before the first block so the steady-state
@@ -98,11 +110,39 @@ impl Compressor {
             knee_lower_db: 0.0,
             knee_upper_db: 0.0,
             envelope: 0.0,
+            rms: false,
+            mean_square: 0.0,
+            rms_coeff: 1.0 - (-1.0 / (RMS_WINDOW_MS * 0.001 * sample_rate)).exp(),
+            engage: RampedParam::new(1.0, sample_rate, DEFAULT_SMOOTH_MS),
+            fades: false,
             makeup_ramp: RampedParam::new(1.0, sample_rate, DEFAULT_SMOOTH_MS),
         };
         c.recompute();
         c.makeup_ramp.reset(c.makeup_lin);
         c
+    }
+
+    /// Listens to how loud the programme is and not to its peaks, so a kick drum doesn't pull
+    /// the rest of the mix down with it. The thresholds then read as RMS levels.
+    pub(crate) fn use_rms_detector(&mut self) {
+        self.rms = true;
+    }
+
+    /// Glides in and out when it is switched instead of jumping.
+    pub(crate) fn fade_switching(&mut self) {
+        self.fades = true;
+        self.engage.set(if self.enabled { 1.0 } else { 0.0 });
+    }
+
+    fn switch(&mut self, on: bool) {
+        if self.fades {
+            if on && !self.enabled && self.engage.current() < 1.0e-3 {
+                self.envelope = 0.0;
+                self.mean_square = 0.0;
+            }
+            self.engage.set(if on { 1.0 } else { 0.0 });
+        }
+        self.enabled = on;
     }
 
     /// Recomputes the cached coefficients from the current parameters.
@@ -125,7 +165,8 @@ impl Effect for Compressor {
 
     fn process(&mut self, buffer: &mut [f32], channels: u16) {
         self.makeup_ramp.begin_block();
-        if !self.enabled {
+        self.engage.begin_block();
+        if !self.enabled && (!self.fades || self.engage.current() < 1.0e-4) {
             return;
         }
 
@@ -150,6 +191,13 @@ impl Effect for Compressor {
                 if a > abs_input {
                     abs_input = a;
                 }
+            }
+
+            if self.rms {
+                self.mean_square = denormal::flush(
+                    self.mean_square + self.rms_coeff * (abs_input * abs_input - self.mean_square),
+                );
+                abs_input = self.mean_square.sqrt();
             }
 
             // 2. Peak envelope detection with separate attack / release.
@@ -178,7 +226,10 @@ impl Effect for Compressor {
             };
 
             // 4. Apply the shared gain together with makeup to every channel.
-            let applied = gain * mkp;
+            let mut applied = gain * mkp;
+            if self.fades {
+                applied = 1.0 + (applied - 1.0) * self.engage.advance();
+            }
             for s in frame.iter_mut() {
                 *s *= applied;
             }
@@ -190,7 +241,7 @@ impl Effect for Compressor {
     fn set_param(&mut self, param_id: u32, value: f32) -> bool {
         match param_id {
             PARAM_ENABLED => {
-                self.enabled = value >= 0.5;
+                self.switch(value >= 0.5);
                 true
             }
             // The compressor is always 100 % processed (reference parity); the
@@ -247,7 +298,9 @@ impl Effect for Compressor {
 
     fn reset(&mut self) {
         self.envelope = 0.0;
+        self.mean_square = 0.0;
         self.makeup_ramp.reset(self.makeup_lin);
+        self.engage.reset(self.engage.target());
     }
 
     fn is_enabled(&self) -> bool {
@@ -255,7 +308,7 @@ impl Effect for Compressor {
     }
 
     fn set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
+        self.switch(enabled);
     }
 }
 

@@ -49,7 +49,6 @@ impl Subsonic {
         if (self.frequency - frequency).abs() > 0.01 {
             self.frequency = frequency;
             self.recompute();
-            self.reset();
         }
     }
 
@@ -72,11 +71,11 @@ impl Subsonic {
 
         for frame in buffer.chunks_mut(ch) {
             for (c, sample) in frame.iter_mut().enumerate() {
-                let mut x = *sample;
+                let mut x = *sample as f64;
                 for stage in 0..2 {
                     x = self.state[c * 2 + stage].tick(&self.coeffs[stage], x);
                 }
-                *sample = x;
+                *sample = x as f32;
             }
         }
     }

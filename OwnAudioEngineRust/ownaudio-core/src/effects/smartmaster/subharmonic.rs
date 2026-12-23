@@ -96,16 +96,17 @@ impl DividerBand {
 
     #[inline]
     fn shape(&mut self, x: f32) -> f32 {
-        let y = self.out_hp_state.tick(&self.out_hp, x);
-        self.out_lp_state.tick(&self.out_lp, y)
+        let y = self.out_hp_state.tick(&self.out_hp, x as f64);
+        self.out_lp_state.tick(&self.out_lp, y) as f32
     }
 
     #[inline]
     fn tick(&mut self, x: f32) -> f32 {
-        let mut s = x;
+        let mut s = x as f64;
         for st in self.src_state.iter_mut() {
             s = st.tick(&self.src, s);
         }
+        let s = s as f32;
 
         let a = s.abs();
         let c = if a > self.env {
@@ -246,7 +247,7 @@ impl SubharmonicSynth {
             let sub = (lo * (1.0 - self.band_sel) + hi * self.band_sel) * amount;
 
             for s in frame.iter_mut() {
-                *s = (*s + sub).clamp(-1.5, 1.5);
+                *s += sub;
             }
         }
     }

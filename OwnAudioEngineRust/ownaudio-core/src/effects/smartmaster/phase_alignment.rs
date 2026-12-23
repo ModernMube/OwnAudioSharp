@@ -1,128 +1,134 @@
-//! Per-channel time-delay and phase-inversion alignment.
+//! Per-channel time-delay and polarity alignment for main L, main R and sub, up to 50 ms.
 //!
-//! Faithful Rust port of the reference C# `PhaseAlignment` used inside the
-//! SmartMaster chain: three channels (L, R, Sub) each own a delay line (up to
-//! 50 ms) and an optional polarity flip.  A channel with zero delay and no
-//! inversion is a pass-through.  All delay lines are pre-allocated at
-//! construction, so a delay change never allocates on the audio thread.
+//! Both can be changed while the music plays: a new delay fades over from the old tap to the
+//! new one, a polarity flip glides through zero. The lines are allocated at construction.
+
+use crate::smoothing::{RampedParam, DEFAULT_SMOOTH_MS};
 
 /// Number of aligned channels (L, R, Sub).
 const CHANNELS: usize = 3;
 
-/// Per-channel time-delay + phase-inversion alignment.
+const MAX_DELAY_MS: f32 = 50.0;
+const FADE_MS: f32 = 10.0;
+
+/// One channel's delay line with the tap it plays from.
+struct Line {
+    buffer: Vec<f32>,
+    write: usize,
+    /// Delay heard now, in samples, and the one asked for.
+    delay: usize,
+    target: usize,
+    /// The tap being faded in, with the frames done so far.
+    fading: Option<(usize, usize)>,
+    polarity: RampedParam,
+    started: bool,
+}
+
+impl Line {
+    fn new(sample_rate: f32) -> Self {
+        let len = (sample_rate * MAX_DELAY_MS * 0.001) as usize + 1;
+        Self {
+            buffer: vec![0.0; len],
+            write: 0,
+            delay: 0,
+            target: 0,
+            fading: None,
+            polarity: RampedParam::new(1.0, sample_rate, DEFAULT_SMOOTH_MS),
+            started: false,
+        }
+    }
+
+    #[inline]
+    fn tap(&self, delay: usize) -> f32 {
+        let len = self.buffer.len();
+        self.buffer[(self.write + len - delay) % len]
+    }
+
+    fn process(&mut self, block: &mut [f32], fade: usize) {
+        self.started = true;
+        self.polarity.begin_block();
+
+        for sample in block {
+            self.buffer[self.write] = *sample;
+
+            if self.fading.is_none() && self.target != self.delay {
+                self.fading = Some((self.target, 0));
+            }
+
+            let mut out = self.tap(self.delay);
+            if let Some((next, done)) = self.fading {
+                out += (self.tap(next) - out) * (done as f32 / fade as f32);
+                self.fading = Some((next, done + 1));
+                if done + 1 >= fade {
+                    self.delay = next;
+                    self.fading = None;
+                }
+            }
+
+            *sample = out * self.polarity.advance();
+            self.write = (self.write + 1) % self.buffer.len();
+        }
+    }
+
+    fn reset(&mut self) {
+        self.buffer.fill(0.0);
+        self.write = 0;
+        self.delay = self.target;
+        self.fading = None;
+        self.polarity.reset(self.polarity.target());
+        self.started = false;
+    }
+}
+
+/// Per-channel time-delay + polarity alignment.
 pub struct PhaseAlignment {
     sample_rate: f32,
-
-    /// Requested delays in milliseconds, per channel.
-    delays_ms: [f32; CHANNELS],
-    /// Delay in samples, per channel (derived from `delays_ms`).
-    delay_samples: [usize; CHANNELS],
-    /// Polarity flip flags, per channel.
-    invert: [bool; CHANNELS],
-
-    /// Ring-buffer delay line, per channel (length = max 50 ms).
-    delay_buffer: [Vec<f32>; CHANNELS],
-    /// Write cursor into each delay line.
-    write_index: [usize; CHANNELS],
+    fade: usize,
+    lines: [Line; CHANNELS],
 }
 
 impl PhaseAlignment {
-    /// Creates a phase-alignment stage for the given sample rate. Each channel's
-    /// delay line spans up to 50 ms.
     pub fn new(sample_rate: f32) -> Self {
         let sample_rate = if sample_rate > 0.0 {
             sample_rate
         } else {
             44_100.0
         };
-        let max_delay = ((sample_rate * 0.05) as usize).max(1);
         Self {
             sample_rate,
-            delays_ms: [0.0; CHANNELS],
-            delay_samples: [0; CHANNELS],
-            invert: [false; CHANNELS],
-            delay_buffer: [
-                vec![0.0; max_delay],
-                vec![0.0; max_delay],
-                vec![0.0; max_delay],
-            ],
-            write_index: [0; CHANNELS],
+            fade: ((FADE_MS * 0.001 * sample_rate) as usize).max(1),
+            lines: std::array::from_fn(|_| Line::new(sample_rate)),
         }
     }
 
-    /// Sets one channel's delay in milliseconds, recomputing its sample count and
-    /// clearing that channel's delay line when the value actually changes
-    /// (reference parity: a delay change resets the buffers).
+    /// One channel's delay in milliseconds, to the nearest sample.
     pub fn set_delay_ms(&mut self, channel: usize, delay_ms: f32) {
-        if channel >= CHANNELS {
-            return;
-        }
-        if (self.delays_ms[channel] - delay_ms).abs() > 0.01 {
-            self.delays_ms[channel] = delay_ms;
-            let max = self.delay_buffer[channel].len().saturating_sub(1);
-            let samples = (delay_ms * self.sample_rate / 1000.0) as i64;
-            self.delay_samples[channel] = samples.clamp(0, max as i64) as usize;
-            self.reset_channel(channel);
+        if let Some(line) = self.lines.get_mut(channel) {
+            let samples = (delay_ms.max(0.0) * self.sample_rate / 1000.0).round() as usize;
+            line.target = samples.min(line.buffer.len() - 1);
+            if !line.started {
+                line.delay = line.target;
+            }
         }
     }
 
     /// Sets one channel's polarity flip.
     pub fn set_invert(&mut self, channel: usize, invert: bool) {
-        if channel < CHANNELS {
-            self.invert[channel] = invert;
+        if let Some(line) = self.lines.get_mut(channel) {
+            line.polarity.set(if invert { -1.0 } else { 1.0 });
         }
     }
 
-    /// Applies delay and inversion to one channel's `buffer` in place. A channel
-    /// with zero delay and no inversion is left untouched.
+    /// Applies delay and polarity to one channel's `buffer` in place.
     pub fn process_channel(&mut self, buffer: &mut [f32], channel: usize) {
-        if channel >= CHANNELS {
-            return;
+        if let Some(line) = self.lines.get_mut(channel) {
+            line.process(buffer, self.fade);
         }
-
-        let delay = self.delay_samples[channel];
-        let invert = self.invert[channel];
-        if delay == 0 && !invert {
-            return;
-        }
-
-        let line = &mut self.delay_buffer[channel];
-        let size = line.len();
-        let mut write = self.write_index[channel];
-
-        for sample in buffer.iter_mut() {
-            line[write] = *sample;
-
-            let read = if write >= delay {
-                write - delay
-            } else {
-                write + size - delay
-            };
-            let mut out = line[read];
-            if invert {
-                out = -out;
-            }
-            *sample = out;
-
-            write += 1;
-            if write >= size {
-                write = 0;
-            }
-        }
-
-        self.write_index[channel] = write;
     }
 
     /// Clears every channel's delay line.
     pub fn reset(&mut self) {
-        for ch in 0..CHANNELS {
-            self.reset_channel(ch);
-        }
-    }
-
-    fn reset_channel(&mut self, channel: usize) {
-        self.delay_buffer[channel].iter_mut().for_each(|s| *s = 0.0);
-        self.write_index[channel] = 0;
+        self.lines.iter_mut().for_each(Line::reset);
     }
 }
 
@@ -177,5 +183,31 @@ mod tests {
         let mut b2 = vec![0.5f32; 300];
         p.process_channel(&mut b2, 2);
         assert_eq!(b1, b2);
+    }
+
+    #[test]
+    fn a_moved_delay_and_a_flip_do_not_step() {
+        let tone = |from: usize| -> Vec<f32> {
+            (from..from + 9_600)
+                .map(|i| (2.0 * std::f32::consts::PI * 80.0 * i as f32 / 48_000.0).sin())
+                .collect()
+        };
+        let mut p = PhaseAlignment::new(48_000.0);
+        let mut out = tone(0);
+        p.process_channel(&mut out, 2);
+        p.set_delay_ms(2, 3.0);
+        p.set_invert(2, true);
+        let mut rest = tone(9_600);
+        p.process_channel(&mut rest, 2);
+
+        // Settled it has to be exactly the old signal, 144 samples later and upside down.
+        let want = tone(9_600 - 144);
+        assert!((rest[9_000] + want[9_000]).abs() < 1.0e-5);
+
+        out.extend(rest);
+        let step = out
+            .windows(2)
+            .fold(0.0f32, |m, w| m.max((w[1] - w[0]).abs()));
+        assert!(step < 0.03, "jumped by {step}");
     }
 }

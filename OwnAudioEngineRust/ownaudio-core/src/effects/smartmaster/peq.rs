@@ -171,11 +171,11 @@ impl ParametricEq {
 
         for frame in buffer.chunks_mut(ch) {
             for (c, sample) in frame.iter_mut().enumerate() {
-                let mut x = *sample;
+                let mut x = *sample as f64;
                 for &b in &self.active[..self.active_count] {
                     x = self.state[c * BANDS + b].tick(&self.bands[b].coeffs, x);
                 }
-                *sample = x;
+                *sample = x as f32;
             }
         }
     }

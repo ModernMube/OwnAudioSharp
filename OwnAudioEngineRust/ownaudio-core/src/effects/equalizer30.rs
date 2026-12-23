@@ -11,6 +11,10 @@
 //! defaults mirror the C# effect so the two implementations are numerically
 //! equivalent (the basis of the 2.2 reference comparison).
 //!
+//! **Double precision:** the coefficients and the filter state are `f64`. The poles of a 20 Hz
+//! bell sit so close to the unit circle that in `f32` the bank added noise at -60 dB and missed
+//! its gains, by decibels at 192 kHz.
+//!
 //! **Denormal protection (2.12):** the recursive `z1/z2` states are flushed on
 //! every update so a fading-out IIR tail never parks in the subnormal range
 //! (which would trigger a 10–100× CPU assist on x86_64 / some ARM cores).
@@ -113,19 +117,22 @@ pub struct Equalizer30 {
     freqs: [f32; BANDS],
 
     // Normalized peaking-biquad coefficients (structure-of-arrays, one per band).
-    b0: [f32; BANDS],
-    b1: [f32; BANDS],
-    b2: [f32; BANDS],
-    a1: [f32; BANDS],
-    a2: [f32; BANDS],
+    b0: [f64; BANDS],
+    b1: [f64; BANDS],
+    b2: [f64; BANDS],
+    a1: [f64; BANDS],
+    a2: [f64; BANDS],
+
+    /// Clamp the output at [`HARD_CLIP`]. SmartMaster takes it off, a limiter follows there.
+    hard_clip: bool,
 
     // Indices of bands with non-zero gain, evaluated on the hot path.
     active: [usize; BANDS],
     active_count: usize,
 
     // Per-channel Transposed-Direct-Form-II state, flattened as `channel * BANDS + band`.
-    z1: Vec<f32>,
-    z2: Vec<f32>,
+    z1: Vec<f64>,
+    z2: Vec<f64>,
     // Per-band dB-gain smoother; a gain change during playback glides at the
     // per-sample time constant while its biquad coefficients are recomputed once
     // per block (block-rate coefficient update — no zipper on a live band drag).
@@ -158,6 +165,7 @@ impl Equalizer30 {
             b2: [0.0; BANDS],
             a1: [0.0; BANDS],
             a2: [0.0; BANDS],
+            hard_clip: true,
             active: [0; BANDS],
             active_count: 0,
             z1: vec![0.0; PREALLOC_CHANNELS * BANDS],
@@ -169,6 +177,11 @@ impl Equalizer30 {
             eq.update_filter(band);
         }
         eq
+    }
+
+    /// For a chain with a limiter behind the EQ, which does the job without the distortion.
+    pub(crate) fn disable_hard_clip(&mut self) {
+        self.hard_clip = false;
     }
 
     /// Advances every band's dB-gain smoother by one block and recomputes the
@@ -195,15 +208,15 @@ impl Equalizer30 {
     /// Recomputes the normalized RBJ peaking-biquad coefficients for one band
     /// from its centre frequency / Q and its current gain.
     fn update_filter(&mut self, band: usize) {
-        let freq = self.freqs[band];
-        let q = self.q[band];
-        let gain = self.gains_db[band];
+        let freq = self.freqs[band] as f64;
+        let q = self.q[band] as f64;
+        let gain = self.gains_db[band] as f64;
 
-        let omega = 2.0 * std::f32::consts::PI * freq / self.sample_rate;
+        let omega = 2.0 * std::f64::consts::PI * freq / self.sample_rate as f64;
         let sin_omega = omega.sin();
         let cos_omega = omega.cos();
         let alpha = sin_omega / (2.0 * q);
-        let a = 10.0f32.powf(gain / 40.0);
+        let a = 10.0f64.powf(gain / 40.0);
 
         let b0 = 1.0 + alpha * a;
         let b1 = -2.0 * cos_omega;
@@ -293,26 +306,27 @@ impl Effect for Equalizer30 {
                 let state_base = ch * BANDS;
                 let i = frame_base + ch;
                 let dry_in = buffer[i];
-                let mut input = dry_in;
+                let mut input = dry_in as f64;
 
                 for a in 0..self.active_count {
                     let band = self.active[a];
                     let s = state_base + band;
 
                     let output = self.b0[band] * input + self.z1[s];
-                    self.z1[s] = denormal::flush(
+                    self.z1[s] = denormal::flush64(
                         self.b1[band] * input - self.a1[band] * output + self.z2[s],
                     );
-                    self.z2[s] = denormal::flush(self.b2[band] * input - self.a2[band] * output);
+                    self.z2[s] = denormal::flush64(self.b2[band] * input - self.a2[band] * output);
                     input = output;
                 }
 
-                if input.abs() > HARD_CLIP {
-                    input = input.signum() * HARD_CLIP;
+                let mut wet = input as f32;
+                if self.hard_clip && wet.abs() > HARD_CLIP {
+                    wet = wet.signum() * HARD_CLIP;
                 }
                 // B.6.2: blend the wet filter output with the dry signal by `mix`
                 // (previously the parameter was inert and always ran fully wet).
-                buffer[i] = dry_in * dry + input * mix;
+                buffer[i] = dry_in * dry + wet * mix;
             }
         }
     }
@@ -722,7 +736,7 @@ mod tests {
 
         for &s in eq.z1.iter().chain(eq.z2.iter()) {
             assert!(
-                s == 0.0 || s.abs() >= f32::MIN_POSITIVE,
+                s == 0.0 || s.abs() >= f32::MIN_POSITIVE as f64,
                 "state {s} parked in the subnormal range"
             );
         }

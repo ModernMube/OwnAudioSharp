@@ -1,19 +1,20 @@
-//! RBJ biquad sections shared by the SmartMaster stages (subsonic HPF, the
-//! parametric EQ and the subharmonic synth's band-passes).
+//! RBJ biquad sections shared by the SmartMaster stages: subsonic HPF, parametric EQ,
+//! crossover and the subharmonic synth's band-passes.
 //!
-//! The crossover keeps its own copy — it is a straight port and predates this
-//! module.
+//! `f64` inside. Everything here works at the bottom of the spectrum, where the poles are so
+//! close to the unit circle that `f32` left the subsonic filter with noise at -75 dB, and at
+//! -56 dB on a 192 kHz device.
 
 use crate::denormal;
 
 /// Normalized biquad coefficients (`a0` already divided out).
 #[derive(Clone, Copy)]
 pub(crate) struct Coeffs {
-    pub b0: f32,
-    pub b1: f32,
-    pub b2: f32,
-    pub a1: f32,
-    pub a2: f32,
+    pub b0: f64,
+    pub b1: f64,
+    pub b2: f64,
+    pub a1: f64,
+    pub a2: f64,
 }
 
 impl Coeffs {
@@ -26,7 +27,7 @@ impl Coeffs {
         a2: 0.0,
     };
 
-    fn normalize(b: [f32; 3], a: [f32; 3]) -> Self {
+    fn normalize(b: [f64; 3], a: [f64; 3]) -> Self {
         let inv = 1.0 / a[0];
         Self {
             b0: b[0] * inv,
@@ -40,7 +41,7 @@ impl Coeffs {
     /// 2nd-order high-pass at `freq` with the given Q.
     pub fn highpass(sample_rate: f32, freq: f32, q: f32) -> Self {
         let (sin_w, cos_w) = omega(sample_rate, freq);
-        let alpha = sin_w / (2.0 * q);
+        let alpha = sin_w / (2.0 * q as f64);
         Self::normalize(
             [(1.0 + cos_w) / 2.0, -(1.0 + cos_w), (1.0 + cos_w) / 2.0],
             [1.0 + alpha, -2.0 * cos_w, 1.0 - alpha],
@@ -50,7 +51,7 @@ impl Coeffs {
     /// 2nd-order low-pass at `freq` with the given Q.
     pub fn lowpass(sample_rate: f32, freq: f32, q: f32) -> Self {
         let (sin_w, cos_w) = omega(sample_rate, freq);
-        let alpha = sin_w / (2.0 * q);
+        let alpha = sin_w / (2.0 * q as f64);
         Self::normalize(
             [(1.0 - cos_w) / 2.0, 1.0 - cos_w, (1.0 - cos_w) / 2.0],
             [1.0 + alpha, -2.0 * cos_w, 1.0 - alpha],
@@ -60,7 +61,7 @@ impl Coeffs {
     /// Band-pass with unity gain at the centre.
     pub fn bandpass(sample_rate: f32, freq: f32, q: f32) -> Self {
         let (sin_w, cos_w) = omega(sample_rate, freq);
-        let alpha = sin_w / (2.0 * q);
+        let alpha = sin_w / (2.0 * q as f64);
         Self::normalize(
             [alpha, 0.0, -alpha],
             [1.0 + alpha, -2.0 * cos_w, 1.0 - alpha],
@@ -70,8 +71,8 @@ impl Coeffs {
     /// Peaking bell, `gain_db` at the centre.
     pub fn peaking(sample_rate: f32, freq: f32, q: f32, gain_db: f32) -> Self {
         let (sin_w, cos_w) = omega(sample_rate, freq);
-        let alpha = sin_w / (2.0 * q);
-        let a = 10.0f32.powf(gain_db / 40.0);
+        let alpha = sin_w / (2.0 * q as f64);
+        let a = 10.0f64.powf(gain_db as f64 / 40.0);
         Self::normalize(
             [1.0 + alpha * a, -2.0 * cos_w, 1.0 - alpha * a],
             [1.0 + alpha / a, -2.0 * cos_w, 1.0 - alpha / a],
@@ -81,8 +82,8 @@ impl Coeffs {
     /// Low shelf, `gain_db` below the corner.
     pub fn low_shelf(sample_rate: f32, freq: f32, q: f32, gain_db: f32) -> Self {
         let (sin_w, cos_w) = omega(sample_rate, freq);
-        let a = 10.0f32.powf(gain_db / 40.0);
-        let beta = 2.0 * a.sqrt() * (sin_w / (2.0 * q));
+        let a = 10.0f64.powf(gain_db as f64 / 40.0);
+        let beta = 2.0 * a.sqrt() * (sin_w / (2.0 * q as f64));
         let ap1 = a + 1.0;
         let am1 = a - 1.0;
 
@@ -103,8 +104,8 @@ impl Coeffs {
     /// High shelf, `gain_db` above the corner.
     pub fn high_shelf(sample_rate: f32, freq: f32, q: f32, gain_db: f32) -> Self {
         let (sin_w, cos_w) = omega(sample_rate, freq);
-        let a = 10.0f32.powf(gain_db / 40.0);
-        let beta = 2.0 * a.sqrt() * (sin_w / (2.0 * q));
+        let a = 10.0f64.powf(gain_db as f64 / 40.0);
+        let beta = 2.0 * a.sqrt() * (sin_w / (2.0 * q as f64));
         let ap1 = a + 1.0;
         let am1 = a - 1.0;
 
@@ -125,30 +126,30 @@ impl Coeffs {
 
 /// Clamped angular frequency, as sin/cos. Kept below Nyquist so a silly
 /// parameter can't blow the coefficients up.
-fn omega(sample_rate: f32, freq: f32) -> (f32, f32) {
+fn omega(sample_rate: f32, freq: f32) -> (f64, f64) {
     let sr = if sample_rate > 0.0 {
         sample_rate
     } else {
         44_100.0
     };
-    let f = freq.clamp(1.0, sr * 0.49);
-    let w = 2.0 * std::f32::consts::PI * f / sr;
+    let f = freq.clamp(1.0, sr * 0.49) as f64;
+    let w = 2.0 * std::f64::consts::PI * f / sr as f64;
     (w.sin(), w.cos())
 }
 
 /// Transposed-DF-II state for one section on one channel.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct State {
-    z1: f32,
-    z2: f32,
+    z1: f64,
+    z2: f64,
 }
 
 impl State {
     #[inline]
-    pub fn tick(&mut self, c: &Coeffs, x: f32) -> f32 {
+    pub fn tick(&mut self, c: &Coeffs, x: f64) -> f64 {
         let y = c.b0 * x + self.z1;
-        self.z1 = denormal::flush(c.b1 * x - c.a1 * y + self.z2);
-        self.z2 = denormal::flush(c.b2 * x - c.a2 * y);
+        self.z1 = denormal::flush64(c.b1 * x - c.a1 * y + self.z2);
+        self.z2 = denormal::flush64(c.b2 * x - c.a2 * y);
         y
     }
 
@@ -170,9 +171,9 @@ mod tests {
         let mut sum = 0.0f64;
         for i in 0..n {
             let x = (2.0 * std::f32::consts::PI * freq * i as f32 / sample_rate).sin();
-            let y = s.tick(c, x);
+            let y = s.tick(c, x as f64);
             if i > n / 2 {
-                sum += (y * y) as f64;
+                sum += y * y;
             }
         }
         ((sum / (n / 2) as f64).sqrt() * std::f64::consts::SQRT_2) as f32

@@ -29,6 +29,17 @@ pub fn flush(x: f32) -> f32 {
     }
 }
 
+/// Same for the filters that keep their state in `f64`. The limit stays the `f32` one, below
+/// that the tail is long gone from the output anyway.
+#[inline]
+pub fn flush64(x: f64) -> f64 {
+    if x.abs() < f32::MIN_POSITIVE as f64 {
+        0.0
+    } else {
+        x
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
