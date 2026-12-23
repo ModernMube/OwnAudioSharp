@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using FluentAssertions;
 using Ownaudio.Core;
 using OwnaudioNET.Core;
+using OwnaudioNET.Effects.VST;
 using OwnaudioNET.Engine;
 using OwnaudioNET.Mixing;
 using OwnaudioNET.Sources;
+using OwnVST3Host;
 using Xunit;
 using AudioEngineFactory = OwnaudioNET.Engine.AudioEngineFactory;
 
@@ -194,5 +197,21 @@ public sealed class AudioMixerRustNativeParameterWiringTests : IDisposable
         mixer.PollRustPlaybackEndedOnce();
 
         _raised.Should().Be(2);
+    }
+
+    /// <summary>
+    /// The plugin may change its latency on the chain, so it has to go out with every mirror and
+    /// not just when the bridge is built. Id 2 is PARAM_LATENCY in vst.rs. No plugin loaded here, hence the 0.
+    /// </summary>
+    [Fact]
+    public void APluginsLatency_IsMirroredNextToEnableAndMix()
+    {
+        using var wrapper = new ThreadedVst3Wrapper();
+        using var effect = new VST3EffectProcessor(wrapper) { Enabled = false, Mix = 0.5f };
+        var _sent = new Dictionary<uint, float>();
+
+        RustEffectAdapters.Mirror(effect, (id, value) => _sent[id] = value);
+
+        _sent.Should().Equal(new Dictionary<uint, float> { [0] = 0f, [1] = 0.5f, [2] = 0f });
     }
 }

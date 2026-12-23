@@ -71,7 +71,8 @@ namespace OwnaudioNET.Effects.VST
 
         /// <summary>
         /// Plugin latency in samples per channel, straight from the native host.
-        /// The mixer delay-compensates the other tracks with this. Zero before init.
+        /// The mixer delay-compensates the other tracks with this, and follows when the plugin
+        /// changes it later (oversampling, look-ahead). Zero before init.
         /// </summary>
         public int LatencySamples => _threaded.InnerWrapper?.LatencySamples ?? 0;
 
@@ -265,7 +266,8 @@ namespace OwnaudioNET.Effects.VST
         public void ResetPosition() => _threaded.ResetTransportPosition();
 
         /// <summary>
-        /// Param change via the SPSC queue, applied before the next block.
+        /// Param change for the next block, any thread. However many you set, none gets lost,
+        /// the last value of each wins.
         /// </summary>
         public void SetParameter(int id, double value) => _threaded.SetParameter(id, value);
 

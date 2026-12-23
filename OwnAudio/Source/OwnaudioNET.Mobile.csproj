@@ -32,7 +32,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="10.0.303" PrivateAssets="All" />
-    <PackageReference Include="OwnAudioVst" Version="2.1.2" />
+    <PackageReference Include="OwnAudioVst" Version="2.2.0" />
   </ItemGroup>
 
   <ItemGroup>

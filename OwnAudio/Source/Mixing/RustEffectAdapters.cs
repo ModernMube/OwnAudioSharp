@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using OwnaudioNET.Effects.VST;
 using OwnaudioNET.Interfaces;
 using ME = OwnaudioNET.Effects;
 using SM = OwnaudioNET.Effects.SmartMaster;
@@ -13,7 +14,7 @@ namespace OwnaudioNET.Mixing;
 /// on the audio thread is the live DSP. Direct Process() / Matchering use a
 /// separate standalone native instance (same engine, different handle).
 /// VST3 has no adapter of its own — it is built from the plugin instance, not from a
-/// type tag — but the shared enable and mix ids still travel through Mirror. Any other
+/// type tag — but enable, mix and its latency still travel through Mirror. Any other
 /// type with no adapter throws when it is added to a mixer.
 /// </summary>
 internal static class RustEffectAdapters
@@ -23,6 +24,9 @@ internal static class RustEffectAdapters
 
     /// <summary>Shared id: wet/dry mix (ignored where the native effect has none).</summary>
     private const uint ParamMix = 1;
+
+    /// <summary>VST bridge only: plugin latency in frames, PARAM_LATENCY over there.</summary>
+    private const uint ParamVstLatency = 2;
 
     /// <summary>One native param change (id + value) for the paired effect.</summary>
     internal delegate void ParamSink(uint paramId, float value);
@@ -88,7 +92,9 @@ internal static class RustEffectAdapters
         sink(ParamEnabled, effect.Enabled ? 1f : 0f);
         sink(ParamMix, effect.Mix);
 
-        if (_adapters.TryGetValue(effect.GetType(), out Adapter? adapter))
+        if (effect is VST3EffectProcessor vst)
+            sink(ParamVstLatency, vst.LatencySamples);
+        else if (_adapters.TryGetValue(effect.GetType(), out Adapter? adapter))
             adapter.Mirror(effect, sink);
     }
 

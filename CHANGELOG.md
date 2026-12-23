@@ -3,6 +3,28 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## Unreleased
+
+### Changed
+
+- **OwnAudioVst 2.2.0.** What you notice of it here:
+  - A mono plugin on a stereo track gets both sides, (L+R)/2, and plays on both. It used to process the left
+    channel and leave the right one dry.
+  - No parameter change is lost any more. More than 1024 between two blocks, a project loading with the
+    engine stopped for one, used to be dropped.
+  - `VST3PluginHost.IsEditorOpen` turns false when the user closes the window.
+  - A block with NaN or infinity in it is muted and no longer reaches the mixer.
+  - On macOS, opening the editor of some AudioUnits (Apple's AUDelay for one) a second time no longer crashes.
+  - Linux needs glibc 2.35 for plugins instead of 2.38, Windows no Visual C++ Redistributable.
+- `VST3PluginHost.DisposeAsync` unloads the plugin off the calling thread on Windows and Linux too, a slow
+  one no longer holds up the UI.
+
+### Fixed
+
+- **The tracks stay together when a plugin changes its latency while it runs**, with an oversampling menu or
+  a look-ahead switch. The mixer went by the latency the plugin had when it was added: the other tracks, a
+  partial mix and the bypassed signal were off by the difference from then on.
+
 ## 4.0.15-preview.3 — 2026-12-22
 
 A release about timing, dropouts and load; the native engine was reviewed from end to end. In short:

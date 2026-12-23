@@ -184,7 +184,8 @@ public sealed partial class AudioMixer
         //A VST needs no special case any more: the rust bridge delays its dry path by the
         //plugin latency, so its own bypass and dry/wet land level with the wet output. That
         //is what the host bypass used to be here for. The plugin's own params still go
-        //straight to the plugin; only enable and mix travel through the mirror.
+        //straight to the plugin; only enable, mix and the latency, which a plugin may change
+        //while it runs, travel through the mirror.
         int _generation = pair.Managed.ResetGeneration;
         if (_generation != pair.LastResetGeneration)
         {

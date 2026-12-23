@@ -1021,6 +1021,42 @@ mod tests {
     }
 
     #[test]
+    fn the_other_tracks_follow_a_plugin_that_changes_its_latency() {
+        use crate::effects::vst::{VstAudioBuffer, VstEffect, PARAM_LATENCY};
+        use crate::effects::PARAM_ENABLED;
+
+        unsafe extern "C" fn silent(_: *mut std::ffi::c_void, _: *mut VstAudioBuffer) -> bool {
+            true
+        }
+
+        let (mut ctl, mut mixer) = wired();
+        let mut impulse = vec![0.0f32; 512];
+        impulse[0] = 0.25;
+
+        let (a, sa) = ctl.add_track().unwrap();
+        ctl.set_track_source(a, Some(Box::new(VecSource::new(impulse.clone()))))
+            .unwrap();
+        let plugin = VstEffect::new(std::ptr::null_mut(), silent, 2, 512, 16);
+        let fx = ctl.add_effect(a, Box::new(plugin)).unwrap();
+        ctl.set_effect_param(a, fx, PARAM_ENABLED, 0.0).unwrap();
+
+        let (b, sb) = ctl.add_track().unwrap();
+        ctl.set_track_source(b, Some(Box::new(VecSource::new(impulse))))
+            .unwrap();
+
+        assert!(ctl.set_effect_param(a, fx, PARAM_LATENCY, 128.0).unwrap());
+
+        sa.set_state(TrackState::Playing);
+        sb.set_state(TrackState::Playing);
+
+        let mut out = vec![0.0f32; 512];
+        mixer.mix(&mut out);
+
+        assert_eq!(out[16], 0.0, "somebody still goes by the old latency");
+        assert_eq!(out[128], 0.5, "both impulses belong at the new one");
+    }
+
+    #[test]
     fn a_bypassed_lookahead_effect_keeps_its_track_aligned() {
         use crate::effects::owncompressor::{OwnCompressor, PARAM_LOOKAHEAD};
         use crate::effects::PARAM_ENABLED;

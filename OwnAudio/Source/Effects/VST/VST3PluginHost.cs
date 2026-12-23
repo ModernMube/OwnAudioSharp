@@ -61,7 +61,7 @@ namespace OwnaudioNET.Effects.VST
         public bool HasEditor => _hasEditor;
 
         /// <summary>
-        /// Is the editor window up right now.
+        /// Is the editor window up right now. Also false once the user closed it with its own button.
         /// </summary>
         public bool IsEditorOpen => _editorController?.IsEditorOpen ?? false;
 
@@ -326,8 +326,8 @@ namespace OwnaudioNET.Effects.VST
         }
 
         /// <summary>
-        /// Param change through the lock-free queue, applied on the audio thread before the next
-        /// block (~11 ms at 44100/512). Callable from anywhere.
+        /// Param change for the next block (~11 ms at 44100/512), lock-free. Callable from anywhere,
+        /// as often as you like: the last value of each param wins.
         /// </summary>
         public void SetParameter(int id, double value)
         {
@@ -494,7 +494,8 @@ namespace OwnaudioNET.Effects.VST
 
         /// <summary>
         /// The good teardown on macOS. The editor goes away on the main thread, so we give the
-        /// run loop 200 ms before the plugin is freed under it. Elsewhere it is just Dispose.
+        /// run loop 200 ms before the plugin is freed under it. The unload itself never runs on the
+        /// calling thread, on any platform.
         /// </summary>
         public async ValueTask DisposeAsync()
         {
@@ -508,7 +509,7 @@ namespace OwnaudioNET.Effects.VST
             if (OperatingSystem.IsMacOS())
                 await Task.Delay(200).ConfigureAwait(false);
 
-            _threaded?.Dispose();
+            await _threaded.DisposeAsync().ConfigureAwait(false);
 
             Log.Info($"[VST3] '{_name}' unloaded");
         }

@@ -14,7 +14,15 @@
 
 use std::os::raw::c_void;
 
-use super::{Effect, EffectType, PARAM_ENABLED, PARAM_MIX};
+use super::{Effect, EffectType, LatencyParam, PARAM_ENABLED, PARAM_MIX};
+
+/// Param ID 2 — the plugin's latency in frames. Some change it while they run (an oversampling
+/// menu, a look-ahead switch) and the control plane passes the new one on here.
+pub const PARAM_LATENCY: u32 = 2;
+
+/// Frames the dry delay line has room for, unless the plugin starts out with more than that.
+/// Only what the latency really uses is ever touched.
+const LATENCY_ROOM: usize = 1 << 16;
 
 /// Planar audio buffer passed to the plugin's process callback.
 ///
@@ -66,11 +74,6 @@ pub struct VstEffect {
     enabled: bool,
     /// Dry/wet mix in `[0, 1]` (`1.0` = fully wet, the natural insert default).
     mix: f32,
-    /// Plugin processing latency in frames, reported to the mixer for plugin
-    /// delay compensation. Constant for the effect's lifetime (set at construction
-    /// from the host); stays reported while bypassed, since native bypass keeps the
-    /// same latency.
-    latency: u32,
     /// Maximum channel count the planar scratch was sized for.
     max_channels: usize,
     /// Maximum block size (samples per channel) the planar scratch was sized for.
@@ -83,8 +86,8 @@ pub struct VstEffect {
     in_ptrs: Vec<*mut f32>,
     /// Array of output plane pointers handed to the plugin (rebuilt per block).
     out_ptrs: Vec<*mut f32>,
-    /// Dry delay line, `latency` frames of `max_channels`, so the dry signal comes
-    /// out level with the plugin's own output. Without it a partial mix combs the
+    /// Dry delay line, the first `latency_frames` frames of `max_channels` are in use.
+    /// It is there so the dry signal comes out level with the plugin's own output. Without it a partial mix combs the
     /// two against each other and a bypass flip jumps by the plugin latency —
     /// which is why bypass used to have to go to the host instead.
     dry_ring: Vec<f32>,
@@ -92,7 +95,8 @@ pub struct VstEffect {
     dry_idx: usize,
     /// The delayed dry for the block being processed.
     dry_block: Vec<f32>,
-    /// `latency` as a frame count, 0 for a zero-latency plugin.
+    /// Plugin processing latency in frames, what the mixer goes by for delay
+    /// compensation. Moves with [`PARAM_LATENCY`] only, a bypass leaves it alone.
     latency_frames: usize,
 }
 
@@ -136,18 +140,42 @@ impl VstEffect {
             process_fn,
             enabled: true,
             mix: 1.0,
-            latency,
             max_channels: channels,
             max_block: block,
             in_planar,
             out_planar,
             in_ptrs: vec![std::ptr::null_mut(); channels],
             out_ptrs: vec![std::ptr::null_mut(); channels],
-            dry_ring: vec![0.0f32; latency as usize * channels],
+            dry_ring: vec![0.0f32; LATENCY_ROOM.max(latency as usize) * channels],
             dry_idx: 0,
             dry_block: vec![0.0f32; block * channels],
             latency_frames: latency as usize,
         }
+    }
+
+    fn latency_range(&self) -> LatencyParam {
+        let max_frames = (self.dry_ring.len() / self.max_channels) as u32;
+        LatencyParam {
+            param_id: PARAM_LATENCY,
+            frames_per_unit: 1.0,
+            min_value: 0.0,
+            max_value: max_frames as f32,
+            max_frames,
+        }
+    }
+
+    /// Starts the dry over from silence: the plugin was restarted for its new latency and
+    /// has a gap of its own there.
+    fn set_latency(&mut self, frames: usize) {
+        if frames != self.latency_frames {
+            self.latency_frames = frames;
+            self.clear_dry();
+        }
+    }
+
+    fn clear_dry(&mut self) {
+        self.dry_ring[..self.latency_frames * self.max_channels].fill(0.0);
+        self.dry_idx = 0;
     }
 }
 
@@ -258,6 +286,10 @@ impl Effect for VstEffect {
                 self.mix = value.clamp(0.0, 1.0);
                 true
             }
+            PARAM_LATENCY => {
+                self.set_latency(self.latency_range().frames_for(value) as usize);
+                true
+            }
             _ => false,
         }
     }
@@ -266,6 +298,7 @@ impl Effect for VstEffect {
         match param_id {
             PARAM_ENABLED => Some(if self.enabled { 1.0 } else { 0.0 }),
             PARAM_MIX => Some(self.mix),
+            PARAM_LATENCY => Some(self.latency_frames as f32),
             _ => None,
         }
     }
@@ -277,9 +310,8 @@ impl Effect for VstEffect {
         for plane in &mut self.out_planar {
             plane.iter_mut().for_each(|s| *s = 0.0);
         }
-        self.dry_ring.iter_mut().for_each(|s| *s = 0.0);
         self.dry_block.iter_mut().for_each(|s| *s = 0.0);
-        self.dry_idx = 0;
+        self.clear_dry();
     }
 
     fn is_enabled(&self) -> bool {
@@ -296,7 +328,11 @@ impl Effect for VstEffect {
     }
 
     fn latency_samples(&self) -> u32 {
-        self.latency
+        self.latency_frames as u32
+    }
+
+    fn latency_param(&self) -> Option<LatencyParam> {
+        Some(self.latency_range())
     }
 }
 
@@ -481,5 +517,50 @@ mod tests {
                 "bypassed frame {f} has to be the dry delayed by the plugin latency"
             );
         }
+    }
+
+    /// The plugin came back from a restart with another latency: the dry has to move there
+    /// with it, up and down, and nothing from before may turn up again.
+    #[test]
+    fn the_dry_follows_a_latency_that_changes_later() {
+        let mut fx = VstEffect::new(std::ptr::null_mut(), doubling_process, 2, 64, 3);
+        fx.set_param(PARAM_ENABLED, 0.0);
+
+        for latency in [3usize, 10, 0, 5] {
+            assert!(fx.set_param(PARAM_LATENCY, latency as f32));
+            assert_eq!(fx.latency_samples(), latency as u32);
+            assert_eq!(fx.get_param(PARAM_LATENCY), Some(latency as f32));
+
+            let mut buf = [0.0f32; 64];
+            (buf[0], buf[1]) = (1.0, -1.0);
+            buf[62] = 9.0;
+            fx.process(&mut buf, 2);
+
+            let first = buf.iter().position(|s| *s != 0.0);
+            assert_eq!(first, Some(latency * 2), "dry is not {latency} frames late");
+            assert_eq!(buf[latency * 2 + 1], -1.0);
+        }
+    }
+
+    /// Resending the same value must not cost the dry its history.
+    #[test]
+    fn an_unchanged_latency_leaves_the_dry_alone() {
+        let mut fx = VstEffect::new(std::ptr::null_mut(), doubling_process, 1, 8, 4);
+        fx.set_param(PARAM_ENABLED, 0.0);
+
+        fx.process(&mut [1.0, 2.0, 3.0, 4.0], 1);
+        fx.set_param(PARAM_LATENCY, 4.0);
+
+        let mut buf = [0.0f32; 4];
+        fx.process(&mut buf, 1);
+        assert_eq!(buf, [1.0, 2.0, 3.0, 4.0]);
+    }
+
+    #[test]
+    fn latency_stops_at_the_room_the_delay_line_has() {
+        let mut fx = VstEffect::new(std::ptr::null_mut(), doubling_process, 2, 64, 0);
+        fx.set_param(PARAM_LATENCY, 1.0e9);
+        assert_eq!(fx.latency_samples() as usize, LATENCY_ROOM);
+        fx.process(&mut [0.5; 128], 2);
     }
 }
