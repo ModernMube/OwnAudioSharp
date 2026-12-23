@@ -3,6 +3,37 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## Unreleased
+
+### Added
+
+- **`MatchOptions`** for `AudioAnalyzer.ProcessEQMatching` and `ProcessWithEnhancedPreset`: EQ amount,
+  frequency limits, smooth contour, tilt, and how much of the dynamics and the stereo width gets matched.
+- **Several references** in `ProcessEQMatching`, matched to their average.
+- `AudioSpectrum.MidBands`, `SideBands` and `BandDensityDb`.
+
+### Changed
+
+- **A rendered match can get much closer to its reference.** The EQ is linear phase on mid and side, the stereo
+  width is matched, compression works in four bands, and the result is measured and corrected. Matched in
+  full, the tone of our test mix ends up 0.8 dB from the reference instead of 1.6, and the width 3.7 dB
+  instead of 5.7.
+- **The EQ goes 65% of the way to a reference by default**, along its broad contour, so the song keeps some of
+  its own tone. This goes for `CalculateProfile` with a reference too. For a full render pass
+  `new MatchOptions { EqAmount = 1f, Smooth = false }`. Presets still get their whole curve.
+- A reference that peaks over the ceiling is matched in density and not in level: the render comes out quieter
+  by the difference instead of being squashed harder than the reference is.
+- **The matchering presets are new, they sound different from before.** They used to carry the tone of the one
+  song they were built on; `StudioMonitors` coloured a mix by 3 dB, now by 0.7. The curves, the compressors and
+  the loudness were all set again: Club is at -8 LUFS (was -11), Hi-Fi at -16, studio at -18, concert at -14.
+- `CalculateProfile` returns a smoother curve and a gentler compressor, 5 dB of reduction at most. The limiter
+  behind it takes the rest.
+- The main and the mobile package are smaller by up to 15 MB, `basesample.bin` is gone from them.
+
+### Fixed
+
+- **A rendered match stays under its true-peak ceiling.** Bright material went over by up to 0.5 dB.
+
 ## 4.0.15-preview.4 — 2026-12-23
 
 ### Added

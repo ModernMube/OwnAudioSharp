@@ -25,42 +25,42 @@ namespace OwnaudioNET.Features.Matchering
             [PlaybackSystem.ConcertPA] = new PlaybackPreset
             {
                 Name = "Concert PA System",
-                Description = "Large venue sound reinforcement with extended dynamics",
+                Description = "Large venue sound reinforcement, subs protected and nothing harsh at level",
                 FrequencyResponse = new float[]
             {
-                -3f, -2f, -1f, 0f, +1f, +1f, +0.5f, 0f, 0f, 0f,
-                +0.5f, 0.5f, 0f, 0f, 0f, -0.5f, -0.5f, 0f, +1f, +2f,
-                +2f, +1.5f, +1f, +1f, +2f, +1.5f, +1f, 0f, 0f, -1f
+                -9f, -6f, -3f, -1f, 0f, 0f, 0f, 0f, 0f, 0f,
+                -0.5f, -1f, -1.5f, -1.5f, -1f, -0.5f, 0f, 0f, 0f, 0f,
+                -0.5f, -1f, -1.5f, -1.5f, -1f, -0.5f, 0f, 0f, 0f, 0f
             },
-                TargetLoudness = -16f,
-                DynamicRange = 19f,
+                TargetLoudness = -14f,
+                DynamicRange = 13f,
                 Compression = new CompressionSettings
                 {
                     Threshold = -18f,
-                    Ratio = 1.8f,
-                    AttackTime = 15f,
-                    ReleaseTime = 80f,
-                    MakeupGain = 1.5f
+                    Ratio = 1.5f,
+                    AttackTime = 30f,
+                    ReleaseTime = 150f,
+                    MakeupGain = 0f
                 },
                 DynamicAmp = new DynamicAmpSettings
                 {
-                    TargetLevel = -16f,
+                    TargetLevel = -14f,
                     AttackTime = 0.2f,
                     ReleaseTime = 0.8f,
                     MaxGain = 3f
                 },
                 Compressor = new OwnCompressorSettings
                 {
-                    ThresholdDb = -18f, Ratio = 1.8f, KneeDb = 8f,
-                    AttackMs = 15f, ReleaseMs = 80f, AutoRelease = true, LookaheadMs = 2f,
-                    Detector = OwnCompressorDetector.Peak,
+                    ThresholdDb = -18f, Ratio = 1.5f, KneeDb = 8f,
+                    AttackMs = 30f, ReleaseMs = 150f, AutoRelease = true, LookaheadMs = 2f,
+                    Detector = OwnCompressorDetector.Rms,
                     ChannelMode = OwnCompressorChannelMode.MidSide, StereoLink = 0.8f,
-                    SidechainHighPassHz = 60f, MakeupDb = 1.5f, RangeDb = 6f
+                    SidechainHighPassHz = 60f, MakeupDb = 0f, RangeDb = 3f
                 },
                 Leveler = new OwnDynamicAmpSettings
                 {
-                    TargetLoudness = -16f, WindowSeconds = 12f,
-                    RiseRateDbPerSec = 1f, FallRateDbPerSec = 2f, ToleranceDb = 1.5f, SmoothingMs = 600f,
+                    TargetLoudness = -14f, WindowSeconds = 20f, MaxBoostDb = 0f, MaxCutDb = 0f,
+                    RiseRateDbPerSec = 0.5f, FallRateDbPerSec = 1f, ToleranceDb = 1.5f, SmoothingMs = 1000f,
                     RelativeGateLu = -10f,
                     CeilingDbtp = -1f, LookaheadMs = 5f, LimiterReleaseMs = 150f
                 }
@@ -69,85 +69,85 @@ namespace OwnaudioNET.Features.Matchering
             [PlaybackSystem.ClubPA] = new PlaybackPreset
             {
                 Name = "Club/DJ Sound System",
-                Description = "Dance music optimized with enhanced bass and presence",
+                Description = "Loud and tight, weight in the subs and clear low mids",
                 FrequencyResponse = new float[]
             {
-                +2f, +3f, +3f, +2f, +1.5f, +1f, +0.5f, 0f, 0f, 0f,
-                0f, 0f, +0.5f, +0.5f, +0.5f, +1f, +1.5f, +1.5f, +2f, +2f,
-                +1.5f, +1f, +1.5f, +2f, +2f, +1f, +1f, +0.5f, 0f, -1f
+                0f, +0.5f, +1f, +1.5f, +2f, +2f, +2f, +1f, 0f, -0.5f,
+                -1.5f, -1.5f, -1.5f, -1.5f, -1f, -0.5f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, 0f, +0.5f, +0.5f, +1f, +1f, +1f, +0.5f
             },
-                TargetLoudness = -11f,
-                DynamicRange = 10f,
+                TargetLoudness = -8f,
+                DynamicRange = 7.5f,
                 Compression = new CompressionSettings
                 {
                     Threshold = -16f,
-                    Ratio = 2.5f,
-                    AttackTime = 5f,
-                    ReleaseTime = 40f,
-                    MakeupGain = 2.0f
+                    Ratio = 2f,
+                    AttackTime = 20f,
+                    ReleaseTime = 80f,
+                    MakeupGain = 0f
                 },
                 DynamicAmp = new DynamicAmpSettings
                 {
-                    TargetLevel = -11f,
+                    TargetLevel = -8f,
                     AttackTime = 0.15f,
                     ReleaseTime = 0.6f,
                     MaxGain = 2.5f
                 },
                 Compressor = new OwnCompressorSettings
                 {
-                    ThresholdDb = -16f, Ratio = 2.5f, KneeDb = 4f,
-                    AttackMs = 5f, ReleaseMs = 40f, AutoRelease = false, LookaheadMs = 1f,
+                    ThresholdDb = -16f, Ratio = 2f, KneeDb = 6f,
+                    AttackMs = 20f, ReleaseMs = 80f, AutoRelease = true, LookaheadMs = 2f,
                     Detector = OwnCompressorDetector.Peak,
                     ChannelMode = OwnCompressorChannelMode.LeftRight, StereoLink = 1f,
-                    SidechainHighPassHz = 100f, MakeupDb = 2f, RangeDb = 8f
+                    SidechainHighPassHz = 100f, MakeupDb = 0f, RangeDb = 4f
                 },
                 Leveler = new OwnDynamicAmpSettings
                 {
-                    TargetLoudness = -11f, WindowSeconds = 4f,
-                    RiseRateDbPerSec = 3f, FallRateDbPerSec = 6f, ToleranceDb = 0.5f, SmoothingMs = 200f,
-                    RelativeGateLu = -12f,
-                    CeilingDbtp = -0.5f, LookaheadMs = 5f, LimiterReleaseMs = 80f
+                    TargetLoudness = -8f, WindowSeconds = 10f, MaxBoostDb = 0f, MaxCutDb = 0f,
+                    RiseRateDbPerSec = 1f, FallRateDbPerSec = 2f, ToleranceDb = 1f, SmoothingMs = 500f,
+                    RelativeGateLu = -10f,
+                    CeilingDbtp = -0.5f, LookaheadMs = 5f, LimiterReleaseMs = 60f
                 }
             },
 
             [PlaybackSystem.HiFiSpeakers] = new PlaybackPreset
             {
                 Name = "Hi-Fi Home Speakers",
-                Description = "Neutral response for critical listening in treated rooms",
+                Description = "As good as flat, dynamics untouched",
                 FrequencyResponse = new float[]
             {
-                -0.5f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
                 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
-                0f, 0f, 0f, 0f, +0.5f, +1f, +1.5f, +1.5f, +1f, +0.5f
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f, 0f, +0.5f, +0.5f, +0.5f, +0.5f
             },
-                TargetLoudness = -18f,
-                DynamicRange = 22f,
+                TargetLoudness = -16f,
+                DynamicRange = 15f,
                 Compression = new CompressionSettings
                 {
-                    Threshold = -24f,
+                    Threshold = -20f,
                     Ratio = 1.2f,
                     AttackTime = 30f,
                     ReleaseTime = 200f,
-                    MakeupGain = 0.5f
+                    MakeupGain = 0f
                 },
                 DynamicAmp = new DynamicAmpSettings
                 {
-                    TargetLevel = -18f,
+                    TargetLevel = -16f,
                     AttackTime = 0.4f,
                     ReleaseTime = 1.5f,
                     MaxGain = 2f
                 },
                 Compressor = new OwnCompressorSettings
                 {
-                    ThresholdDb = -24f, Ratio = 1.2f, KneeDb = 12f,
+                    ThresholdDb = -20f, Ratio = 1.2f, KneeDb = 12f,
                     AttackMs = 30f, ReleaseMs = 200f, AutoRelease = true, LookaheadMs = 2f,
                     Detector = OwnCompressorDetector.Rms,
-                    ChannelMode = OwnCompressorChannelMode.MidSide, StereoLink = 0.8f,
-                    SidechainHighPassHz = 30f, MakeupDb = 0.5f, RangeDb = 3f
+                    ChannelMode = OwnCompressorChannelMode.MidSide, StereoLink = 0.9f,
+                    SidechainHighPassHz = 30f, MakeupDb = 0f, RangeDb = 2f
                 },
                 Leveler = new OwnDynamicAmpSettings
                 {
-                    TargetLoudness = -18f, WindowSeconds = 30f,
+                    TargetLoudness = -16f, WindowSeconds = 30f, MaxBoostDb = 0f, MaxCutDb = 0f,
                     RiseRateDbPerSec = 0.5f, FallRateDbPerSec = 1f, ToleranceDb = 2f, SmoothingMs = 1500f,
                     RelativeGateLu = -8f,
                     CeilingDbtp = -1f, LookaheadMs = 5f, LimiterReleaseMs = 250f
@@ -157,41 +157,41 @@ namespace OwnaudioNET.Features.Matchering
             [PlaybackSystem.StudioMonitors] = new PlaybackPreset
             {
                 Name = "Studio Near-Field Monitors",
-                Description = "Reference standard for professional mixing",
+                Description = "Flat reference, for checking a mix",
                 FrequencyResponse = new float[]
             {
-                -1f, -0.5f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
                 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
-                0f, 0f, 0f, 0f, +0.5f, +0.5f, +0.5f, +1f, +1f, +0.5f
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f
             },
-                TargetLoudness = -20f,
-                DynamicRange = 24f,
+                TargetLoudness = -18f,
+                DynamicRange = 17f,
                 Compression = new CompressionSettings
                 {
-                    Threshold = -28f,
+                    Threshold = -20f,
                     Ratio = 1.1f,
-                    AttackTime = 60f,
+                    AttackTime = 30f,
                     ReleaseTime = 250f,
                     MakeupGain = 0f
                 },
                 DynamicAmp = new DynamicAmpSettings
                 {
-                    TargetLevel = -20f,
+                    TargetLevel = -18f,
                     AttackTime = 0.5f,
                     ReleaseTime = 2f,
                     MaxGain = 1.5f
                 },
                 Compressor = new OwnCompressorSettings
                 {
-                    ThresholdDb = -28f, Ratio = 1.1f, KneeDb = 12f,
-                    AttackMs = 60f, ReleaseMs = 250f, AutoRelease = true, LookaheadMs = 2f,
+                    ThresholdDb = -20f, Ratio = 1.1f, KneeDb = 12f,
+                    AttackMs = 30f, ReleaseMs = 250f, AutoRelease = true, LookaheadMs = 2f,
                     Detector = OwnCompressorDetector.Rms,
                     ChannelMode = OwnCompressorChannelMode.MidSide, StereoLink = 0.9f,
-                    SidechainHighPassHz = 20f, MakeupDb = 0f, RangeDb = 2f
+                    SidechainHighPassHz = 20f, MakeupDb = 0f, RangeDb = 1f
                 },
                 Leveler = new OwnDynamicAmpSettings
                 {
-                    TargetLoudness = -20f, WindowSeconds = 30f,
+                    TargetLoudness = -18f, WindowSeconds = 30f, MaxBoostDb = 0f, MaxCutDb = 0f,
                     RiseRateDbPerSec = 0.3f, FallRateDbPerSec = 0.6f, ToleranceDb = 2f, SmoothingMs = 2000f,
                     RelativeGateLu = -6f,
                     CeilingDbtp = -1f, LookaheadMs = 5f, LimiterReleaseMs = 300f
@@ -201,22 +201,22 @@ namespace OwnaudioNET.Features.Matchering
             [PlaybackSystem.Headphones] = new PlaybackPreset
             {
                 Name = "Over-Ear Headphones",
-                Description = "Compensated for typical headphone frequency response",
+                Description = "A little weight, the ear canal peak eased",
                 FrequencyResponse = new float[]
             {
-                +1f, +1f, +1f, +2f, +2f, +1f, +1f, 0f, 0f, -1f,
-                -1f, -1f, 0f, +1f, +2f, +2f, +1f, 0f, -1f, -2f,
-                -1f, +1f, +2f, +1f, 0f, +1f, +2f, +3f, +2f, +1f
+                +1.5f, +1.5f, +1.5f, +1.5f, +1.5f, +1.5f, +1f, +0.5f, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f,
+                0f, -0.5f, -1f, -1f, -1f, -0.5f, 0f, +0.5f, +0.5f, 0f
             },
                 TargetLoudness = -14f,
-                DynamicRange = 16f,
+                DynamicRange = 13f,
                 Compression = new CompressionSettings
                 {
-                    Threshold = -22f,
-                    Ratio = 1.8f,
-                    AttackTime = 5f,
-                    ReleaseTime = 80f,
-                    MakeupGain = 2f
+                    Threshold = -20f,
+                    Ratio = 1.5f,
+                    AttackTime = 20f,
+                    ReleaseTime = 120f,
+                    MakeupGain = 0f
                 },
                 DynamicAmp = new DynamicAmpSettings
                 {
@@ -227,16 +227,16 @@ namespace OwnaudioNET.Features.Matchering
                 },
                 Compressor = new OwnCompressorSettings
                 {
-                    ThresholdDb = -22f, Ratio = 1.8f, KneeDb = 8f,
-                    AttackMs = 5f, ReleaseMs = 80f, AutoRelease = true, LookaheadMs = 2f,
-                    Detector = OwnCompressorDetector.Peak,
-                    ChannelMode = OwnCompressorChannelMode.MidSide, StereoLink = 0.7f,
-                    SidechainHighPassHz = 50f, MakeupDb = 2f, RangeDb = 6f
+                    ThresholdDb = -20f, Ratio = 1.5f, KneeDb = 8f,
+                    AttackMs = 20f, ReleaseMs = 120f, AutoRelease = true, LookaheadMs = 2f,
+                    Detector = OwnCompressorDetector.Rms,
+                    ChannelMode = OwnCompressorChannelMode.MidSide, StereoLink = 0.8f,
+                    SidechainHighPassHz = 50f, MakeupDb = 0f, RangeDb = 3f
                 },
                 Leveler = new OwnDynamicAmpSettings
                 {
-                    TargetLoudness = -14f, WindowSeconds = 10f,
-                    RiseRateDbPerSec = 1.5f, FallRateDbPerSec = 3f, ToleranceDb = 1f, SmoothingMs = 400f,
+                    TargetLoudness = -14f, WindowSeconds = 20f, MaxBoostDb = 1f, MaxCutDb = 1f,
+                    RiseRateDbPerSec = 0.5f, FallRateDbPerSec = 1f, ToleranceDb = 1.5f, SmoothingMs = 800f,
                     RelativeGateLu = -10f,
                     CeilingDbtp = -1f, LookaheadMs = 5f, LimiterReleaseMs = 150f
                 }
@@ -245,22 +245,22 @@ namespace OwnaudioNET.Features.Matchering
             [PlaybackSystem.Earbuds] = new PlaybackPreset
             {
                 Name = "In-Ear Monitors/Earbuds",
-                Description = "Enhanced for in-ear acoustics and isolation",
+                Description = "Low end the seal loses, less edge right at the eardrum",
                 FrequencyResponse = new float[]
             {
-                +2f, +3f, +3f, +2f, +1f, 0f, 0f, 0f, 0f, 0f,
-                +1f, +2f, +2f, +2f, +2f, +1f, 0f, +1f, +2f, +3f,
-                +3f, +2f, +1f, +2f, +3f, +2f, +1f, 0f, -1f, -2f
+                0f, +0.5f, +1f, +1f, +1f, +1f, +1f, +0.5f, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, -0.5f,
+                -1f, -1.5f, -1.5f, -1.5f, -1f, -1f, -1f, -0.5f, 0f, 0f
             },
                 TargetLoudness = -13f,
                 DynamicRange = 12f,
                 Compression = new CompressionSettings
                 {
-                    Threshold = -20f,
-                    Ratio = 2.5f,
-                    AttackTime = 2f,
-                    ReleaseTime = 40f,
-                    MakeupGain = 3f
+                    Threshold = -18f,
+                    Ratio = 1.8f,
+                    AttackTime = 15f,
+                    ReleaseTime = 100f,
+                    MakeupGain = 0f
                 },
                 DynamicAmp = new DynamicAmpSettings
                 {
@@ -271,17 +271,17 @@ namespace OwnaudioNET.Features.Matchering
                 },
                 Compressor = new OwnCompressorSettings
                 {
-                    ThresholdDb = -20f, Ratio = 2.5f, KneeDb = 6f,
-                    AttackMs = 2f, ReleaseMs = 40f, AutoRelease = true, LookaheadMs = 2f,
-                    Detector = OwnCompressorDetector.Peak,
-                    ChannelMode = OwnCompressorChannelMode.MidSide, StereoLink = 0.7f,
-                    SidechainHighPassHz = 80f, MakeupDb = 3f, RangeDb = 8f
+                    ThresholdDb = -18f, Ratio = 1.8f, KneeDb = 8f,
+                    AttackMs = 15f, ReleaseMs = 100f, AutoRelease = true, LookaheadMs = 2f,
+                    Detector = OwnCompressorDetector.Rms,
+                    ChannelMode = OwnCompressorChannelMode.MidSide, StereoLink = 0.8f,
+                    SidechainHighPassHz = 80f, MakeupDb = 0f, RangeDb = 3f
                 },
                 Leveler = new OwnDynamicAmpSettings
                 {
-                    TargetLoudness = -13f, WindowSeconds = 6f,
-                    RiseRateDbPerSec = 2f, FallRateDbPerSec = 4f, ToleranceDb = 1f, SmoothingMs = 300f,
-                    RelativeGateLu = -14f,
+                    TargetLoudness = -13f, WindowSeconds = 10f, MaxBoostDb = 1.5f, MaxCutDb = 1.5f,
+                    RiseRateDbPerSec = 1f, FallRateDbPerSec = 2f, ToleranceDb = 1f, SmoothingMs = 500f,
+                    RelativeGateLu = -12f,
                     CeilingDbtp = -1f, LookaheadMs = 5f, LimiterReleaseMs = 120f
                 }
             },
@@ -289,22 +289,22 @@ namespace OwnaudioNET.Features.Matchering
             [PlaybackSystem.CarStereo] = new PlaybackPreset
             {
                 Name = "Car Stereo System",
-                Description = "Optimized for road noise and cabin acoustics",
+                Description = "Less boom in the cabin, presence over the road noise",
                 FrequencyResponse = new float[]
             {
-                +1.5f, +1.5f, +1f, +0.5f, 0f, 0f, 0f, +0.5f, +1f, +2f,
-                +2.5f, +2f, +1.5f, +2f, +2.5f, +3f, +3f, +2.5f, +2f, +1.5f,
-                +2f, +2.5f, +3f, +2.5f, +2f, +1.5f, +2f, +2.5f, +2f, +1.5f
+                -3f, -2.5f, -2f, -1.5f, -1.5f, -0.5f, 0f, -0.5f, -1f, -1f,
+                -1f, -1f, -0.5f, 0f, 0f, 0f, 0f, +0.5f, +0.5f, +1f,
+                +1.5f, +1.5f, +1.5f, +1.5f, +1f, +0.5f, +0.5f, +0.5f, +0.5f, 0f
             },
                 TargetLoudness = -11f,
                 DynamicRange = 10f,
                 Compression = new CompressionSettings
                 {
                     Threshold = -18f,
-                    Ratio = 2.8f,
-                    AttackTime = 3f,
-                    ReleaseTime = 60f,
-                    MakeupGain = 4f
+                    Ratio = 2f,
+                    AttackTime = 15f,
+                    ReleaseTime = 100f,
+                    MakeupGain = 0f
                 },
                 DynamicAmp = new DynamicAmpSettings
                 {
@@ -315,16 +315,16 @@ namespace OwnaudioNET.Features.Matchering
                 },
                 Compressor = new OwnCompressorSettings
                 {
-                    ThresholdDb = -18f, Ratio = 2.8f, KneeDb = 6f,
-                    AttackMs = 3f, ReleaseMs = 60f, AutoRelease = true, LookaheadMs = 2f,
+                    ThresholdDb = -18f, Ratio = 2f, KneeDb = 6f,
+                    AttackMs = 15f, ReleaseMs = 100f, AutoRelease = true, LookaheadMs = 2f,
                     Detector = OwnCompressorDetector.Rms,
                     ChannelMode = OwnCompressorChannelMode.LeftRight, StereoLink = 1f,
-                    SidechainHighPassHz = 60f, MakeupDb = 4f, RangeDb = 10f
+                    SidechainHighPassHz = 60f, MakeupDb = 0f, RangeDb = 4f
                 },
                 Leveler = new OwnDynamicAmpSettings
                 {
-                    TargetLoudness = -11f, WindowSeconds = 3f,
-                    RiseRateDbPerSec = 3f, FallRateDbPerSec = 6f, ToleranceDb = 0.5f, SmoothingMs = 250f,
+                    TargetLoudness = -11f, WindowSeconds = 6f, MaxBoostDb = 2f, MaxCutDb = 2f,
+                    RiseRateDbPerSec = 2f, FallRateDbPerSec = 4f, ToleranceDb = 1f, SmoothingMs = 400f,
                     RelativeGateLu = -20f,
                     CeilingDbtp = -1f, LookaheadMs = 5f, LimiterReleaseMs = 100f
                 }
@@ -333,22 +333,22 @@ namespace OwnaudioNET.Features.Matchering
             [PlaybackSystem.Television] = new PlaybackPreset
             {
                 Name = "Television/Soundbar",
-                Description = "Dialogue clarity and late-night listening friendly",
+                Description = "Speech first, small drivers, late-night friendly",
                 FrequencyResponse = new float[]
             {
-                -1f, -1f, 0f, +1f, +1f, +1f, +2f, +3f, +3f, +2f,
-                +2f, +3f, +4f, +4f, +3f, +2f, +2f, +3f, +2f, +1f,
-                +1f, +1f, +2f, +1f, 0f, 0f, +1f, +1f, 0f, -1f
+                -9f, -8f, -6f, -4f, -2.5f, -1f, 0f, 0f, -0.5f, -1.5f,
+                -1.5f, -1.5f, -1f, -0.5f, 0f, 0f, +0.5f, +1.5f, +2f, +2f,
+                +2f, +2f, +2f, +1.5f, +1f, +0.5f, 0f, 0f, 0f, 0f
             },
                 TargetLoudness = -14f,
                 DynamicRange = 12f,
                 Compression = new CompressionSettings
                 {
                     Threshold = -20f,
-                    Ratio = 3.0f,
-                    AttackTime = 1f,
-                    ReleaseTime = 30f,
-                    MakeupGain = 3f
+                    Ratio = 2f,
+                    AttackTime = 10f,
+                    ReleaseTime = 100f,
+                    MakeupGain = 0f
                 },
                 DynamicAmp = new DynamicAmpSettings
                 {
@@ -359,16 +359,16 @@ namespace OwnaudioNET.Features.Matchering
                 },
                 Compressor = new OwnCompressorSettings
                 {
-                    ThresholdDb = -20f, Ratio = 3f, KneeDb = 6f,
-                    AttackMs = 1f, ReleaseMs = 30f, AutoRelease = true, LookaheadMs = 3f,
+                    ThresholdDb = -20f, Ratio = 2f, KneeDb = 8f,
+                    AttackMs = 10f, ReleaseMs = 100f, AutoRelease = true, LookaheadMs = 3f,
                     Detector = OwnCompressorDetector.Rms,
                     ChannelMode = OwnCompressorChannelMode.LeftRight, StereoLink = 1f,
-                    SidechainHighPassHz = 120f, MakeupDb = 3f, RangeDb = 10f
+                    SidechainHighPassHz = 120f, MakeupDb = 0f, RangeDb = 4f
                 },
                 Leveler = new OwnDynamicAmpSettings
                 {
-                    TargetLoudness = -14f, WindowSeconds = 3f,
-                    RiseRateDbPerSec = 4f, FallRateDbPerSec = 8f, ToleranceDb = 0.5f, SmoothingMs = 200f,
+                    TargetLoudness = -14f, WindowSeconds = 4f, MaxBoostDb = 2f, MaxCutDb = 2f,
+                    RiseRateDbPerSec = 2f, FallRateDbPerSec = 4f, ToleranceDb = 1f, SmoothingMs = 300f,
                     RelativeGateLu = -20f,
                     CeilingDbtp = -2f, LookaheadMs = 5f, LimiterReleaseMs = 100f
                 }
@@ -377,22 +377,22 @@ namespace OwnaudioNET.Features.Matchering
             [PlaybackSystem.RadioBroadcast] = new PlaybackPreset
             {
                 Name = "Radio Broadcast",
-                Description = "FM/AM radio transmission standards",
+                Description = "Dense and even, inside the FM audio band",
                 FrequencyResponse = new float[]
             {
-                0f, +1f, +2f, +2f, +2f, +2f, +2f, +2f, +2f, +1f,
-                +2f, +3f, +4f, +4f, +4f, +3f, +3f, +4f, +3f, +2f,
-                +2f, +2f, +1f, +1f, 0f, 0f, +1f, 0f, -2f, -4f
+                -6f, -4f, -2f, -0.5f, 0f, 0f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, +0.5f,
+                +1f, +1f, +1f, +1f, +0.5f, +0.5f, 0f, 0f, -1f, -6f
             },
                 TargetLoudness = -10f,
-                DynamicRange = 6f,
+                DynamicRange = 9f,
                 Compression = new CompressionSettings
                 {
-                    Threshold = -14f,
-                    Ratio = 4.5f,
-                    AttackTime = 0.5f,
-                    ReleaseTime = 20f,
-                    MakeupGain = 6f
+                    Threshold = -16f,
+                    Ratio = 2.5f,
+                    AttackTime = 5f,
+                    ReleaseTime = 80f,
+                    MakeupGain = 0f
                 },
                 DynamicAmp = new DynamicAmpSettings
                 {
@@ -403,40 +403,40 @@ namespace OwnaudioNET.Features.Matchering
                 },
                 Compressor = new OwnCompressorSettings
                 {
-                    ThresholdDb = -14f, Ratio = 4.5f, KneeDb = 3f,
-                    AttackMs = 0.5f, ReleaseMs = 20f, AutoRelease = true, LookaheadMs = 5f,
+                    ThresholdDb = -16f, Ratio = 2.5f, KneeDb = 6f,
+                    AttackMs = 5f, ReleaseMs = 80f, AutoRelease = true, LookaheadMs = 5f,
                     Detector = OwnCompressorDetector.Peak,
                     ChannelMode = OwnCompressorChannelMode.LeftRight, StereoLink = 1f,
-                    SidechainHighPassHz = 80f, MakeupDb = 6f, RangeDb = 14f
+                    SidechainHighPassHz = 80f, MakeupDb = 0f, RangeDb = 4f
                 },
                 Leveler = new OwnDynamicAmpSettings
                 {
-                    TargetLoudness = -10f, WindowSeconds = 2f,
-                    RiseRateDbPerSec = 6f, FallRateDbPerSec = 12f, ToleranceDb = 0.3f, SmoothingMs = 100f,
+                    TargetLoudness = -10f, WindowSeconds = 3f, MaxBoostDb = 2f, MaxCutDb = 2f,
+                    RiseRateDbPerSec = 3f, FallRateDbPerSec = 6f, ToleranceDb = 0.5f, SmoothingMs = 200f,
                     RelativeGateLu = -24f,
-                    CeilingDbtp = -1f, LookaheadMs = 5f, LimiterReleaseMs = 50f
+                    CeilingDbtp = -1f, LookaheadMs = 5f, LimiterReleaseMs = 60f
                 }
             },
 
             [PlaybackSystem.Smartphone] = new PlaybackPreset
             {
                 Name = "Smartphone/Tablet Speaker",
-                Description = "Small speaker compensation with midrange focus",
+                Description = "Bass moved up to where a tiny driver can play it",
                 FrequencyResponse = new float[]
             {
-                -4f, -3f, -2f, -1f, 0f, +1f, +1.5f, +2f, +2.5f, +3f,
-                +3.5f, +4f, +4f, +3.5f, +3f, +3f, +3.5f, +4f, +3.5f, +3f,
-                +2.5f, +2.5f, +2f, +2f, +1.5f, +1.5f, +2f, +1.5f, +1f, -1f
+                -9f, -9f, -8f, -8f, -7f, -6.5f, -6f, -3f, -1f, 0f,
+                +1.5f, +1.5f, +1.5f, +1.5f, +0.5f, 0f, 0f, 0f, 0f, +0.5f,
+                +1f, +1f, +0.5f, -1.5f, -1.5f, -1.5f, -0.5f, 0f, 0f, -1f
             },
                 TargetLoudness = -11f,
-                DynamicRange = 8f,
+                DynamicRange = 10f,
                 Compression = new CompressionSettings
                 {
                     Threshold = -16f,
-                    Ratio = 3.5f,
-                    AttackTime = 1f,
-                    ReleaseTime = 25f,
-                    MakeupGain = 5f
+                    Ratio = 2.2f,
+                    AttackTime = 5f,
+                    ReleaseTime = 80f,
+                    MakeupGain = 0f
                 },
                 DynamicAmp = new DynamicAmpSettings
                 {
@@ -447,16 +447,16 @@ namespace OwnaudioNET.Features.Matchering
                 },
                 Compressor = new OwnCompressorSettings
                 {
-                    ThresholdDb = -16f, Ratio = 3.5f, KneeDb = 4f,
-                    AttackMs = 1f, ReleaseMs = 25f, AutoRelease = true, LookaheadMs = 3f,
+                    ThresholdDb = -16f, Ratio = 2.2f, KneeDb = 6f,
+                    AttackMs = 5f, ReleaseMs = 80f, AutoRelease = true, LookaheadMs = 3f,
                     Detector = OwnCompressorDetector.Peak,
-                    ChannelMode = OwnCompressorChannelMode.MidSide, StereoLink = 0.6f,
-                    SidechainHighPassHz = 150f, MakeupDb = 5f, RangeDb = 12f
+                    ChannelMode = OwnCompressorChannelMode.MidSide, StereoLink = 0.8f,
+                    SidechainHighPassHz = 150f, MakeupDb = 0f, RangeDb = 4f
                 },
                 Leveler = new OwnDynamicAmpSettings
                 {
-                    TargetLoudness = -11f, WindowSeconds = 3f,
-                    RiseRateDbPerSec = 4f, FallRateDbPerSec = 8f, ToleranceDb = 0.5f, SmoothingMs = 150f,
+                    TargetLoudness = -11f, WindowSeconds = 4f, MaxBoostDb = 2f, MaxCutDb = 2f,
+                    RiseRateDbPerSec = 2f, FallRateDbPerSec = 4f, ToleranceDb = 0.5f, SmoothingMs = 250f,
                     RelativeGateLu = -20f,
                     CeilingDbtp = -1f, LookaheadMs = 5f, LimiterReleaseMs = 60f
                 }
@@ -536,7 +536,7 @@ namespace OwnaudioNET.Features.Matchering
         public string Description { get; set; } = string.Empty;
 
         /// <summary>
-        /// 30 band EQ curve in dB, 20Hz to 16kHz.
+        /// 30 band EQ curve in dB, 20Hz to 16kHz, on top of a neutral master.
         /// </summary>
         public float[] FrequencyResponse { get; set; } = new float[30];
 
@@ -546,7 +546,7 @@ namespace OwnaudioNET.Features.Matchering
         public float TargetLoudness { get; set; }
 
         /// <summary>
-        /// Dynamic range the system can take, dB.
+        /// Peak to loudness ratio at the target loudness, dB: the ceiling minus the loudness.
         /// </summary>
         public float DynamicRange { get; set; }
 
@@ -561,17 +561,16 @@ namespace OwnaudioNET.Features.Matchering
         public DynamicAmpSettings DynamicAmp { get; set; } = new DynamicAmpSettings();
 
         /// <summary>
-        /// The system's OwnCompressor. The whole setup compresses the base sample when the preset
-        /// is baked; on a match its knee, timing, look-ahead, detector and key high-pass replace
-        /// the measured ones, while threshold, ratio, range and the stereo handling stay measured.
+        /// The system's OwnCompressor. On a match its knee, timing, look-ahead, detector and key
+        /// high-pass replace the measured ones, while threshold, ratio, range and the stereo
+        /// handling stay measured.
         /// </summary>
         public OwnCompressorSettings Compressor { get; set; } = new OwnCompressorSettings();
 
         /// <summary>
         /// The system's OwnDynamicAmp. On a match its target, window, rates, tolerance, gates,
-        /// true-peak ceiling and limiter timing replace the measured ones; the start gain, the
-        /// boost and cut room and the freeze threshold stay measured. The ceiling also caps the
-        /// baked base sample.
+        /// true-peak ceiling and limiter timing replace the measured ones. MaxBoostDb and MaxCutDb
+        /// are how far the rider may move in a render, a live profile gets the room it needs.
         /// </summary>
         public OwnDynamicAmpSettings Leveler { get; set; } = new OwnDynamicAmpSettings();
     }

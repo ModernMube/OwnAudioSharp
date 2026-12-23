@@ -148,25 +148,30 @@ namespace OwnaudioNET.Features.Matchering
         /// <param name="outputFile"></param>
         public void ProcessEQMatching(string sourceFile, string targetFile, string outputFile)
         {
-            _matchToTarget(sourceFile, targetFile, outputFile, null);
+            ProcessEQMatching(sourceFile, new[] { targetFile }, outputFile);
         }
 
         /// <summary>
-        /// The match itself. With a preset in hand the rider's target comes off the preset rather
-        /// than off the measurement - the curve and the compressor are still measured.
+        /// The same with a say in how far it goes.
         /// </summary>
-        private void _matchToTarget(string sourceFile, string targetFile, string outputFile, PlaybackPreset? preset)
+        public void ProcessEQMatching(string sourceFile, string targetFile, string outputFile, MatchOptions options)
         {
-            Log.Info("=== SEGMENTED EQ MATCHING ===");
+            ProcessEQMatching(sourceFile, new[] { targetFile }, outputFile, options);
+        }
 
-            Log.Info("Analyzing source audio (segmented)...");
-            AudioSpectrum sourceSpectrum = AnalyzeAudioFile(sourceFile);
+        /// <summary>
+        /// Matches to the average of several references. Two or three songs of one style give a
+        /// better target than any one of them, the key and the arrangement drop out.
+        /// </summary>
+        public void ProcessEQMatching(string sourceFile, string[] targetFiles, string outputFile, MatchOptions? options = null)
+        {
+            if (targetFiles is null || targetFiles.Length == 0)
+                throw new ArgumentException("At least one reference is needed.", nameof(targetFiles));
 
-            Log.Info("Analyzing target audio (segmented)...");
-            AudioSpectrum targetSpectrum = AnalyzeAudioFile(targetFile);
+            var references = new List<AudioSpectrum>(targetFiles.Length);
+            foreach (string file in targetFiles) references.Add(AnalyzeAudioFile(file));
 
-            Log.Info("Processing audio with segmented-based EQ...");
-            _applyEqProcessing(sourceFile, outputFile, sourceSpectrum, targetSpectrum, preset);
+            _renderFile(sourceFile, outputFile, _averageReferences(references), null, options ?? MatchOptions.Default);
         }
 
         #endregion

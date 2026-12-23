@@ -40,6 +40,22 @@ namespace OwnaudioNET.Features.Matchering
         /// then estimates them from the RMS and peak above.
         /// </summary>
         public LoudnessInfo? LoudnessStats { get; set; }
+
+        /// <summary>
+        /// Mid level per ISO band, linear. Only a measured stereo recording has it.
+        /// </summary>
+        public float[]? MidBands { get; set; }
+
+        /// <summary>
+        /// Side level per ISO band. Against the mid this is the width the render matches.
+        /// </summary>
+        public float[]? SideBands { get; set; }
+
+        /// <summary>
+        /// How far the loud moments stand over the usual level under 120 Hz, to 800 Hz, to 5 kHz
+        /// and above, dB. Small numbers mean a dense, compressed band.
+        /// </summary>
+        public float[]? BandDensityDb { get; set; }
     }
 
     /// <summary>

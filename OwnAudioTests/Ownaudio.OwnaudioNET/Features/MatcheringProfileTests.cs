@@ -238,8 +238,8 @@ namespace Ownaudio.Test.OwnaudioNET.Features
 
         /// <summary>
         /// The declared preset curve has to be what the baked target actually measures -
-        /// that is the whole point of a preset. Compared between two presets so whatever
-        /// tilt the base sample has of its own cancels out.
+        /// that is the whole point of a preset. Compared between two presets so the tilt of the
+        /// neutral master cancels out.
         /// </summary>
         [Fact]
         public void PresetCurveLandsInTheTarget()
@@ -384,8 +384,8 @@ namespace Ownaudio.Test.OwnaudioNET.Features
         }
 
         /// <summary>
-        /// A source with more peak over its loudness than the target gets compressed by that
-        /// much and no more: the range is the excess, and the ratio takes it off the peak.
+        /// A source with more peak over its loudness than the target gets part of it from the
+        /// compressor, 5 dB at the most. The limiter behind it has the rest.
         /// </summary>
         [Fact]
         public void CompressorTakesThePeakToLoudnessExcess()
@@ -402,10 +402,12 @@ namespace Ownaudio.Test.OwnaudioNET.Features
             float over = -2f - comp.ThresholdDb;
             float reduction = over * (1f - 1f / comp.Ratio);
 
-            Assert.Equal(excess + 2f, comp.RangeDb, 3);
+            float share = Math.Min(Math.Min(excess * 0.6f, 5f), over * 0.75f);
+
+            Assert.Equal(share + 1f, comp.RangeDb, 3);
             Assert.True(comp.ThresholdDb > -20f, $"threshold {comp.ThresholdDb:F1} dB sits under the source's loudness");
-            Assert.True(Math.Abs(reduction - Math.Min(excess, over * 0.85f)) < 0.01f,
-                $"the ratio takes {reduction:F2} dB off the peak where the match asks {excess:F2}");
+            Assert.True(Math.Abs(reduction - share) < 0.01f,
+                $"the ratio takes {reduction:F2} dB off the peak where the match asks {share:F2}");
             Assert.Equal(profile.CompThresholdDb, comp.ThresholdDb);
             Assert.Equal(profile.CompRatio, comp.Ratio);
         }
@@ -659,7 +661,7 @@ namespace Ownaudio.Test.OwnaudioNET.Features
         }
 
         /// <summary>
-        /// The baked target is held under the preset's own true-peak ceiling.
+        /// The target sits under the preset's own true-peak ceiling.
         /// </summary>
         [Theory]
         [InlineData(PlaybackSystem.ClubPA)]

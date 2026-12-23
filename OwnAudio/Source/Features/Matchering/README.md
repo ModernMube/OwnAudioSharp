@@ -1,6 +1,6 @@
 # Matchering
 
-Makes one recording sound like another. It measures the spectrum and loudness of a reference track, works out the EQ, compression and leveling that take your track there, and either renders the result or gives you the settings. In place of a reference you can use one of ten presets for common playback systems.
+Makes one recording sound like another. It measures the tone, stereo width, density and loudness of a reference track and either renders your track to match, or gives you the settings for a live chain. In place of a reference you can use one of ten presets for common playback systems.
 
 Everything is in `OwnaudioNET.Features.Matchering`, on the `AudioAnalyzer` class. The full desktop package and the mobile package include it; Basic doesn't.
 
@@ -20,7 +20,29 @@ analyzer.ProcessWithEnhancedPreset("mix.wav", "club.wav", PlaybackSystem.ClubPA)
 
 The output is a 24-bit WAV.
 
-`BatchProcessWithEnhancedPreset` runs one preset over a list of files and carries on if one of them fails. `baseSampleFile` is the recording the preset is applied to; pass an empty string for the built-in one. `AudioAnalyzer.GetAvailablePresets()` lists the presets.
+Two or three references of one style usually work better than one, because their average has no key and no arrangement of its own:
+
+```csharp
+analyzer.ProcessEQMatching("mix.wav", new[] { "ref1.wav", "ref2.wav" }, "mastered.wav");
+```
+
+Both calls also take a `MatchOptions`:
+
+```csharp
+analyzer.ProcessEQMatching("mix.wav", "reference.wav", "mastered.wav",
+    new MatchOptions { EqAmount = 1f, Smooth = false, LowLimitHz = 40f });
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `EqAmount` | 0.65 with a reference, 1 with a preset | How much of the EQ curve is applied, 0…1. |
+| `Smooth` | on | Follow only the broad contour of the reference. Turned off, every band is matched, and the key and arrangement of the reference show up in the tone too. Presets are always smooth. |
+| `LowLimitHz`, `HighLimitHz` | 20, 20000 | No matching outside of these. |
+| `Balance` | 0 | Extra tilt: dB at 10 kHz, the opposite at 100 Hz. Positive is brighter. |
+| `DynamicsAmount` | 1 | How much of the compression is applied, 0…1. At 0 only the limiter works. |
+| `WidthAmount` | 1 | How much of the stereo width is matched, 0…1. |
+
+`BatchProcessWithEnhancedPreset` runs one preset over a list of files and carries on if one of them fails. Pass an empty `baseSampleFile`, or a recording whose tone the preset should build on instead of the neutral master. `AudioAnalyzer.GetAvailablePresets()` lists the presets.
 
 ## Settings for a live chain
 
@@ -45,7 +67,7 @@ profile.Compressor.ApplyTo(compressor);
 profile.Leveler.ApplyTo(leveler);
 ```
 
-Put them on the master in that order. You don't need a limiter after them; `OwnDynamicAmpEffect` has a true-peak limiter of its own.
+Put them on the master in that order. The EQ curve is the one a render uses by default: 65% of the reference's broad contour, or the full curve of a preset. This is the simpler chain: the render also matches the stereo width, compresses in four bands and corrects itself, which the live effects can't do. You don't need a limiter after them; `OwnDynamicAmpEffect` has a true-peak limiter of its own.
 
 | Member | Meaning |
 | --- | --- |
@@ -73,38 +95,40 @@ You can also call the parts separately: `GetPresetTargetSpectrum(system)` return
 
 ## Presets
 
-Each `PlaybackSystem` has a 30-band curve, a target loudness and its own compressor and leveler settings:
+The levels are for listening on that system, not delivery specs. A broadcaster asking for EBU R128, for example, wants −23 LUFS.
 
-| System | OwnCompressor | OwnDynamicAmp |
-| --- | --- | --- |
-| `ConcertPA` | 1.8:1, 8 dB knee, M/S, key HPF 60 Hz | −16 LUFS, 12 s window, −1 dBTP |
-| `ClubPA` | 2.5:1, 5 ms attack, fixed release, L/R, key HPF 100 Hz | −11 LUFS, 4 s window, 0.5 dB tolerance, −0.5 dBTP |
-| `HiFiSpeakers` | 1.2:1, 12 dB knee, RMS, 3 dB range | −18 LUFS, 30 s window, gate −8 LU (keeps the quiet parts) |
-| `StudioMonitors` | 1.1:1, RMS, 2 dB range | −20 LUFS, 30 s window, gate −6 LU |
-| `Headphones` | 1.8:1, M/S link 0.7 (width held) | −14 LUFS, 10 s window |
-| `Earbuds` | 2.5:1, 2 ms attack, key HPF 80 Hz | −13 LUFS, 6 s window |
-| `CarStereo` | 2.8:1, RMS, 10 dB range | −11 LUFS, 3 s window, gate −20 LU (quiet parts lifted over road noise) |
-| `Television` | 3:1, RMS, key HPF 120 Hz | −14 LUFS, 3 s window, −2 dBTP |
-| `RadioBroadcast` | 4.5:1, 0.5 ms attack, 5 ms look-ahead, 14 dB range | −10 LUFS, 2 s window, gate −24 LU |
-| `Smartphone` | 3.5:1, M/S link 0.6, key HPF 150 Hz | −11 LUFS, 3 s window |
+| System | Loudness, ceiling | Tone | Rider in a render |
+| --- | --- | --- | --- |
+| `ConcertPA` | −14 LUFS, −1 dBTP | Cut under 35 Hz, −1.5 dB at 315–400 Hz and 3–4 kHz | off |
+| `ClubPA` | −8 LUFS, −0.5 dBTP | +2 dB at 50–80 Hz, −1.5 dB at 200–400 Hz, a little air | off |
+| `HiFiSpeakers` | −16 LUFS, −1 dBTP | Flat, +0.5 dB of air | off |
+| `StudioMonitors` | −18 LUFS, −1 dBTP | Flat | off |
+| `Headphones` | −14 LUFS, −1 dBTP | +1.5 dB under 63 Hz, −1 dB at 3–5 kHz | ±1 dB |
+| `Earbuds` | −13 LUFS, −1 dBTP | +1 dB of bass, −1.5 dB at 2.5–4 kHz, −1 dB to 8 kHz | ±1.5 dB |
+| `CarStereo` | −11 LUFS, −1 dBTP | Less under 50 Hz and at 125–200 Hz, +1.5 dB at 2–4 kHz | ±2 dB |
+| `Television` | −14 LUFS, −2 dBTP | Cut under 50 Hz, −1.5 dB at 160–250 Hz, +2 dB at 1.25–3 kHz | ±2 dB |
+| `RadioBroadcast` | −10 LUFS, −1 dBTP | Cut under 31 Hz, +1 dB at 2–4 kHz, down at 16 kHz | ±2 dB |
+| `Smartphone` | −11 LUFS, −1 dBTP | Cut under 80 Hz, +1.5 dB at 200–400 Hz, −1.5 dB at 4–6 kHz | ±2 dB |
 
-A preset isn't a fixed EQ. It is applied to a sample recording embedded in the library (`basesample.bin`), and your track is matched to the result:
+The curve goes on a neutral master: the average third-octave spectrum of commercial recordings, about 5 dB per octave down between 100 Hz and 4 kHz (after Pestana et al., *Spectral Characteristics of Popular Commercial Recordings 1950–2010*, AES 135). Your mix gets the preset's curve in full. Where its own broad contour is more than 2 dB away from the neutral one, it is also pulled about halfway back, by 4 dB at most. Presets don't touch the stereo width.
+
+`DynamicRange` is the peak-to-loudness ratio that is left at the preset's loudness. A mix that already fits is hardly compressed: that is the normal case for `StudioMonitors` and `HiFiSpeakers`.
 
 | Taken from the preset | Stays measured |
 | --- | --- |
 | OwnCompressor knee, attack, release, auto release, look-ahead, detector, key high-pass | Threshold, ratio, range, channel mode, stereo link |
-| OwnDynamicAmp target, window, rise / fall rates, tolerance, smoothing, relative gate, ceiling, limiter timing | Initial gain, boost / cut room, freeze threshold |
+| OwnDynamicAmp target, window, rise / fall rates, tolerance, smoothing, relative gate, ceiling, limiter timing | Initial gain, boost / cut room of a live profile, freeze threshold |
 
-With `eqOnlyMode` the preset's compressor is left out of that sample.
+With `eqOnlyMode` there is no compression, only tone, level and the limiter.
 
-`PlaybackPreset.Compression` and `.DynamicAmp` hold similar values for the older `CompressorEffect` and `DynamicAmpEffect`. `DynamicRange` is informative; nothing enforces it.
+`PlaybackPreset.Compression` and `.DynamicAmp` hold similar values for the older `CompressorEffect` and `DynamicAmpEffect`.
 
 ## How it works
 
 ```
-source ─► spectrum, loudness ─┐
-                              ├─► EQ curve ─► compressor ─► leveler ─► output
-target ─► spectrum, loudness ─┘
+mid/side EQ ─► 4 band compressor ─► bus compressor ─► gain, peak shaver ─► rider + limiter ─► output
+     ▲                                                                                          │
+     └────────────────────── tone and level error, up to three passes ◄─────────────────────────┘
 ```
 
 ### Spectrum
@@ -130,20 +154,20 @@ Segments that differ too much from the others (over 2.5σ in more than 30% of th
 
 [Audiomatchering.equalizer.cs](Audiomatchering.equalizer.cs).
 
-1. `_calcEqAdjustments` smooths both spectra and takes the difference in dB. It removes the overall level difference, which is the leveler's job, and limits each band to ±9 dB.
-2. `_deconvolveToBandGains` converts that curve to band gains. Neighboring third-octave bands overlap, so setting each band to the value you want gives you too much of it. Solving the 30×30 system brings the result to within about 0.1–0.35 dB of the curve.
+1. `_calcEqAdjustments` takes the difference in dB and smooths it. It removes the overall level difference (measured between 100 Hz and 10 kHz), bends corrections over 6 dB toward a limit of 9 dB, and doesn't boost where the source has next to nothing.
+2. For a live profile, `_deconvolveToBandGains` converts that curve to band gains. Neighboring third-octave bands overlap, so setting each band to the value you want gives you too much of it. Solving the 30×30 system brings the result to within about 0.1–0.35 dB of the curve.
 
 For the Q of each band, [Audiomatchering.qfactors.cs](Audiomatchering.qfactors.cs) weighs up the frequency, the size of the correction, its neighbors and the level ratio between source and target.
 
-### Compressor and leveler
+### Compressor and leveler of a live profile
 
 [Audiomatchering.dynamics.cs](Audiomatchering.dynamics.cs). The compressor works on the peak-to-loudness ratio (PLR), where `excess = PLR(source) − PLR(target)`:
 
 | Parameter | Derivation |
 | --- | --- |
 | Threshold | Source LUFS + 0.35 × PLR (3…8 dB), so only the peaks cross it. A source already denser than the target (excess ≤ 1 dB): true peak − 4 dB. |
-| Ratio | Takes the excess (at most 85% of the overshoot) off the true peak; 1.5:1 on a denser source. Clamped 1.2…6. |
-| Range | Excess + 2 dB (2 dB on a denser source), a hard limit on how far it compresses. |
+| Ratio | Takes 60% of the excess off the true peak, 5 dB at most; the limiter has the rest. 1.5:1 on a denser source. Clamped 1.2…4. |
+| Range | That reduction + 1 dB (2 dB on a denser source), a hard limit on how far it compresses. |
 | Knee | 12 dB at gentle ratios, narrowing to 4 dB as the ratio rises. |
 | Attack / release | Attack 30 ms, faster with the excess (down to 5 ms); release from the source's loudness range (80…400 ms), with auto release on. |
 | Look-ahead | 2 ms, so a slow attack still catches the transient. |
@@ -154,16 +178,25 @@ The leveler (`OwnDynamicAmpEffect`) works on integrated loudness and loudness ra
 
 | Parameter | Derivation |
 | --- | --- |
-| Target | Target's integrated LUFS, or the preset's `DynamicAmp.TargetLevel`. |
+| Target | Target's integrated LUFS, or the preset's `Leveler.TargetLoudness`. |
 | Window / rates / tolerance | Source with more loudness range than the target: 3…12 s window, faster rates and a 0.5…1.5 dB tolerance, so the rider takes the extra range out. Otherwise a 10…30 s window and 1 dB tolerance that only sets the level. |
 | Relative gate | Target's loudness range + 4 LU (8…20), so the quiet parts the target keeps are kept. |
-| Freeze threshold | Under the source's noise floor (−70…−40 LUFS), so fades and pauses never pump up. Moved with the level the rider actually gets: the pre-gain, the cut-only shift and what the EQ and compressor left. |
+| Freeze threshold | Under the source's noise floor (−70…−40 LUFS), so fades and pauses never pump up. Moved with the level the rider actually gets. |
 | Ceiling | Target's true peak, held between −3 and −1 dBTP. |
-| Initial gain / boost / cut | The loudness difference (plus the cut-only shift or the render's pre-gain), with 6 dB of room either way. |
+| Initial gain / boost / cut | The loudness difference (plus the cut-only shift), with 6 dB of room either way. |
 
 ### Rendering
 
-[Audiomatchering.chain.cs](Audiomatchering.chain.cs). The source is first turned down by up to 12 dB, depending on how much the EQ boosts. The EQ and compressor run next. The loudness of what comes out is measured, and the leveler starts with exactly the gain that is missing, so the beginning of the song doesn't fade in. The delay from the look-ahead of the effects is removed at the end.
+[Audiomatchering.render.cs](Audiomatchering.render.cs) and [Audiomatchering.filters.cs](Audiomatchering.filters.cs).
+
+- **EQ.** One linear phase filter on mid and side. The side gets the width difference on top, ±4 dB at most. Under 125 Hz it only ever gets narrower.
+- **Four bands** (split at 120, 800 and 5000 Hz), each through its own `OwnCompressor`. `BandDensityDb` tells how much looser a band is than the reference's, and only that much is taken out, up to 4 dB and 2.5:1. A band that is already denser is left alone.
+- **Bus compressor.** 1 dB at most against a reference and 2 dB for a preset, or nothing if the bands were enough.
+- **Gain** to the target loudness. A reference that peaks over the ceiling (−1 dBTP at most) is matched in peak-to-loudness ratio instead, so the result is quieter by the difference and not squashed harder than the reference is. When the limiter would have more than 3 dB to do, the tips of the peaks are shaved off first, 4x oversampled.
+- **Rider and true-peak limiter.** The rider has 2 dB at most, and none if the reference moves as much as the source or the limiter has enough to do. The more the limiter has to do, the faster it releases.
+- **Correction.** The result is measured. What the dynamics did to the tone, level and ceiling is corrected in the next pass, which starts from the source again. Three passes at most.
+
+A very dynamic mix matched to a very loud reference can end up with a little less loudness range than the reference has.
 
 ---
 

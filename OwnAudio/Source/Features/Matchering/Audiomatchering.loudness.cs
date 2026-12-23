@@ -253,7 +253,7 @@ namespace OwnaudioNET.Features.Matchering
             return _percentile(levels, 0.10f);
         }
 
-        private static float _percentile(List<float> sorted, float fraction)
+        private static float _percentile(IReadOnlyList<float> sorted, float fraction)
         {
             float position = fraction * (sorted.Count - 1);
             int lower = (int)Math.Floor(position);

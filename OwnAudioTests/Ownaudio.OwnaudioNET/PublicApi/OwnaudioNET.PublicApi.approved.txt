@@ -1403,6 +1403,9 @@ namespace OwnaudioNET.Features.Matchering
         public OwnaudioNET.Features.Matchering.AudioSpectrum GetPresetTargetSpectrum(OwnaudioNET.Features.Matchering.PlaybackSystem system, bool eqOnlyMode = false) { }
         public OwnaudioNET.Features.Matchering.LoudnessInfo MeasureLoudness(float[] interleaved, int sampleRate, int channels) { }
         public void ProcessEQMatching(string sourceFile, string targetFile, string outputFile) { }
+        public void ProcessEQMatching(string sourceFile, string targetFile, string outputFile, OwnaudioNET.Features.Matchering.MatchOptions options) { }
+        public void ProcessEQMatching(string sourceFile, string[] targetFiles, string outputFile, OwnaudioNET.Features.Matchering.MatchOptions? options = null) { }
+        public void ProcessWithEnhancedPreset(string sourceFile, string outputFile, OwnaudioNET.Features.Matchering.PlaybackSystem system, OwnaudioNET.Features.Matchering.MatchOptions options) { }
         public void ProcessWithEnhancedPreset(string sourceFile, string outputFile, OwnaudioNET.Features.Matchering.PlaybackSystem system, string? tempDirectory = null, bool eqOnlyMode = false) { }
         public static System.Collections.Generic.Dictionary<OwnaudioNET.Features.Matchering.PlaybackSystem, OwnaudioNET.Features.Matchering.PlaybackPreset> GetAvailablePresets() { }
     }
@@ -1422,12 +1425,15 @@ namespace OwnaudioNET.Features.Matchering
     public class AudioSpectrum
     {
         public AudioSpectrum() { }
+        public float[]? BandDensityDb { get; set; }
         public float DynamicRange { get; set; }
         public float[] FrequencyBands { get; set; }
         public float Loudness { get; set; }
         public OwnaudioNET.Features.Matchering.LoudnessInfo? LoudnessStats { get; set; }
+        public float[]? MidBands { get; set; }
         public float PeakLevel { get; set; }
         public float RMSLevel { get; set; }
+        public float[]? SideBands { get; set; }
     }
     public class CompressionSettings
     {
@@ -1463,6 +1469,17 @@ namespace OwnaudioNET.Features.Matchering
         public float PeakToLoudnessDb { get; }
         public float SideToMidDb { get; set; }
         public float TruePeakDbtp { get; set; }
+    }
+    public sealed class MatchOptions : System.IEquatable<OwnaudioNET.Features.Matchering.MatchOptions>
+    {
+        public MatchOptions() { }
+        public float Balance { get; init; }
+        public float DynamicsAmount { get; init; }
+        public float? EqAmount { get; init; }
+        public float HighLimitHz { get; init; }
+        public float LowLimitHz { get; init; }
+        public bool Smooth { get; init; }
+        public float WidthAmount { get; init; }
     }
     public sealed class MatcheringProfile
     {

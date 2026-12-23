@@ -68,12 +68,16 @@ namespace OwnaudioNET.Features.Matchering
 
         #region OwnCompressor Settings
 
+        private const float CompressorShare = 0.6f;
+        private const float MaxCompressionDb = 5f;
+
         /// <summary>
         /// Threshold, ratio and range come from how much more peak to loudness ratio the source
         /// has than the target. The threshold sits a few dB over the source's integrated loudness
-        /// so only the peaks cross it, the ratio takes exactly the excess off the true peak, and
-        /// the range stops it there - the compressor can never squash further than the match
-        /// asks. A source already denser than the target only gets its top peaks caught. Against
+        /// so only the peaks cross it, the ratio takes a bit over half of the excess off the true
+        /// peak and the range stops it there - the limiter behind it has the rest, one compressor
+        /// doing all of it is what makes a master pump. A source already denser than the target
+        /// only gets its top peaks caught. Against
         /// a preset, the system's knee, timing, look-ahead, detector and key high-pass replace
         /// the derived ones.
         /// </summary>
@@ -90,10 +94,10 @@ namespace OwnaudioNET.Features.Matchering
             {
                 threshold = s.Lufs + Math.Clamp(s.PeakToLoudness * 0.35f, 3f, 8f);
                 float over = Math.Max(s.TruePeak - threshold, 1f);
-                float reduction = Math.Min(excess, over * 0.85f);
+                float reduction = Math.Min(Math.Min(excess * CompressorShare, MaxCompressionDb), over * 0.75f);
 
                 ratio = over / (over - reduction);
-                range = excess + 2f;
+                range = reduction + 1f;
             }
             else
             {
@@ -103,7 +107,7 @@ namespace OwnaudioNET.Features.Matchering
             }
 
             threshold = Math.Clamp(threshold, -40f, -0.5f);
-            ratio = Math.Clamp(ratio, 1.2f, 6f);
+            ratio = Math.Clamp(ratio, 1.2f, 4f);
 
             float sideDiff = s.SideToMid - t.SideToMid;
 
@@ -268,25 +272,6 @@ namespace OwnaudioNET.Features.Matchering
                 InitialGainDb = initial,
                 MaxBoostDb = Math.Clamp(Math.Max(settings.MaxBoostDb, initial + 6f), 0f, 30f),
                 FreezeThresholdLufs = _shiftFreeze(settings.FreezeThresholdLufs, preGainDb)
-            };
-        }
-
-        /// <summary>
-        /// The same settings starting from the gain that takes audio measured at measuredLufs
-        /// to the target, with the boost and cut room around it. sourceLufs is the level the
-        /// settings were planned on, the freeze threshold follows the difference.
-        /// </summary>
-        private static OwnDynamicAmpSettings _startingFrom(OwnDynamicAmpSettings settings, float measuredLufs,
-            float sourceLufs)
-        {
-            float initial = Math.Clamp(settings.TargetLoudness - measuredLufs, -30f, 30f);
-
-            return settings with
-            {
-                InitialGainDb = initial,
-                MaxBoostDb = Math.Clamp(Math.Max(settings.MaxBoostDb, initial + 6f), 0f, 30f),
-                MaxCutDb = Math.Clamp(Math.Max(settings.MaxCutDb, 6f - initial), 0f, 30f),
-                FreezeThresholdLufs = _shiftFreeze(settings.FreezeThresholdLufs, measuredLufs - sourceLufs)
             };
         }
 

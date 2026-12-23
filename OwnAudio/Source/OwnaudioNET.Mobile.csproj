@@ -43,10 +43,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="basesample.bin" />
-  </ItemGroup>
-
-  <ItemGroup>
     <None Include="..\..\ownaudio.png" Pack="true" PackagePath="\" />
     <None Include="README.Mobile.md" Pack="true" PackagePath="\README.md" />
     <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />

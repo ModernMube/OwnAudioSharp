@@ -1,9 +1,6 @@
 using Logger;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.IO;
-using System.Reflection;
 using OwnaudioNET.Effects;
 
 namespace OwnaudioNET.Features.Matchering
@@ -24,9 +21,6 @@ namespace OwnaudioNET.Features.Matchering
         /// </summary>
         public const float NativeBandQ = 4.318474f;
 
-        private readonly ConcurrentDictionary<(PlaybackSystem System, bool EqOnly), AudioSpectrum> _presetTargets =
-            new ConcurrentDictionary<(PlaybackSystem, bool), AudioSpectrum>();
-
         #endregion
 
         #region Buffer Analysis
@@ -45,6 +39,10 @@ namespace OwnaudioNET.Features.Matchering
 
             AudioSpectrum spectrum = _analyzeChannels(interleaved, sampleRate, channels);
             spectrum.LoudnessStats = MeasureLoudness(interleaved, sampleRate, channels);
+
+            spectrum.BandDensityDb = Array.ConvertAll(_bandLevels(interleaved, sampleRate, channels), _density);
+
+            if (channels == 2) (spectrum.MidBands, spectrum.SideBands) = _midSideBands(interleaved, sampleRate);
 
             return spectrum;
         }
@@ -83,14 +81,14 @@ namespace OwnaudioNET.Features.Matchering
             if (source is null) throw new ArgumentNullException(nameof(source));
             if (target is null) throw new ArgumentNullException(nameof(target));
 
-            return _profile(source, target, sampleRate, fixedQ, cutOnly, null);
+            return _profile(source, target, sampleRate, fixedQ, cutOnly, null, false);
         }
 
         /// <summary>
-        /// The same match, against a playback system preset. The target is the baked preset
-        /// sample, and the AGC numbers are the preset's own instead of the measured ones.
+        /// The same match, against a playback system preset: its curve in full, and the mix pulled
+        /// toward a neutral master where it is far off. The AGC numbers are the preset's own.
         /// </summary>
-        /// <param name="eqOnlyMode">Leaves the preset compressor out of the target.</param>
+        /// <param name="eqOnlyMode">Leaves the density of the mix alone, only its loose peaks get caught.</param>
         public MatcheringProfile CalculateProfile(AudioSpectrum source, PlaybackSystem system, int sampleRate,
             float fixedQ = NativeBandQ, bool cutOnly = true, bool eqOnlyMode = false)
         {
@@ -98,13 +96,13 @@ namespace OwnaudioNET.Features.Matchering
 
             AudioSpectrum target = GetPresetTargetSpectrum(system, eqOnlyMode);
 
-            return _profile(source, target, sampleRate, fixedQ, cutOnly, _systemPresets[system]);
+            return _profile(source, target, sampleRate, fixedQ, cutOnly, _systemPresets[system], eqOnlyMode);
         }
 
         private MatcheringProfile _profile(AudioSpectrum source, AudioSpectrum target, int sampleRate,
-            float fixedQ, bool cutOnly, PlaybackPreset? preset)
+            float fixedQ, bool cutOnly, PlaybackPreset? preset, bool eqOnly)
         {
-            float[] wanted = _calcEqAdjustments(source, target);
+            float[] wanted = _calcEqAdjustments(source, target, MatchOptions.Default, preset);
             float shift = cutOnly ? _cutOnlyShift(wanted) : 0f;
 
             if (shift > 0f)
@@ -117,7 +115,7 @@ namespace OwnaudioNET.Features.Matchering
             float[] bandGains = _deconvolveToBandGains(wanted, qFactors, sampleRate);
 
             DynamicAmpSettings amp = preset?.DynamicAmp ?? _ampSettings(source, target);
-            OwnCompressorSettings compressor = _compressorSettings(source, target, preset);
+            OwnCompressorSettings compressor = _compressorSettings(source, eqOnly ? source : target, preset);
             OwnDynamicAmpSettings leveler = _withPreGain(_levelerSettings(source, target, compressor, preset), -shift);
 
             if (preset is not null)
@@ -177,64 +175,45 @@ namespace OwnaudioNET.Features.Matchering
         #region Preset Targets
 
         /// <summary>
-        /// The spectrum a preset asks for, built in memory and cached per system.
+        /// The spectrum a preset asks for: the neutral master with the preset curve on it, at the
+        /// preset's loudness and ceiling. eqOnlyMode makes no difference to it any more, the
+        /// compressor is only left out of the match.
         /// </summary>
-        /// <param name="system"></param>
-        /// <param name="eqOnlyMode">Leaves the preset compressor out of the bake.</param>
         public AudioSpectrum GetPresetTargetSpectrum(PlaybackSystem system, bool eqOnlyMode = false)
         {
-            AudioSpectrum cached = _presetTargets.GetOrAdd((system, eqOnlyMode), key =>
+            PlaybackPreset preset = _systemPresets[system];
+            float rms = MathF.Pow(10f, preset.TargetLoudness / 20f);
+
+            double total = 0;
+            float[] bands = new float[_freqBands.Length];
+            for (int i = 0; i < bands.Length; i++)
             {
-                Log.Info($"=== PRESET TARGET SPECTRUM: {_systemPresets[key.System].Name} ===");
+                bands[i] = MathF.Pow(10f, (_neutralMaster[i] + preset.FrequencyResponse[i]) / 20f);
+                total += bands[i] * bands[i];
+            }
 
-                var (audioData, sampleRate, channels) = _baseSampleData();
-                _bakePresetIntoBase(audioData, sampleRate, channels, key.System, key.EqOnly);
+            float scale = rms / (float)Math.Sqrt(total);
+            for (int i = 0; i < bands.Length; i++) bands[i] *= scale;
 
-                return AnalyzeAudioBuffer(audioData, sampleRate, channels);
-            });
-
-            return _copyOf(cached);
-        }
-
-        /// <summary>
-        /// The embedded base sample as floats - the blob is a raw float dump, 48k stereo.
-        /// </summary>
-        private static (float[] Data, int SampleRate, int Channels) _baseSampleData()
-        {
-            using Stream stream = Assembly.GetExecutingAssembly()
-                .GetManifestResourceStream("OwnaudioNET.basesample.bin")!;
-            using var memory = new MemoryStream();
-            stream.CopyTo(memory);
-
-            byte[] raw = memory.ToArray();
-            float[] data = new float[raw.Length / sizeof(float)];
-            Buffer.BlockCopy(raw, 0, data, 0, data.Length * sizeof(float));
-
-            return (data, 48000, 2);
-        }
-
-        /// <summary>
-        /// Cached spectra go out as copies; AudioSpectrum has public setters.
-        /// </summary>
-        private static AudioSpectrum _copyOf(AudioSpectrum spectrum)
-        {
             return new AudioSpectrum
             {
-                FrequencyBands = (float[])spectrum.FrequencyBands.Clone(),
-                RMSLevel = spectrum.RMSLevel,
-                PeakLevel = spectrum.PeakLevel,
-                DynamicRange = spectrum.DynamicRange,
-                Loudness = spectrum.Loudness,
-                LoudnessStats = spectrum.LoudnessStats is null ? null : new LoudnessInfo
+                FrequencyBands = bands,
+                RMSLevel = rms,
+                PeakLevel = MathF.Pow(10f, preset.Leveler.CeilingDbtp / 20f),
+                DynamicRange = preset.DynamicRange,
+                Loudness = preset.TargetLoudness,
+                LoudnessStats = new LoudnessInfo
                 {
-                    IntegratedLufs = spectrum.LoudnessStats.IntegratedLufs,
-                    LoudnessRangeLu = spectrum.LoudnessStats.LoudnessRangeLu,
-                    TruePeakDbtp = spectrum.LoudnessStats.TruePeakDbtp,
-                    NoiseFloorLufs = spectrum.LoudnessStats.NoiseFloorLufs,
-                    SideToMidDb = spectrum.LoudnessStats.SideToMidDb
+                    IntegratedLufs = preset.TargetLoudness,
+                    LoudnessRangeLu = EstimatedRangeLu,
+                    TruePeakDbtp = preset.Leveler.CeilingDbtp,
+                    NoiseFloorLufs = preset.TargetLoudness - 20f,
+                    SideToMidDb = NeutralSideToMidDb
                 }
             };
         }
+
+        private const float NeutralSideToMidDb = -9f;
 
         #endregion
     }
