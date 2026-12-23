@@ -83,6 +83,34 @@ A mono plugin on a stereo track gets the average of both sides, and its output g
 
 For saving a project, use the state blob. It holds everything the plugin knows, which is usually more than its parameter list.
 
+## Plugin events
+
+`PluginEvent` on the host tells what happens on the plugin's side, for recording automation from the plugin's own window or marking a project unsaved:
+
+```csharp
+host.PluginEvent += (_, e) =>
+{
+    switch (e.Type)
+    {
+        case VST3PluginEventType.ParameterEdited:   automation.Write(e.ParameterId, e.Value); break;
+        case VST3PluginEventType.StateDirty:        project.MarkUnsaved(); break;
+        case VST3PluginEventType.ParametersChanged: ReloadParameterList(); break;
+    }
+};
+```
+
+| Type | Meaning |
+| --- | --- |
+| `GestureBegin`, `GestureEnd` | The user grabbed or released a control in the plugin's window. |
+| `ParameterEdited` | The user moved it, `Value` is the new value. Changes you make with `SetParameter` are not reported. |
+| `LatencyChanged` | `Value` is the new latency in samples. The mixer follows without your help. |
+| `BusesChanged` | The channel layout may be different. |
+| `ParametersChanged` | Names, count or values changed, read the list again. |
+| `StateDirty` | Something worth saving changed that isn't a parameter. |
+| `EditorClosed` | The user closed the editor window. |
+
+`ParameterId` is what `SetParameter` takes, and -1 for everything but gestures and edits. The handler runs on a background thread, about 30 times a second at most. If you unsubscribe and come back later, what happened in between arrives then. On macOS the events need a running main loop; every app with a UI has one, a console program doesn't.
+
 ## Finding plugins
 
 `AudioPluginBrowser` covers both formats. AudioUnits are registered with the system and have no folder to search, so on macOS and iOS this is the only way to list them.

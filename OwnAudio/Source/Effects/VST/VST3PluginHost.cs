@@ -18,7 +18,10 @@ namespace OwnaudioNET.Effects.VST
         private readonly ThreadedVst3Wrapper _threaded;
         private readonly string _pluginPath;
         private VstEditorController? _editorController;
-        private bool _disposed;
+        private volatile bool _disposed;
+
+        private readonly object _eventLock = new object();
+        private EventHandler<VST3PluginEvent>? _pluginEvent;
 
         private readonly string _name;
         private readonly string _vendor;
@@ -96,6 +99,40 @@ namespace OwnaudioNET.Effects.VST
         /// </summary>
         public VstPluginState State => _threaded.State;
 
+        /// <summary>
+        /// The user turning knobs in the plugin's window, latency and param list changes, unsaved
+        /// state, closed editor. Comes on a background thread, some 30 times a second at most, so go
+        /// to your UI thread before touching controls. Costs nothing while nobody listens.
+        /// </summary>
+        public event EventHandler<VST3PluginEvent>? PluginEvent
+        {
+            add
+            {
+                lock (_eventLock)
+                {
+                    bool _first = _pluginEvent == null;
+                    _pluginEvent += value;
+                    if (_first && _pluginEvent != null) _threaded.PluginEvent += _onPluginEvent;
+                }
+            }
+            remove
+            {
+                lock (_eventLock)
+                {
+                    if (_pluginEvent == null) return;
+                    _pluginEvent -= value;
+                    if (_pluginEvent == null) _threaded.PluginEvent -= _onPluginEvent;
+                }
+            }
+        }
+
+        private void _onPluginEvent(object? sender, HostEvent e)
+        {
+            if (_disposed) return;
+
+            try { _pluginEvent?.Invoke(this, new VST3PluginEvent((VST3PluginEventType)e.Type, e.ParameterIndex, e.Value)); }
+            catch (Exception ex) { Log.Error($"[VST3] PluginEvent handler of '{_name}' threw on {e.Type}", ex); }
+        }
 
         private VST3PluginHost(
             string pluginPath,

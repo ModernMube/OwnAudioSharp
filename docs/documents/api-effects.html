@@ -295,6 +295,7 @@ await host.SetStateAsync(state);</code></pre></div>
     <tr><td><code>Name</code> / <code>Vendor</code> / <code>Version</code></td><td><code>string</code></td><td>From the plugin. <code>Version</code> can be <code>null</code>.</td></tr>
     <tr><td><code>IsEffect</code> / <code>IsInstrument</code></td><td><code>bool</code></td><td>Type of the plugin.</td></tr>
     <tr><td><code>HasEditor</code> / <code>IsEditorOpen</code></td><td><code>bool</code></td><td>Whether it has an editor window, and whether it is open.</td></tr>
+    <tr><td><code>PluginEvent</code></td><td><code>EventHandler&lt;VST3PluginEvent&gt;</code></td><td>Knob moves in the plugin's own window, latency, channel and parameter list changes, unsaved state, closed editor. Raised on a background thread.</td></tr>
     <tr><td><code>IsReady</code></td><td><code>bool</code></td><td>Whether it can process audio.</td></tr>
     <tr><td><code>Format</code></td><td><code>AudioPluginFormat</code></td><td><code>Vst3</code> or <code>AudioUnit</code>.</td></tr>
     <tr><td><code>PluginPath</code></td><td><code>string</code></td><td>What you loaded it from.</td></tr>

@@ -987,6 +987,24 @@ namespace OwnaudioNET.Effects.VST
         public double Value { get; set; }
         public override string ToString() { }
     }
+    public readonly struct VST3PluginEvent : System.IEquatable<OwnaudioNET.Effects.VST.VST3PluginEvent>
+    {
+        public VST3PluginEvent(OwnaudioNET.Effects.VST.VST3PluginEventType Type, int ParameterId, double Value) { }
+        public int ParameterId { get; init; }
+        public OwnaudioNET.Effects.VST.VST3PluginEventType Type { get; init; }
+        public double Value { get; init; }
+    }
+    public enum VST3PluginEventType
+    {
+        GestureBegin = 1,
+        ParameterEdited = 2,
+        GestureEnd = 3,
+        LatencyChanged = 4,
+        BusesChanged = 5,
+        ParametersChanged = 6,
+        StateDirty = 7,
+        EditorClosed = 8,
+    }
     public sealed class VST3PluginHost : System.IAsyncDisposable, System.IDisposable
     {
         public VST3PluginHost(string pluginPath) { }
@@ -1003,6 +1021,7 @@ namespace OwnaudioNET.Effects.VST
         public OwnVST3Host.VstPluginState State { get; }
         public string Vendor { get; }
         public string? Version { get; }
+        public event System.EventHandler<OwnaudioNET.Effects.VST.VST3PluginEvent>? PluginEvent;
         public void CloseEditor() { }
         public void Dispose() { }
         public System.Threading.Tasks.ValueTask DisposeAsync() { }

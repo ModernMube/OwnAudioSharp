@@ -5,6 +5,12 @@ Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com
 
 ## Unreleased
 
+### Added
+
+- **`VST3PluginHost.PluginEvent`** tells what the user does in the plugin's own window (`GestureBegin`,
+  `ParameterEdited`, `GestureEnd`) and when the plugin changes its latency, channels, parameter list or
+  unsaved state, or its editor is closed. New types: `VST3PluginEvent`, `VST3PluginEventType`.
+
 ### Changed
 
 - **OwnAudioVst 2.2.0.** What you notice of it here:
