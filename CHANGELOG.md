@@ -5,13 +5,27 @@ Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com
 
 ## 4.0.15-preview.3 — 2026-12-22
 
-Effects that look ahead delay their track, and the mixer holds the others back to match. Several of the
-fixes below are about the two not agreeing, which was heard as tracks drifting a few milliseconds apart.
+A release about timing, dropouts and load; the native engine was reviewed from end to end. In short:
+
+- **Tracks stay together.** An effect that looks ahead delays its track, and the mixer holds the others back
+  to match. With the limiter, AutoGain, PitchShift and SmartMaster the two did not always agree, and a track
+  came a few milliseconds early or late, 91 ms early behind a bypassed PitchShift.
+- **Effects do what they are set to.** SmartMaster has all eight of its EQ bands, and PitchShift has no
+  silent gaps.
+- **Fewer reasons for a dropout.** Changing the pitch, a source or an effect during playback no longer makes
+  the audio thread wait for memory.
+- **Less CPU**, with many open files above all.
+
+There is nothing to change in calling code, except where it sets `AudioTrack.SourceChannels` itself, see below.
+A project that made up for one of these delays by hand should take that out again.
 
 ### Changed
 
-- **Less CPU and memory.** The decoder threads rest while they have nothing to do; with 32 files open they
-  took a third of a core, playing or not. Summing the tracks is faster, and a mixer takes 2.4 MB less.
+- **Less CPU.** The decoder threads rest while they have nothing to do; with 32 files open they took a third
+  of a core, playing or not. Summing the tracks into the output takes about a third less time, or better.
+- **Memory moved from the mixer to the tracks.** A mixer takes 2.4 MB less. A stereo track takes about 75 KB
+  more, and a 5.1 source on a stereo output 1.3 MB more, since their buffers are now there before playback
+  needs them.
 - Setting `AudioTrack.SourceChannels` goes through the engine's command queue now and throws when that is
   full, like the other structural changes. `MultiTrackSession.AddTrack` takes the track off again then.
 
