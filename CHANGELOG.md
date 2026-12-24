@@ -3,6 +3,17 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## 4.0.15-preview.7 — 2026-12-24
+
+### Changed
+
+- **OwnAudioVst 2.2.1.** What you notice of it here:
+  - A VST3 plugin that changes its latency twice in a short time is followed both times. The second change could
+    get lost.
+  - AUv2 plugins on macOS are freed when they are unloaded, every load used to leak one. Unloading right after
+    loading no longer hangs.
+  - A preset the AudioUnit switches to by itself reaches the host.
+
 ## 4.0.15-preview.6 — 2026-12-23
 
 ### Added

@@ -2,7 +2,7 @@
 
 Loads a VST3 or AudioUnit effect, opens its editor, reads and writes its parameters, and puts it into an effect chain as an [`IEffectProcessor`](../../Interfaces/IEffectProcessor.cs). Instruments load too, but nothing sends them MIDI, so in practice this is for effects.
 
-The native host comes from the `OwnAudioVst` package (2.2.0), built on the VST3 SDK and Apple's `AUAudioUnit`. The code in this folder wraps it. Namespace: `OwnaudioNET.Effects.VST`.
+The native host comes from the `OwnAudioVst` package (2.2.1), built on the VST3 SDK and Apple's `AUAudioUnit`. The code in this folder wraps it. Namespace: `OwnaudioNET.Effects.VST`.
 
 | Platform | Formats | Editor window |
 | --- | --- | --- |
