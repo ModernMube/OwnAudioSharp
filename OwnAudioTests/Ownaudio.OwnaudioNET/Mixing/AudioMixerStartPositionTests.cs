@@ -287,6 +287,75 @@ public sealed class AudioMixerStartPositionTests : IDisposable
     }
 
     /// <summary>
+    /// A track that comes in late lands beside the ones that are playing, with an offset of its own
+    /// too. By the clock alone it was ahead of them.
+    /// </summary>
+    [DeviceFact]
+    public void ATrackAddedAfterATempoChange_ComesInWithTheOthers()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (BaseAudioSource late in new BaseAudioSource[] { _file(), _group(), _file(0.1) })
+        {
+            string _kind = late.GetType().Name;
+            double _behind = ((IMasterClockSource)late).StartOffset;
+            using var mixer = _muted(engine);
+            var plain = _file();
+            plain.Tempo = 0.8f;
+            mixer.AddSource(plain);
+            mixer.Start();
+            Thread.Sleep(1000);
+            plain.Tempo = 1f;
+            Thread.Sleep(100);
+
+            double _ahead = mixer.MasterClock.CurrentTimestamp - plain.Position;
+            mixer.AddSource(late);
+            Thread.Sleep(200);
+
+            (plain.Position - late.Position).Should().BeApproximately(_behind, 0.03, _kind);
+            (mixer.MasterClock.CurrentTimestamp - plain.Position).Should().BeApproximately(_ahead, 0.03, $"{_kind}, the clock");
+
+            using var plainTap = _tap(mixer, plain);
+            using var lateTap = _tap(mixer, late);
+            (_enteredAt(plainTap) - _enteredAt(lateTap)).Should().BeApproximately(_behind, 0.05, $"{_kind}, as heard");
+        }
+    }
+
+    /// <summary>
+    /// Off and straight back on is how a host puts an effect chain on a track. The only one of the
+    /// song has nobody else to go by.
+    /// </summary>
+    [DeviceFact]
+    public void TheOnlyTrack_TakenOffAndPutBack_GoesOnWhereItWas()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (bool paused in new[] { false, true })
+        foreach (BaseAudioSource source in new BaseAudioSource[] { _file(), _group(), _file(0.05) })
+        {
+            string _case = $"{source.GetType().Name}, offset {((IMasterClockSource)source).StartOffset}, paused {paused}";
+            using var mixer = _muted(engine);
+            source.Tempo = 0.8f;
+            mixer.AddSource(source);
+            mixer.Start();
+            Thread.Sleep(1000);
+            source.Tempo = 1f;
+            Thread.Sleep(100);
+            if (paused) { mixer.Pause(); Thread.Sleep(50); }
+
+            double _at = source.Position;
+            double _clock = mixer.MasterClock.CurrentTimestamp;
+            mixer.RemoveSource(source);
+            mixer.AddSource(source);
+            using var tap = _tap(mixer, source);
+            if (paused) mixer.Start();
+
+            _enteredAt(tap).Should().BeApproximately(_at, 0.06, _case);
+            (mixer.MasterClock.CurrentTimestamp - source.Position).Should().BeApproximately(_clock - _at, 0.04, $"{_case}, the clock");
+        }
+    }
+
+    /// <summary>
     /// Paused before its offset is up, a track has the rest of the silence still ahead of it.
     /// </summary>
     [DeviceFact]

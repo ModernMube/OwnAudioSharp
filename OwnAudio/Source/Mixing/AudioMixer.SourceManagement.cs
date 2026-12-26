@@ -155,6 +155,9 @@ public sealed partial class AudioMixer
         {
             _attachSourceToRustSession(source);
             _ensureRustOutputAfterAttach();
+
+            //On a paused song nobody else puts it in its place, the resume leaves it where it is
+            if (_resuming) AlignRustSourceToClock(source);
         }
         catch
         {
@@ -198,6 +201,7 @@ public sealed partial class AudioMixer
         if (_sources.TryRemove(sourceId, out IAudioSource? source))
         {
             source.Error -= _onSourceError;
+            _rememberSongPlace(source);
 
             if (source is IMasterClockSource clockSource)
                 clockSource.DetachFromClock();

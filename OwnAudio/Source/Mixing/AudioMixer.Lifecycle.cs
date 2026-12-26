@@ -99,6 +99,7 @@ public sealed partial class AudioMixer
 
         _isPaused = false;
         _resuming = false;
+        _forgetSongPlace();
         _pauseEvent.Reset();
 
         _stopRustOutput();
@@ -270,6 +271,7 @@ public sealed partial class AudioMixer
     {
         _stoppedAt = null;
         _resuming = false;
+        _forgetSongPlace();
         _masterClock.SeekTo(startPosition);
         if (startPosition > 0.0) _alignPreparedSources();
         if (_rustNative) lock (_rustSessionLock) { _rustSession?.ArmResumeGate(); }

@@ -315,6 +315,7 @@ public sealed partial class AudioMixer
         lock (_rustSessionLock)
         {
             _masterClock.SeekTo(projectSeconds);
+            _leftAt = null;
 
             foreach (IAudioSource source in _sources.Values)
             {

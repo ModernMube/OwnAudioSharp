@@ -10,6 +10,8 @@ Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com
 - **A resume no longer throws tracks with a `StartOffset` out of place after a tempo change.** With the tempo
   changed since the last seek, `Pause` then `Start` moved them away from the rest, by seconds in a longer song.
   They go on from where they were paused now.
+- **The same for a track added while the song plays or is paused**, a `SourceWithEffects` swapped in for its source
+  included: it comes in beside the others.
 - **The same for a `StartOffset` changed while playing**: the track moves by the difference, and the master clock
   stays as it was.
 

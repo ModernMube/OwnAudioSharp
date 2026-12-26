@@ -138,12 +138,13 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
-    /// Drops a freshly attached track onto the clock before it is allowed to play. Without it
+    /// Drops a freshly attached track into the song before it is allowed to play. Without it
     /// the track runs from the head of the file until the next tick catches it — 15 ms of the
     /// wrong audio and an audible jump when it lands.
     /// </summary>
     /// <param name="source"></param>
-    internal void AlignRustSourceToClock(IAudioSource source)
+    /// <param name="byTheClock">the clock alone says where, not the other tracks: a start from a given position</param>
+    internal void AlignRustSourceToClock(IAudioSource source, bool byTheClock = false)
     {
         if (!_rustNative) return;
 
@@ -152,7 +153,12 @@ public sealed partial class AudioMixer
 
         lock (_rustSessionLock)
         {
-            try { _applyRustStartOffset(_fs, _masterClock.CurrentTimestamp, _rustPreRollFrames); }
+            try
+            {
+                if (!byTheClock && _rustPreRollFrames == 0 && _songPlaceFor(_fs) is { } _song)
+                    _placeInSong(_fs, _song.Content - _fs.StartOffset * _fs.Tempo, _song.Project - _fs.StartOffset);
+                else _applyRustStartOffset(_fs, _masterClock.CurrentTimestamp, _rustPreRollFrames);
+            }
             catch (Exception ex) { Log.Error($"[Mixer] Hot-swapped source '{_fs.Id}' could not be put on the clock", ex); }
         }
     }
@@ -168,7 +174,7 @@ public sealed partial class AudioMixer
         foreach (IAudioSource source in _all)
             if (_resolve<IRustClockedSource>(source)?.State == AudioState.Playing) return;
 
-        foreach (IAudioSource source in _all) AlignRustSourceToClock(source);
+        foreach (IAudioSource source in _all) AlignRustSourceToClock(source, byTheClock: true);
     }
 
     /// <summary>
@@ -216,15 +222,84 @@ public sealed partial class AudioMixer
 
         //Over is over, Position would stand at the end and take us back into the song
         double _content = fs.State == AudioState.EndOfStream ? fs.RustNativeContentPosition : fs.Position;
-        double _project = fs.RustNativeRealPosition + applied - _offset;
-        double _target = _content + (applied - _offset) * _tempo;
-        double _silence = Math.Max(0.0, -_target / _tempo);
+        _placeInSong(fs, _content + (applied - _offset) * _tempo, fs.RustNativeRealPosition + applied - _offset);
+    }
 
-        fs.Seek(Math.Clamp(_target, 0.0, fs.Duration));
-        fs.RebaseRustNativeProject(_project + _silence);
+    /// <summary>
+    /// Seeks a track to content, with project for its own place on the clock. Content before its
+    /// head is silence first. Call under _rustSessionLock.
+    /// </summary>
+    private void _placeInSong(IRustClockedSource fs, double content, double project)
+    {
+        double _silence = Math.Max(0.0, -content / (fs.Tempo <= 0f ? 1f : fs.Tempo));
+
+        fs.Seek(Math.Clamp(content, 0.0, fs.Duration));
+        fs.RebaseRustNativeProject(project + _silence);
         fs.RustTrack!.SetStartDelayFrames((long)Math.Round(_silence * _config.SampleRate));
 
-        _rustAppliedStartOffsets[fs.Id] = _offset;
+        _rustAppliedStartOffsets[fs.Id] = fs.StartOffset;
+    }
+
+    /// <summary>
+    /// How far off the clock a track may stand and still tell where the song is.
+    /// </summary>
+    private const double SongPlaceSlack = 0.25;
+
+    /// <summary>
+    /// The song's content at a moment of the clock, start offsets taken out. Once the tempo has
+    /// changed only the tracks know it.
+    /// </summary>
+    private readonly record struct SongPlace(double Project, double Content, float Tempo);
+
+    /// <summary>
+    /// Where the song was when a track was last taken off. The only one it had may come straight
+    /// back, in an effect wrapper say. Guarded by _rustSessionLock.
+    /// </summary>
+    private SongPlace? _leftAt;
+
+    /// <summary>
+    /// What this track says about the song's place, null when it has nothing to do with the clock:
+    /// stopped, or seeked past its end.
+    /// </summary>
+    private SongPlace? _songPlaceBy(IRustClockedSource fs)
+    {
+        if (fs.RustTrack is null || fs.State == AudioState.Stopped || fs.ParkedAtEnd) return null;
+
+        double _project = fs.StartOffset + fs.RustNativeRealPosition;
+        if (Math.Abs(_project - _masterClock.CurrentTimestamp) > SongPlaceSlack) return null;
+
+        return new SongPlace(_project, fs.RustNativeContentPosition + fs.StartOffset * fs.Tempo, fs.Tempo);
+    }
+
+    /// <summary>
+    /// The song's place by the other tracks of the same tempo, or by the one just taken off.
+    /// </summary>
+    private SongPlace? _songPlaceFor(IRustClockedSource joining)
+    {
+        foreach (IAudioSource source in _sources.Values)
+        {
+            IRustClockedSource? _fs = _resolve<IRustClockedSource>(source);
+            if (_fs is null || ReferenceEquals(_fs, joining) || _fs.Tempo != joining.Tempo) continue;
+            if (_songPlaceBy(_fs) is { } _place) return _place;
+        }
+
+        return _leftAt is { } _left && _left.Tempo == joining.Tempo
+            && Math.Abs(_left.Project - _masterClock.CurrentTimestamp) <= SongPlaceSlack ? _left : null;
+    }
+
+    /// <summary>
+    /// Notes the song's place by a track on its way out, before it is stopped.
+    /// </summary>
+    private void _rememberSongPlace(IAudioSource leaving)
+    {
+        if (!_rustNative || _resolve<IRustClockedSource>(leaving) is not { } _fs) return;
+
+        lock (_rustSessionLock) { _leftAt = _songPlaceBy(_fs) ?? _leftAt; }
+    }
+
+    private void _forgetSongPlace()
+    {
+        lock (_rustSessionLock) { _leftAt = null; }
     }
 
     /// <summary>
