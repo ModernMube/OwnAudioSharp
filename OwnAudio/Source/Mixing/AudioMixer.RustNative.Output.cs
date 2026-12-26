@@ -504,14 +504,14 @@ public sealed partial class AudioMixer
 
                 try
                 {
-                    if (_fs.StartOffset != 0.0)
+                    if (_fs.StartOffset != 0.0 && !_keepsItsPlace(_fs, _project))
                     {
                         _applyRustStartOffset(_fs, _project, _rustPreRollFrames);
                     }
                     else
                     {
                         _fs.RustTrack.SetStartDelayFrames(_rustPreRollFrames);
-                        _rustAppliedStartOffsets[_fs.Id] = 0.0;
+                        _rustAppliedStartOffsets[_fs.Id] = _fs.StartOffset;
                     }
                 }
                 catch (Exception ex)
@@ -521,6 +521,7 @@ public sealed partial class AudioMixer
             }
 
             _rustPreRollFrames = 0;
+            _resuming = false;
             _rustSession?.PlayAll();
         }
     }

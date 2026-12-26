@@ -80,6 +80,7 @@ public sealed partial class AudioMixer
 
         _isRunning = false;
         _isPaused = true;
+        _resuming = true;
         _pauseEvent.Reset();
 
         Log.Info($"[Mixer] Paused at {_masterClock.CurrentTimestamp:F3}s");
@@ -97,6 +98,7 @@ public sealed partial class AudioMixer
             return;
 
         _isPaused = false;
+        _resuming = false;
         _pauseEvent.Reset();
 
         _stopRustOutput();
@@ -119,6 +121,11 @@ public sealed partial class AudioMixer
     /// Between a Pause and whatever ends it. Stop has work to do then, too.
     /// </summary>
     private bool _isPaused;
+
+    /// <summary>
+    /// The next Start goes on from a Pause, with no Stop and no prepared start in between.
+    /// </summary>
+    private bool _resuming;
 
     /// <summary>
     /// Where the last Stop left the clock, null once something has moved on from there.
@@ -262,6 +269,7 @@ public sealed partial class AudioMixer
     private void _startPrepared(double startPosition)
     {
         _stoppedAt = null;
+        _resuming = false;
         _masterClock.SeekTo(startPosition);
         if (startPosition > 0.0) _alignPreparedSources();
         if (_rustNative) lock (_rustSessionLock) { _rustSession?.ArmResumeGate(); }

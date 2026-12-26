@@ -25,6 +25,11 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     /// <inheritdoc/>
     double IRustClockedSource.RustNativeRealPosition => RustNativeRealPosition;
 
+    void IRustClockedSource.RebaseRustNativeProject(double seconds)
+    {
+        lock (_rustBackendLock) { _rustProjectBaseSeconds = seconds; }
+    }
+
     /// <inheritdoc/>
     void IRustClockedSource.ApplyRustNativeSync() => ApplyRustNativeSync();
 

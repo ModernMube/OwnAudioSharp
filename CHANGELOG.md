@@ -3,6 +3,16 @@
 All notable changes to OwnAudioSharp are documented here.
 Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com/ModernMube/OwnAudioSharp/releases) page.
 
+## Unreleased
+
+### Fixed
+
+- **A resume no longer throws tracks with a `StartOffset` out of place after a tempo change.** With the tempo
+  changed since the last seek, `Pause` then `Start` moved them away from the rest, by seconds in a longer song.
+  They go on from where they were paused now.
+- **The same for a `StartOffset` changed while playing**: the track moves by the difference, and the master clock
+  stays as it was.
+
 ## 4.0.15-preview.7 — 2026-12-24
 
 ### Changed

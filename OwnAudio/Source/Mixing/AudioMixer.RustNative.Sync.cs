@@ -106,6 +106,15 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
+    /// A resume leaves a track that is in the song already where the pause caught it. The clock
+    /// can't tell its content once the tempo has changed, it still counts the time played at the
+    /// old one. Not before its offset is up: the silence left is the clock's to say.
+    /// </summary>
+    private bool _keepsItsPlace(IRustClockedSource fs, double projectPosition)
+        => _resuming && projectPosition >= fs.StartOffset
+            && _rustAppliedStartOffsets.TryGetValue(fs.Id, out double _applied) && _applied == fs.StartOffset;
+
+    /// <summary>
     /// Count-in silence on every file and clip track, before any of them is told to play — a
     /// track already playing would have rendered a block of the song first. The next Start
     /// applies it once more with the offsets and lets it go.
@@ -196,6 +205,29 @@ public sealed partial class AudioMixer
     }
 
     /// <summary>
+    /// A new offset on a track that is in the song already: it moves by the difference from where
+    /// it stands, the clock can't tell its content after a tempo change. The clock itself must not
+    /// feel it, so the project position is put right after the seek. Call under _rustSessionLock.
+    /// </summary>
+    private void _shiftByOffset(IRustClockedSource fs, double applied)
+    {
+        double _offset = fs.StartOffset;
+        float _tempo = fs.Tempo <= 0f ? 1f : fs.Tempo;
+
+        //Over is over, Position would stand at the end and take us back into the song
+        double _content = fs.State == AudioState.EndOfStream ? fs.RustNativeContentPosition : fs.Position;
+        double _project = fs.RustNativeRealPosition + applied - _offset;
+        double _target = _content + (applied - _offset) * _tempo;
+        double _silence = Math.Max(0.0, -_target / _tempo);
+
+        fs.Seek(Math.Clamp(_target, 0.0, fs.Duration));
+        fs.RebaseRustNativeProject(_project + _silence);
+        fs.RustTrack!.SetStartDelayFrames((long)Math.Round(_silence * _config.SampleRate));
+
+        _rustAppliedStartOffsets[fs.Id] = _offset;
+    }
+
+    /// <summary>
     /// Realigns any track whose StartOffset changed since it was last applied, so a live
     /// offset edit lands without an explicit seek. Untouched offsets are left alone.
     /// </summary>
@@ -216,7 +248,11 @@ public sealed partial class AudioMixer
                 if (_known && _applied == _fs.StartOffset)
                     continue;
 
-                try { _applyRustStartOffset(_fs, _project); }
+                try
+                {
+                    if (_known && _project >= _applied && _fs.State != AudioState.Stopped) _shiftByOffset(_fs, _applied);
+                    else _applyRustStartOffset(_fs, _project);
+                }
                 catch (Exception ex) { _logRustApplyError("Start offset", _fs.Id, ex); }
             }
         }

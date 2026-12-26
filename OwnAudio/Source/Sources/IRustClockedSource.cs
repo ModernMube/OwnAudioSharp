@@ -22,6 +22,11 @@ internal interface IRustClockedSource : IMasterClockSource
     double RustNativeRealPosition { get; }
 
     /// <summary>
+    /// Right after a seek: the project position to count on from, where content over tempo isn't it.
+    /// </summary>
+    void RebaseRustNativeProject(double seconds);
+
+    /// <summary>
     /// Puts the clock's network tempo trim onto the native track, from the mixer's control tick.
     /// </summary>
     void ApplyRustNativeSync();

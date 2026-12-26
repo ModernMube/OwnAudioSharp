@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Ownaudio.Core;
 using OwnaudioNET.Engine;
+using OwnaudioNET.Interfaces;
 using OwnaudioNET.Mixing;
 using OwnaudioNET.Monitoring;
 using OwnaudioNET.Sources;
@@ -161,6 +162,179 @@ public sealed class AudioMixerStartPositionTests : IDisposable
 
         _enteredAt(plainTap).Should().BeApproximately(0.0, Tolerance);
         _enteredAt(lateTap).Should().BeApproximately(0.0, Tolerance);
+    }
+
+    /// <summary>
+    /// The clock keeps the time played at the old tempo, so it is no longer the content over the
+    /// new one. The offset tracks were put back by it on every resume, and leapt away.
+    /// </summary>
+    [DeviceFact]
+    public void AfterATempoChange_AResumeGoesOnFromThePause()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (double offset in new[] { 0.0, 0.05, -0.05 })
+        foreach (BaseAudioSource source in new BaseAudioSource[] { _file(offset), _group(offset) })
+        {
+            string _case = $"{source.GetType().Name}, offset {offset}";
+            using var mixer = _muted(engine);
+            source.Tempo = 0.8f;
+            mixer.AddSource(source);
+            mixer.Start();
+            Thread.Sleep(1000);
+            source.Tempo = 1f;
+            Thread.Sleep(100);
+
+            mixer.Pause();
+            Thread.Sleep(100);
+            double _at = source.Position;
+            using var tap = _tap(mixer, source);
+            mixer.Start();
+
+            _enteredAt(tap).Should().BeApproximately(_at, 0.05, _case);
+        }
+    }
+
+    /// <summary>
+    /// The same with the tempo changed on the paused song, right after a seek.
+    /// </summary>
+    [DeviceFact]
+    public void ATempoChangeOnAPausedSong_LeavesTheTrackWhereItWasSeeked()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (BaseAudioSource source in new BaseAudioSource[] { _file(0.05), _group(0.05) })
+        {
+            using var mixer = _muted(engine);
+            source.Tempo = 0.8f;
+            mixer.AddSource(source);
+            mixer.Start();
+            Thread.Sleep(200);
+
+            mixer.Pause();
+            mixer.Seek(1.5);
+            double _at = source.Position;
+            source.Tempo = 1f;
+            using var tap = _tap(mixer, source);
+            mixer.Start();
+
+            _enteredAt(tap).Should().BeApproximately(_at, 0.05, source.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// An offset edit moves the track by the difference and nothing else, whatever the tempo was
+    /// before. The clock goes on as if nothing had happened.
+    /// </summary>
+    [DeviceFact]
+    public void AnOffsetEditAfterATempoChange_MovesTheTrackByTheDifference()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (BaseAudioSource moved in new BaseAudioSource[] { _file(0.05), _group(0.05) })
+        {
+            string _kind = moved.GetType().Name;
+            using var mixer = _muted(engine);
+            var plain = _file(0.05);
+            plain.Tempo = 0.8f;
+            moved.Tempo = 0.8f;
+            mixer.AddSource(plain);
+            mixer.AddSource(moved);
+            mixer.Start();
+            Thread.Sleep(1000);
+            plain.Tempo = 1f;
+            moved.Tempo = 1f;
+            Thread.Sleep(100);
+
+            double _ahead = mixer.MasterClock.CurrentTimestamp - plain.Position;
+            ((IMasterClockSource)moved).StartOffset = 0.15;
+            Thread.Sleep(200);
+
+            (plain.Position - moved.Position).Should().BeApproximately(0.1, 0.03, _kind);
+            (mixer.MasterClock.CurrentTimestamp - plain.Position).Should().BeApproximately(_ahead, 0.03, $"{_kind}, the clock");
+
+            using var plainTap = _tap(mixer, plain);
+            using var movedTap = _tap(mixer, moved);
+            (_enteredAt(plainTap) - _enteredAt(movedTap)).Should().BeApproximately(0.1, 0.05, $"{_kind}, as heard");
+        }
+    }
+
+    /// <summary>
+    /// Moved further than it has played, it waits in silence and starts from its head.
+    /// </summary>
+    [DeviceFact]
+    public void AnOffsetEditBeyondWhatHasPlayed_StartsTheTrackLater()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (BaseAudioSource moved in new BaseAudioSource[] { _file(), _group() })
+        {
+            string _kind = moved.GetType().Name;
+            using var mixer = _muted(engine);
+            var plain = _file();
+            mixer.AddSource(plain);
+            mixer.AddSource(moved);
+            mixer.Start();
+            Thread.Sleep(300);
+
+            ((IMasterClockSource)moved).StartOffset = 0.8;
+            Thread.Sleep(150);
+            moved.Position.Should().Be(0.0, _kind);
+
+            SpinWait.SpinUntil(() => moved.Position > 0.1, 3000).Should().BeTrue(_kind);
+            (plain.Position - moved.Position).Should().BeApproximately(0.8, 0.05, _kind);
+        }
+    }
+
+    /// <summary>
+    /// Paused before its offset is up, a track has the rest of the silence still ahead of it.
+    /// </summary>
+    [DeviceFact]
+    public void PausedInItsOffsetSilence_ATrackWaitsOutTheRest()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+        using var mixer = _muted(engine);
+        var plain = _file();
+        var late = _file(offset: 1.0);
+        mixer.AddSource(plain);
+        mixer.AddSource(late);
+        mixer.Start();
+        Thread.Sleep(400);
+        mixer.Pause();
+        Thread.Sleep(100);
+
+        mixer.Start();
+        Thread.Sleep(200);
+        late.Position.Should().Be(0.0);
+
+        SpinWait.SpinUntil(() => late.Position > 0.1, 3000).Should().BeTrue();
+        (plain.Position - late.Position).Should().BeApproximately(1.0, 0.05);
+    }
+
+    /// <summary>
+    /// A pause in the count-in ends it: the next Start lets every track go at once.
+    /// </summary>
+    [DeviceFact]
+    public void PausedInTheCountIn_AllTracksComeInOnTheResume()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+        using var mixer = _muted(engine);
+        var plain = _file();
+        var early = _file(offset: -0.5);
+        mixer.AddSourcePrepared(plain);
+        mixer.AddSourcePrepared(early);
+        mixer.Pause();
+        mixer.StartPreparedSources(0.0, TimeSpan.FromSeconds(2));
+        mixer.Start();
+        Thread.Sleep(300);
+        mixer.Pause();
+        Thread.Sleep(100);
+
+        mixer.Start();
+        Thread.Sleep(400);
+
+        plain.Position.Should().BeGreaterThan(0.1);
+        (early.Position - plain.Position).Should().BeApproximately(0.5, 0.05);
     }
 
     /// <summary>

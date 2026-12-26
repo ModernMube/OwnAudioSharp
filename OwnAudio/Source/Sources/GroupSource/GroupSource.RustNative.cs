@@ -24,6 +24,11 @@ public sealed partial class GroupSource : IRustNativeChainSource
     /// <inheritdoc/>
     double IRustClockedSource.RustNativeRealPosition => RustNativeRealPosition;
 
+    void IRustClockedSource.RebaseRustNativeProject(double seconds)
+    {
+        lock (_rustBackendLock) { _rustProjectBaseSeconds = seconds; }
+    }
+
     /// <inheritdoc/>
     void IRustClockedSource.ApplyRustNativeSync() => ApplyRustNativeSync();
 
