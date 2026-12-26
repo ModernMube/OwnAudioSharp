@@ -202,7 +202,13 @@ public sealed partial class AudioMixer
     /// StartOffset last applied per source id, so the tick can spot an edit and realign.
     /// Guarded by _rustSessionLock.
     /// </summary>
-    private readonly Dictionary<Guid, double> _rustAppliedStartOffsets = new Dictionary<Guid, double>();
+    private readonly Dictionary<Guid, AppliedOffset> _rustAppliedStartOffsets = new Dictionary<Guid, AppliedOffset>();
+
+    /// <summary>
+    /// A StartOffset as the track took it. Content is what it is behind the song by, at the tempo it
+    /// was given up at — a later tempo change doesn't touch that.
+    /// </summary>
+    private readonly record struct AppliedOffset(double Seconds, double Content);
 
     /// <summary>
     /// Native track we handed each source at attach time. A source disposed before it was

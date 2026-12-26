@@ -356,6 +356,59 @@ public sealed class AudioMixerStartPositionTests : IDisposable
     }
 
     /// <summary>
+    /// Where in the tap the ramp leaps ahead, or falls silent for a stop. In seconds.
+    /// </summary>
+    private static double _leapsAt(EffectTap tap)
+    {
+        var _pre = new float[SampleRate * 4];
+        int _frames = tap.Read(_pre, new float[_pre.Length]);
+
+        for (int i = 240; i < _frames; i++)
+        {
+            float _was = _pre[(i - 240) * tap.Channels], _now = _pre[i * tap.Channels];
+            if (_was > 0f && (_now < _was * 0.5f || _now > _was + 0.2f)) return i / (double)SampleRate;
+        }
+
+        return double.NaN;
+    }
+
+    /// <summary>
+    /// A jump and a stop are armed in song seconds, and every track has to be there at once. One with
+    /// an offset gave it up at the old tempo, it was worked out at the new one.
+    /// </summary>
+    [DeviceFact]
+    public void ArmedAfterATempoChange_TracksWithAnOffsetGoWithTheOthers()
+    {
+        using var engine = DeviceTest.StartEngine(_config);
+
+        foreach (var (moved, stop, edit) in new (BaseAudioSource, bool, bool)[]
+            { (_file(0.5), false, false), (_group(0.5), false, false), (_file(0.5), true, false), (_file(0.5), false, true) })
+        {
+            string _case = $"{moved.GetType().Name}, stop {stop}, edited {edit}";
+            using var mixer = _muted(engine);
+            var plain = _file();
+            plain.Tempo = 0.8f;
+            moved.Tempo = 0.8f;
+            mixer.AddSource(plain);
+            mixer.AddSource(moved);
+            mixer.Start();
+            Thread.Sleep(900);
+            plain.Tempo = 1f;
+            moved.Tempo = 1f;
+            if (edit) ((IMasterClockSource)moved).StartOffset = 0.45;
+            Thread.Sleep(150);
+
+            using var plainTap = _tap(mixer, plain);
+            using var movedTap = _tap(mixer, moved);
+            double _at = plain.Position + 0.5;
+            (stop ? mixer.ArmStop(_at) : mixer.ArmJump(_at, _at + 1.0)).Should().BeTrue(_case);
+            Thread.Sleep(750);
+
+            _leapsAt(movedTap).Should().BeApproximately(_leapsAt(plainTap), 0.03, _case);
+        }
+    }
+
+    /// <summary>
     /// Paused before its offset is up, a track has the rest of the silence still ahead of it.
     /// </summary>
     [DeviceFact]

@@ -92,9 +92,10 @@ public partial class AudioMixer
                     IRustClockedSource? _fs = _resolve<IRustClockedSource>(source);
                     if (_fs is null) continue;
 
+                    double _behind = _behindSong(_fs);
                     double? _own = _stop
-                        ? _fs.ArmRustNativeStop(_id, atSongSeconds)
-                        : _fs.ArmRustNativeJump(_id, atSongSeconds, toSongSeconds);
+                        ? _fs.ArmRustNativeStop(_id, atSongSeconds - _behind)
+                        : _fs.ArmRustNativeJump(_id, atSongSeconds - _behind, toSongSeconds - _behind);
 
                     if (_own is not { } _frame) _every = false;
                     else if (!double.IsNaN(_frame))

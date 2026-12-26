@@ -505,14 +505,15 @@ public sealed partial class AudioMixer
 
                 try
                 {
-                    if (_fs.StartOffset != 0.0 && !_keepsItsPlace(_fs, _project))
+                    bool _keeps = _keepsItsPlace(_fs, _project);
+                    if (_fs.StartOffset != 0.0 && !_keeps)
                     {
                         _applyRustStartOffset(_fs, _project, _rustPreRollFrames);
                     }
                     else
                     {
                         _fs.RustTrack.SetStartDelayFrames(_rustPreRollFrames);
-                        _rustAppliedStartOffsets[_fs.Id] = _fs.StartOffset;
+                        if (!_keeps) _rustAppliedStartOffsets[_fs.Id] = default;
                     }
                 }
                 catch (Exception ex)

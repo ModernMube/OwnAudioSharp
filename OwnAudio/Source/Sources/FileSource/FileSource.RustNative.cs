@@ -33,41 +33,37 @@ public partial class FileSource : IRustNativeChainSource, IRustClockedSource
     /// <inheritdoc/>
     void IRustClockedSource.ApplyRustNativeSync() => ApplyRustNativeSync();
 
-    double? IRustClockedSource.ArmRustNativeJump(ulong id, double atContent, double toContent)
+    double? IRustClockedSource.ArmRustNativeJump(ulong id, double at, double to)
     {
         lock (_rustBackendLock)
         {
             if (_rustFileTrack is null) return null;
 
-            double _offset = StartOffset * (_tempo <= 0f ? 1f : _tempo);
-            double _at = atContent - _offset;
-            double _to = toContent - _offset;
-            if (_at < 0.0 || _to < 0.0 || _to >= Duration) return null;
+            if (at < 0.0 || to < 0.0 || to >= Duration) return null;
 
             try
             {
-                _rustFileTrack.ArmJump(id, TimeSpan.FromSeconds(_at), TimeSpan.FromSeconds(_to));
-                return _at;
+                _rustFileTrack.ArmJump(id, TimeSpan.FromSeconds(at), TimeSpan.FromSeconds(to));
+                return at;
             }
             catch (Exception ex)
             {
-                Log.Error($"[FileSource] '{_filePath}' could not arm a jump to {_to:F3}s, it seeks instead", ex);
+                Log.Error($"[FileSource] '{_filePath}' could not arm a jump to {to:F3}s, it seeks instead", ex);
                 return null;
             }
         }
     }
 
-    double? IRustClockedSource.ArmRustNativeStop(ulong id, double atContent)
+    double? IRustClockedSource.ArmRustNativeStop(ulong id, double at)
     {
         lock (_rustBackendLock)
         {
             if (_rustFileTrack is null) return null;
 
-            double _at = atContent - StartOffset * (_tempo <= 0f ? 1f : _tempo);
-            if (_at < 0.0 || _at >= Duration) return double.NaN;
+            if (at < 0.0 || at >= Duration) return double.NaN;
 
-            _rustFileTrack.ArmStop(id, TimeSpan.FromSeconds(_at));
-            return _at;
+            _rustFileTrack.ArmStop(id, TimeSpan.FromSeconds(at));
+            return at;
         }
     }
 

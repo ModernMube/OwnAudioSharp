@@ -32,18 +32,18 @@ internal interface IRustClockedSource : IMasterClockSource
     void ApplyRustNativeSync();
 
     /// <summary>
-    /// Arms a jump given in song (content) seconds on the native side, worked out to this source's
-    /// own place (content less its start offset at the tempo). Back: the source's own frame of it,
-    /// or null when the source cannot carry one out or the frames fall outside it.
+    /// Arms a jump on the native side, given in the source's own content seconds: the mixer has taken
+    /// its start offset out. Back: the frame of it, or null when the source cannot carry one out or
+    /// the frames fall outside it.
     /// </summary>
-    double? ArmRustNativeJump(ulong id, double atContent, double toContent);
+    double? ArmRustNativeJump(ulong id, double at, double to);
 
     /// <summary>
-    /// The same for a stop: at atContent the source fades out and stays silent until a seek. Back:
+    /// The same for a stop: there the source fades out and stays silent until a seek. Back:
     /// its own frame, NaN when the moment falls outside the source (nothing there to stop), null
     /// when it cannot.
     /// </summary>
-    double? ArmRustNativeStop(ulong id, double atContent);
+    double? ArmRustNativeStop(ulong id, double at);
 
     /// <summary>
     /// Called by Play on a track that has run out. The mixer sets it, only that knows whether

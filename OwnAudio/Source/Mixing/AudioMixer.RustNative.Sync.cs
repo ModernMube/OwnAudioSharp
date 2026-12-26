@@ -88,11 +88,11 @@ public sealed partial class AudioMixer
 
         double _offset = fs.StartOffset;
         double _local = projectPosition - _offset;
+        float _tempo = fs.Tempo <= 0f ? 1f : fs.Tempo;
 
         if (_local >= 0.0)
         {
             //Seek target is wall-clock but the decoder speaks content time, so scale by tempo
-            float _tempo = fs.Tempo <= 0f ? 1f : fs.Tempo;
             fs.Seek(Math.Clamp(_local * _tempo, 0.0, fs.Duration));
             _track.SetStartDelayFrames(preRollFrames);
         }
@@ -102,8 +102,16 @@ public sealed partial class AudioMixer
             _track.SetStartDelayFrames((long)Math.Round(-_local * _config.SampleRate) + preRollFrames);
         }
 
-        _rustAppliedStartOffsets[fs.Id] = _offset;
+        _rustAppliedStartOffsets[fs.Id] = new AppliedOffset(_offset, _offset * _tempo);
     }
+
+    /// <summary>
+    /// How far the track's own content is behind the song's. Call under _rustSessionLock.
+    /// </summary>
+    private double _behindSong(IRustClockedSource fs)
+        => _rustAppliedStartOffsets.TryGetValue(fs.Id, out AppliedOffset _applied)
+            ? _applied.Content
+            : fs.StartOffset * (fs.Tempo <= 0f ? 1f : fs.Tempo);
 
     /// <summary>
     /// A resume leaves a track that is in the song already where the pause caught it. The clock
@@ -112,7 +120,7 @@ public sealed partial class AudioMixer
     /// </summary>
     private bool _keepsItsPlace(IRustClockedSource fs, double projectPosition)
         => _resuming && projectPosition >= fs.StartOffset
-            && _rustAppliedStartOffsets.TryGetValue(fs.Id, out double _applied) && _applied == fs.StartOffset;
+            && _rustAppliedStartOffsets.TryGetValue(fs.Id, out AppliedOffset _applied) && _applied.Seconds == fs.StartOffset;
 
     /// <summary>
     /// Count-in silence on every file and clip track, before any of them is told to play — a
@@ -156,7 +164,10 @@ public sealed partial class AudioMixer
             try
             {
                 if (!byTheClock && _rustPreRollFrames == 0 && _songPlaceFor(_fs) is { } _song)
-                    _placeInSong(_fs, _song.Content - _fs.StartOffset * _fs.Tempo, _song.Project - _fs.StartOffset);
+                {
+                    double _offset = _fs.StartOffset * _fs.Tempo;
+                    _placeInSong(_fs, _song.Content - _offset, _song.Project - _fs.StartOffset, _offset + _song.Stale);
+                }
                 else _applyRustStartOffset(_fs, _masterClock.CurrentTimestamp, _rustPreRollFrames);
             }
             catch (Exception ex) { Log.Error($"[Mixer] Hot-swapped source '{_fs.Id}' could not be put on the clock", ex); }
@@ -215,21 +226,22 @@ public sealed partial class AudioMixer
     /// it stands, the clock can't tell its content after a tempo change. The clock itself must not
     /// feel it, so the project position is put right after the seek. Call under _rustSessionLock.
     /// </summary>
-    private void _shiftByOffset(IRustClockedSource fs, double applied)
+    private void _shiftByOffset(IRustClockedSource fs, AppliedOffset applied)
     {
-        double _offset = fs.StartOffset;
-        float _tempo = fs.Tempo <= 0f ? 1f : fs.Tempo;
+        double _earlier = applied.Seconds - fs.StartOffset;
+        double _earlierContent = _earlier * (fs.Tempo <= 0f ? 1f : fs.Tempo);
 
         //Over is over, Position would stand at the end and take us back into the song
         double _content = fs.State == AudioState.EndOfStream ? fs.RustNativeContentPosition : fs.Position;
-        _placeInSong(fs, _content + (applied - _offset) * _tempo, fs.RustNativeRealPosition + applied - _offset);
+        _placeInSong(fs, _content + _earlierContent, fs.RustNativeRealPosition + _earlier, applied.Content - _earlierContent);
     }
 
     /// <summary>
-    /// Seeks a track to content, with project for its own place on the clock. Content before its
-    /// head is silence first. Call under _rustSessionLock.
+    /// Seeks a track to content, with project for its own place on the clock and behind for how far
+    /// that leaves it from the song's content. Content before its head is silence first. Call under
+    /// _rustSessionLock.
     /// </summary>
-    private void _placeInSong(IRustClockedSource fs, double content, double project)
+    private void _placeInSong(IRustClockedSource fs, double content, double project, double behind)
     {
         double _silence = Math.Max(0.0, -content / (fs.Tempo <= 0f ? 1f : fs.Tempo));
 
@@ -237,7 +249,7 @@ public sealed partial class AudioMixer
         fs.RebaseRustNativeProject(project + _silence);
         fs.RustTrack!.SetStartDelayFrames((long)Math.Round(_silence * _config.SampleRate));
 
-        _rustAppliedStartOffsets[fs.Id] = fs.StartOffset;
+        _rustAppliedStartOffsets[fs.Id] = new AppliedOffset(fs.StartOffset, behind);
     }
 
     /// <summary>
@@ -246,10 +258,10 @@ public sealed partial class AudioMixer
     private const double SongPlaceSlack = 0.25;
 
     /// <summary>
-    /// The song's content at a moment of the clock, start offsets taken out. Once the tempo has
-    /// changed only the tracks know it.
+    /// The song's content at a moment of the clock, start offsets taken out at today's tempo. Once
+    /// that has changed only the tracks know it. Stale is what their offsets were off by then.
     /// </summary>
-    private readonly record struct SongPlace(double Project, double Content, float Tempo);
+    private readonly record struct SongPlace(double Project, double Content, float Tempo, double Stale);
 
     /// <summary>
     /// Where the song was when a track was last taken off. The only one it had may come straight
@@ -268,7 +280,8 @@ public sealed partial class AudioMixer
         double _project = fs.StartOffset + fs.RustNativeRealPosition;
         if (Math.Abs(_project - _masterClock.CurrentTimestamp) > SongPlaceSlack) return null;
 
-        return new SongPlace(_project, fs.RustNativeContentPosition + fs.StartOffset * fs.Tempo, fs.Tempo);
+        double _offset = fs.StartOffset * fs.Tempo;
+        return new SongPlace(_project, fs.RustNativeContentPosition + _offset, fs.Tempo, _behindSong(fs) - _offset);
     }
 
     /// <summary>
@@ -319,13 +332,13 @@ public sealed partial class AudioMixer
                 if (_fs?.RustTrack is null)
                     continue;
 
-                bool _known = _rustAppliedStartOffsets.TryGetValue(_fs.Id, out double _applied);
-                if (_known && _applied == _fs.StartOffset)
+                bool _known = _rustAppliedStartOffsets.TryGetValue(_fs.Id, out AppliedOffset _applied);
+                if (_known && _applied.Seconds == _fs.StartOffset)
                     continue;
 
                 try
                 {
-                    if (_known && _project >= _applied && _fs.State != AudioState.Stopped) _shiftByOffset(_fs, _applied);
+                    if (_known && _project >= _applied.Seconds && _fs.State != AudioState.Stopped) _shiftByOffset(_fs, _applied);
                     else _applyRustStartOffset(_fs, _project);
                 }
                 catch (Exception ex) { _logRustApplyError("Start offset", _fs.Id, ex); }

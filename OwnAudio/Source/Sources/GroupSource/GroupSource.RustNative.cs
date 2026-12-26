@@ -32,33 +32,29 @@ public sealed partial class GroupSource : IRustNativeChainSource
     /// <inheritdoc/>
     void IRustClockedSource.ApplyRustNativeSync() => ApplyRustNativeSync();
 
-    double? IRustClockedSource.ArmRustNativeJump(ulong id, double atContent, double toContent)
+    double? IRustClockedSource.ArmRustNativeJump(ulong id, double at, double to)
     {
         lock (_rustBackendLock)
         {
             if (_rustGroupTrack is null) return null;
 
-            double _offset = StartOffset * (_tempo <= 0f ? 1f : _tempo);
-            double _at = atContent - _offset;
-            double _to = toContent - _offset;
-            if (_at < 0.0 || _to < 0.0) return null;
+            if (at < 0.0 || to < 0.0) return null;
 
-            _rustGroupTrack.ArmJump(id, TimeSpan.FromSeconds(_at), TimeSpan.FromSeconds(_to));
-            return _at;
+            _rustGroupTrack.ArmJump(id, TimeSpan.FromSeconds(at), TimeSpan.FromSeconds(to));
+            return at;
         }
     }
 
-    double? IRustClockedSource.ArmRustNativeStop(ulong id, double atContent)
+    double? IRustClockedSource.ArmRustNativeStop(ulong id, double at)
     {
         lock (_rustBackendLock)
         {
             if (_rustGroupTrack is null) return null;
 
-            double _at = atContent - StartOffset * (_tempo <= 0f ? 1f : _tempo);
-            if (_at < 0.0) return double.NaN;
+            if (at < 0.0) return double.NaN;
 
-            _rustGroupTrack.ArmStop(id, TimeSpan.FromSeconds(_at));
-            return _at;
+            _rustGroupTrack.ArmStop(id, TimeSpan.FromSeconds(at));
+            return at;
         }
     }
 

@@ -14,6 +14,8 @@ Releases before 4.0.0 are documented on the [GitHub Releases](https://github.com
   included: it comes in beside the others.
 - **The same for a `StartOffset` changed while playing**: the track moves by the difference, and the master clock
   stays as it was.
+- **`ArmJump` and `ArmStop` land together on tracks with a `StartOffset` after a tempo change.** Such a track went
+  too early or too late, 0.1 s with half a second of offset and the tempo from 80% to 100%.
 
 ## 4.0.15-preview.7 — 2026-12-24
 
